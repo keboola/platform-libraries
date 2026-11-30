@@ -157,6 +157,12 @@ Every console command gets a root span of kind `SERVER`, named after the command
 ([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
 ends are ERROR too.
 
+**A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
+`SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
+`SIGWINCH`, and images built on the PHP-FPM images with `SIGQUIT`. Set `STOPSIGNAL SIGTERM` in the image, or
+`lifecycle.stopSignal` in the pod where the cluster supports it. With a signal that nothing handles, a command that is
+killed exports no spans.
+
 No root is started for:
 
 - long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
@@ -189,8 +195,8 @@ $name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); 
 $span->setAttribute(Attr::app('event'), $eventName);                            // "my-app.event"
 ```
 
-`Attr::app()` works after the kernel has booted. `app_name` must not start with a semantic-convention namespace, such
-as `http`, `app` or `service`.
+`Attr::app()` works after the kernel has booted. `app_name` holds lowercase letters, digits, `_`, `.` and `-`, starts
+with a letter, and must not start with a semantic-convention namespace, such as `http`, `app` or `service`.
 
 ## Logs
 

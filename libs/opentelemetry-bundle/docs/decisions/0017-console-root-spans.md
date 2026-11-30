@@ -56,6 +56,8 @@ Limits:
 
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.
 - A command that is not found gets no span.
+- A scope that the application activates and never detaches stays current after `$application->run()` returns, so
+  the next command in the same process starts no root and joins that trace.
 - The environment variable `TRACEPARENT` is not read. Without a span of the process that continues it, the command
   starts a new trace.
 - A listener of `console.command` with a priority above 1024 runs before the span starts. When it throws, the

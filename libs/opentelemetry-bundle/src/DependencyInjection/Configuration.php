@@ -53,6 +53,7 @@ class Configuration implements ConfigurationInterface
                     ->addDefaultsIfNotSet()
                     ->children()
                         ->booleanNode('processor')->defaultTrue()->end()
+                        ->booleanNode('swap_json_formatter')->defaultTrue()->end()
                     ->end()
                 ->end()
             ->end();

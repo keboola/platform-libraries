@@ -15,6 +15,8 @@ class UrlRedactor
      */
     private const URL_IN_TEXT_PATTERN = '~(:\\\\?/\\\\?/)([^\\s<>"`]*+)~';
 
+    private const HOST_AND_PORT_PATTERN = '~^(?:\\[[0-9A-Fa-f:.%]++\\]|[A-Za-z0-9._%\\x80-\\xff-]*+)(?::[0-9]++)?~';
+
     private const TRAILING_PUNCTUATION_PATTERN = '~[\'")\\]},.;:!]*+$~D';
 
     private const SECRET_KEY_FRAGMENTS = [
@@ -117,7 +119,7 @@ class UrlRedactor
             $authority = substr($authority, $userInfoEnd + 1);
         }
 
-        if (preg_match('~^(?:\\[[0-9A-Fa-f:.%]++\\]|[A-Za-z0-9._%\\x80-\\xff-]*+)(?::[0-9]++)?~', $authority, $match) !== 1) {
+        if (preg_match(self::HOST_AND_PORT_PATTERN, $authority, $match) !== 1) {
             return null;
         }
         $afterHost = substr($authority, strlen($match[0]));

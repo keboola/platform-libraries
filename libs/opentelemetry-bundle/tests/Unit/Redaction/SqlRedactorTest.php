@@ -20,7 +20,11 @@ class SqlRedactorTest extends TestCase
         ];
         yield 'doubled quotes' => ['mysql', "SELECT 'a''SECRET-CANARY' FROM t", 'SELECT ? FROM t'];
         yield 'mysql backslash escape' => ['mysql', "SELECT 'a\\'SECRET-CANARY' FROM t", 'SELECT ? FROM t'];
-        yield 'mysql double quoted string' => ['mysql', 'SELECT * FROM t WHERE a = "SECRET-CANARY"', 'SELECT * FROM t WHERE a = ?'];
+        yield 'mysql double quoted string' => [
+            'mysql',
+            'SELECT * FROM t WHERE a = "SECRET-CANARY"',
+            'SELECT * FROM t WHERE a = ?',
+        ];
         yield 'mariadb double quoted string' => ['mariadb', 'SELECT "SECRET-CANARY"', 'SELECT ?'];
         yield 'mysql apostrophe in double quotes' => [
             'mysql',
@@ -73,9 +77,21 @@ class SqlRedactorTest extends TestCase
             "SELECT $$ it's SECRET-CANARY $$, \$tag\$ SECRET-CANARY $$ \$tag\$ FROM t WHERE a = \$1",
             'SELECT ?, ? FROM t WHERE a = $1',
         ];
-        yield 'list of literals' => ['mysql', 'SELECT * FROM t WHERE id IN (1, 2, 3)', 'SELECT * FROM t WHERE id IN (?)'];
-        yield 'list of placeholders' => ['mysql', 'DELETE FROM t WHERE id in (?, ?,?)', 'DELETE FROM t WHERE id in (?)'];
-        yield 'values are not collapsed' => ['mysql', 'INSERT INTO t (a, b) VALUES (?, ?)', 'INSERT INTO t (a, b) VALUES (?, ?)'];
+        yield 'list of literals' => [
+            'mysql',
+            'SELECT * FROM t WHERE id IN (1, 2, 3)',
+            'SELECT * FROM t WHERE id IN (?)',
+        ];
+        yield 'list of placeholders' => [
+            'mysql',
+            'DELETE FROM t WHERE id in (?, ?,?)',
+            'DELETE FROM t WHERE id in (?)',
+        ];
+        yield 'values are not collapsed' => [
+            'mysql',
+            'INSERT INTO t (a, b) VALUES (?, ?)',
+            'INSERT INTO t (a, b) VALUES (?, ?)',
+        ];
         yield 'line comment' => [
             'mysql',
             "SELECT a -- it's SECRET-CANARY\nFROM t WHERE p = 'SECRET-CANARY'",
@@ -92,7 +108,11 @@ class SqlRedactorTest extends TestCase
             "SELECT a #?\nFROM t WHERE p = ?",
         ];
         yield 'postgres hash operator' => ['postgresql', "SELECT data #> '{a}' FROM t", 'SELECT data #> ? FROM t'];
-        yield 'truncated string' => ['mysql', "SELECT * FROM t WHERE p = 'SECRET-CANARY trunc", 'SELECT * FROM t WHERE p = ?'];
+        yield 'truncated string' => [
+            'mysql',
+            "SELECT * FROM t WHERE p = 'SECRET-CANARY trunc",
+            'SELECT * FROM t WHERE p = ?',
+        ];
         yield 'truncated after a backslash' => ['mysql', "SELECT 'SECRET-CANARY\\", 'SELECT ?'];
         yield 'truncated double quoted string' => ['mysql', 'SELECT "SECRET-CANARY', 'SELECT ?'];
         yield 'truncated identifier' => ['postgresql', 'SELECT "SECRET-CANARY', 'SELECT ?'];

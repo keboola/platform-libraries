@@ -78,7 +78,10 @@ class UrlRedactorTest extends TestCase
             'https://api.test/jobs?token=[redacted]&limit=10&X-Amz-Signature=[redacted]&sig=[redacted]',
         ];
         yield 'path and query only' => ['/cb?code=SECRET-CANARY&page=2', '/cb?code=[redacted]&page=2'];
-        yield 'fragment' => ['https://api.test/cb#access_token=SECRET-CANARY', 'https://api.test/cb#access_token=[redacted]'];
+        yield 'fragment' => [
+            'https://api.test/cb#access_token=SECRET-CANARY',
+            'https://api.test/cb#access_token=[redacted]',
+        ];
         yield 'semicolon in a value' => ['/cb?token=a;SECRET-CANARY', '/cb?token=[redacted]'];
         yield 'URL in a value' => [
             '/cb?next=https%3A%2F%2Fu%3ASECRET-CANARY%40other.test%2FSECRET-CANARY&a=1',

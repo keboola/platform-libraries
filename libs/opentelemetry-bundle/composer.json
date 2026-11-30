@@ -48,7 +48,7 @@
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
         "nyholm/psr7": "RoadRunner Runner",
         "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",
-        "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO, Doctrine DBAL/ORM and ZF1 (^0.6)",
+        "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO and Doctrine DBAL/ORM (^0.6)",
         "spiral/roadrunner-http": "RoadRunner Runtime and Runner",
         "symfony/console": "Console tracer",
         "symfony/messenger": "Messenger flush and link",
@@ -58,7 +58,10 @@
     "autoload": {
         "psr-4": {
             "Keboola\\OpenTelemetryBundle\\": "src/"
-        }
+        },
+        "files": [
+            "register.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
@@ -78,8 +81,8 @@
         "tests": "phpunit --testsuite unit",
         "tests-integration": "phpunit --testsuite integration",
         "phpstan": "phpstan analyse --no-progress",
-        "phpcs": "phpcs --extensions=php src tests",
-        "phpcbf": "phpcbf --extensions=php src tests",
+        "phpcs": "phpcs --extensions=php src tests register.php",
+        "phpcbf": "phpcbf --extensions=php src tests register.php",
         "build": [
             "@phpcs",
             "@phpstan",

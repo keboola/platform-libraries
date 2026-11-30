@@ -28,7 +28,9 @@ class PdoHelperSpanFilterExporterTest extends TestCase
         $recorder = new SpanRecorder();
         $recorder->span('PDO::prepare', self::PDO_SCOPE)->startSpan()->end();
         $recorder->span('PDOStatement::execute', self::PDO_SCOPE)->startSpan()->end();
-        $recorder->span('PDOStatement::fetchAll', self::PDO_SCOPE)->startSpan()->setStatus(StatusCode::STATUS_OK)->end();
+        $recorder->span('PDOStatement::fetchAll', self::PDO_SCOPE)->startSpan()
+            ->setStatus(StatusCode::STATUS_OK)
+            ->end();
         $recorder->span('PDO::query', self::PDO_SCOPE)->startSpan()->end();
 
         self::assertSame(['PDOStatement::execute', 'PDO::query'], $this->export($recorder));

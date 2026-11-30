@@ -53,6 +53,9 @@ class RedactingSpanExporterTest extends TestCase
         yield 'application' => ['my-app'];
     }
 
+    /**
+     * @param non-empty-string $scope
+     */
     #[DataProvider('httpClientScopeProvider')]
     public function testHttpClientSpanKeepsOnlyTheOriginAndTheExceptionType(string $scope): void
     {
@@ -92,8 +95,31 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame('[redacted]', $event->get('exception.message'));
         self::assertStringStartsWith(
             "GuzzleHttp.Exception.ServerException: [redacted]\n\tat ",
-            (string) $event->get('exception.stacktrace'),
+            self::string($event->get('exception.stacktrace')),
         );
+    }
+
+    public function testClientSpanThatIsNotHttpKeepsItsAttributes(): void
+    {
+        $attributes = [
+            'rpc.system' => 'grpc',
+            'rpc.service' => 'google.pubsub.v1.Publisher',
+            'rpc.method' => 'Publish',
+            'rpc.grpc.status_code' => 14,
+            'messaging.system' => 'aws_sqs',
+            'messaging.destination.name' => 'jobs',
+            'server.address' => 'queue.example.com',
+            'server.port' => 443,
+            'aws.request_id' => '79104EXAMPLEB723',
+            'my_app.keys' => ['users:1', 'users:2'],
+        ];
+        $this->recorder->span('Publish')
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setAttributes($attributes)
+            ->startSpan()
+            ->end();
+
+        self::assertSame($attributes, $this->redact()[0]->getAttributes()->toArray());
     }
 
     public function testRelativeUrlOfAClientSpanIsReplaced(): void
@@ -130,11 +156,14 @@ class RedactingSpanExporterTest extends TestCase
         $expected = 'Server error: `GET https://hooks.example.com` resulted in a `500 Internal Server Error` response';
         self::assertSame($expected, trim($redacted->getStatus()->getDescription()));
         $event = $redacted->getEvents()[0]->getAttributes();
-        self::assertSame($expected, trim((string) $event->get('exception.message')));
-        self::assertStringContainsString($expected, (string) $event->get('exception.stacktrace'));
-        self::assertStringContainsString("\n\tat ", (string) $event->get('exception.stacktrace'));
+        self::assertSame($expected, trim(self::string($event->get('exception.message'))));
+        self::assertStringContainsString($expected, self::string($event->get('exception.stacktrace')));
+        self::assertStringContainsString("\n\tat ", self::string($event->get('exception.stacktrace')));
     }
 
+    /**
+     * @param SpanKind::KIND_* $kind
+     */
     #[DataProvider('localKindProvider')]
     public function testWrappedExceptionIsRedactedInTheStackTrace(int $kind): void
     {
@@ -142,7 +171,7 @@ class RedactingSpanExporterTest extends TestCase
         $span = $this->recorder->span('work')->setSpanKind($kind)->startSpan();
         $span->recordException($exception)->end();
 
-        $trace = (string) $this->redact()[0]->getEvents()[0]->getAttributes()->get('exception.stacktrace');
+        $trace = self::string($this->redact()[0]->getEvents()[0]->getAttributes()->get('exception.stacktrace'));
 
         self::assertStringContainsString('Caused by: GuzzleHttp.Exception.ConnectException', $trace);
         self::assertStringContainsString('for http://127.0.0.1:1', $trace);
@@ -276,7 +305,7 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame($message, $redacted->getStatus()->getDescription());
         $event = $redacted->getEvents()[0]->getAttributes();
         self::assertSame($message, $event->get('exception.message'));
-        self::assertStringStartsWith('PDOException: ' . $message, (string) $event->get('exception.stacktrace'));
+        self::assertStringStartsWith('PDOException: ' . $message, self::string($event->get('exception.stacktrace')));
     }
 
     public function testDatabaseClientSpanLosesLiteralsAndEchoedValues(): void
@@ -325,6 +354,9 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame('SELECT ?', $redacted->getLinks()[0]->getAttributes()->get('db.query.text'));
     }
 
+    /**
+     * @param SpanKind::KIND_* $kind
+     */
     #[DataProvider('localKindProvider')]
     public function testDatabaseEchoIsRemovedFromTheSpanTheExceptionReaches(int $kind): void
     {
@@ -348,7 +380,7 @@ class RedactingSpanExporterTest extends TestCase
         // only database client spans lose every quoted value
         self::assertStringContainsString(
             "Duplicate entry '?' for key 'users.email'",
-            (string) $redacted->getEvents()[0]->getAttributes()->get('exception.stacktrace'),
+            self::string($redacted->getEvents()[0]->getAttributes()->get('exception.stacktrace')),
         );
     }
 
@@ -490,5 +522,12 @@ class RedactingSpanExporterTest extends TestCase
             return $e;
         }
         self::fail('The request must fail');
+    }
+
+    private static function string(mixed $value): string
+    {
+        self::assertIsString($value);
+
+        return $value;
     }
 }

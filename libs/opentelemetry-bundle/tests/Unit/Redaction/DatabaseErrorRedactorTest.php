@@ -35,7 +35,8 @@ class DatabaseErrorRedactorTest extends TestCase
             self::DUPLICATE . "'?' for key 'uniq.uv'",
         ];
         yield 'every echo in a chain' => [
-            "A: Duplicate entry 'SECRET-CANARY-1' for key 'k'\nCaused by: B: Duplicate entry 'SECRET-CANARY-2' for key 'k'",
+            "A: Duplicate entry 'SECRET-CANARY-1' for key 'k'\n"
+                . "Caused by: B: Duplicate entry 'SECRET-CANARY-2' for key 'k'",
             "A: Duplicate entry '?' for key 'k'\nCaused by: B: Duplicate entry '?' for key 'k'",
         ];
         yield 'truncated duplicate entry' => [self::DUPLICATE . "'SECRET-CANARY", self::DUPLICATE . "'?'"];

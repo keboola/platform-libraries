@@ -29,6 +29,7 @@ class RedactedSpanData implements SpanDataInterface
 {
     private readonly string $name;
     private readonly StatusDataInterface $status;
+    // @phpstan-ignore missingType.iterableValue (the SDK interface declares no value type)
     private readonly AttributesInterface $attributes;
     /** @var list<EventInterface> */
     private readonly array $events;
@@ -112,6 +113,7 @@ class RedactedSpanData implements SpanDataInterface
         return $this->span->getStartEpochNanos();
     }
 
+    // @phpstan-ignore missingType.iterableValue (the SDK interface declares no value type)
     public function getAttributes(): AttributesInterface
     {
         return $this->attributes;
@@ -157,6 +159,7 @@ class RedactedSpanData implements SpanDataInterface
         return $this->span->getTotalDroppedLinks();
     }
 
+    // @phpstan-ignore missingType.iterableValue, missingType.iterableValue (the SDK interface declares no value type)
     private function redact(SpanRedactor $redactor, AttributesInterface $attributes): AttributesInterface
     {
         // The attributes were limited when they were recorded: the dropped count is carried over as it is.

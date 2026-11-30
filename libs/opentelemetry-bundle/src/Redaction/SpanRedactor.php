@@ -66,7 +66,7 @@ class SpanRedactor
     }
 
     /**
-     * @param iterable<mixed> $attributes
+     * @param iterable<array-key, mixed> $attributes
      * @return array<non-empty-string, mixed>
      */
     public function attributes(iterable $attributes): array

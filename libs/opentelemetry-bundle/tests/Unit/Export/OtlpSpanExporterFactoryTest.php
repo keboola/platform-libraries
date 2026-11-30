@@ -1,0 +1,67 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
+
+use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
+use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
+use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
+use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
+use Keboola\OpenTelemetryBundle\Tests\Support\StalledServer;
+use OpenTelemetry\API\Behavior\Internal\Logging;
+use OpenTelemetry\API\Trace\SpanKind;
+use PHPUnit\Framework\TestCase;
+
+class OtlpSpanExporterFactoryTest extends TestCase
+{
+    use SetsEnvironment;
+
+    protected function tearDown(): void
+    {
+        Logging::reset();
+        parent::tearDown();
+    }
+
+    public function testExportsFilteredAndRedactedSpans(): void
+    {
+        $collector = new Collector();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $collector->url());
+        $this->setEnvironment('OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS', 'true');
+        $recorder = new SpanRecorder();
+        $recorder->span('PDO::prepare', 'io.opentelemetry.contrib.php.pdo')->startSpan()->end();
+        $recorder->span('GET')
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setAttribute('url.full', 'http://user:SECRET-CANARY@host.test/SECRET-CANARY')
+            ->startSpan()
+            ->end();
+
+        self::assertTrue((new OtlpSpanExporterFactory())->create()->export($recorder->finishedSpans())->await());
+
+        self::assertSame(['/v1/traces'], $collector->requestPaths());
+        self::assertSame(['GET'], $collector->spanNames());
+        self::assertStringNotContainsString('SECRET-CANARY', $collector->payload());
+    }
+
+    public function testWaitsOnceForAStalledCollectorAndThenPauses(): void
+    {
+        $server = new StalledServer();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
+        Logging::setLogWriter(new ArrayLogWriter());
+        $recorder = new SpanRecorder();
+        $recorder->span('work')->startSpan()->end();
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        $start = hrtime(true);
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        $first = (hrtime(true) - $start) / 1_000_000_000;
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        $both = (hrtime(true) - $start) / 1_000_000_000;
+
+        self::assertGreaterThanOrEqual(0.19, $first);
+        self::assertLessThan(0.45, $first);
+        self::assertLessThan($first + 0.05, $both);
+        self::assertSame(1, $server->countConnections());
+    }
+}

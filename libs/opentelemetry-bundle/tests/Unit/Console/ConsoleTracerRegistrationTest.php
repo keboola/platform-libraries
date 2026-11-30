@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Unit\Console;
+
+use Generator;
+use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
+use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\Context\ScopeInterface;
+use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
+
+class ConsoleTracerRegistrationTest extends TestCase
+{
+    private string $workDir;
+    private SpanRecorder $recorder;
+    private ScopeInterface $scope;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->workDir = sys_get_temp_dir() . '/' . uniqid('otel-bundle-console-', true);
+        (new Filesystem())->mkdir($this->workDir);
+        $this->recorder = new SpanRecorder();
+        $this->scope = Configurator::create()->withTracerProvider($this->recorder->tracerProvider())->activate();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->scope->detach();
+        (new Filesystem())->remove($this->workDir);
+
+        parent::tearDown();
+    }
+
+    public static function configProvider(): Generator
+    {
+        yield 'nothing set' => [[], ['app:report', 'app:daemon']];
+        yield 'daemon in the configuration' => [['untraced_commands' => ['app:daemon']], ['app:report']];
+        yield 'turned off' => [['enabled' => false], []];
+    }
+
+    /**
+     * @param array<string, mixed> $console
+     * @param list<string> $traced
+     */
+    #[DataProvider('configProvider')]
+    public function testTracesTheCommandsOfAnApplication(array $console, array $traced): void
+    {
+        $kernel = new ConsoleTestKernel(['app_name' => 'my-app', 'console' => $console], $this->workDir);
+        $kernel->boot();
+        $dispatcher = $kernel->getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcher::class, $dispatcher);
+        $application = new Application();
+        $application->setDispatcher($dispatcher);
+        $application->setAutoExit(false);
+        $application->setSignalsToDispatchEvent();
+
+        foreach (['app:report', 'app:daemon'] as $name) {
+            $command = new Command($name);
+            $command->setCode(static fn(): int => 0);
+            $application->addCommands([$command]);
+            $application->run(new ArrayInput(['command' => $name]), new BufferedOutput());
+        }
+
+        self::assertSame(
+            $traced,
+            array_map(static fn(ImmutableSpan $span) => $span->getName(), $this->recorder->finishedSpans()),
+        );
+        $kernel->shutdown();
+    }
+}

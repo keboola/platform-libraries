@@ -85,6 +85,31 @@ class ConfigurationTest extends TestCase
             'config' => ['app_name' => 123],
             'expectedMessage' => 'app_name must be a string',
         ];
+        yield 'app_name that is a semantic-convention namespace' => [
+            'config' => ['app_name' => 'http'],
+            'expectedMessage' => 'app_name "http" starts with a semantic-convention namespace',
+        ];
+        yield 'app_name inside a semantic-convention namespace' => [
+            'config' => ['app_name' => 'k8s.my-app'],
+            'expectedMessage' => 'app_name "k8s.my-app" starts with a semantic-convention namespace',
+        ];
+        $format = ' is not a valid name: use lowercase letters, digits, "_", "." and "-", and start with a letter';
+        $invalidNames = [
+            'in capitals' => 'HTTP',
+            'with a capital first letter' => 'MyApp',
+            'with a capital inside' => 'myApp',
+            'with a capital after the first dot' => 'my-app.Sub',
+            'that starts with a digit' => '1app',
+            'that starts with a separator' => '.app',
+            'with a space' => 'my app',
+            'with a new line at the end' => "my-app\n",
+        ];
+        foreach ($invalidNames as $case => $name) {
+            yield 'app_name ' . $case => [
+                'config' => ['app_name' => $name],
+                'expectedMessage' => 'app_name ' . json_encode($name) . $format,
+            ];
+        }
         yield 'empty untraced command' => [
             'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['']]],
             'expectedMessage' => 'cannot contain an empty value',
@@ -97,6 +122,20 @@ class ConfigurationTest extends TestCase
             'config' => ['app_name' => 'my-app', 'tracing' => true],
             'expectedMessage' => 'Unrecognized option "tracing"',
         ];
+    }
+
+    public static function appNameProvider(): Generator
+    {
+        yield 'hyphenated' => ['my-app'];
+        yield 'every allowed character' => ['a1_b-c.d2'];
+        yield 'longer than a namespace' => ['httpd'];
+        yield 'namespace after the first dot' => ['example.http'];
+    }
+
+    #[DataProvider('appNameProvider')]
+    public function testAcceptsAnAppNameOutsideTheSemanticConventionNamespaces(string $appName): void
+    {
+        self::assertSame($appName, $this->process(['app_name' => $appName])['app_name']);
     }
 
     /**

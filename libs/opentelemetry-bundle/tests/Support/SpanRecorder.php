@@ -39,6 +39,11 @@ class SpanRecorder
         return $this->tracerProvider->getTracer($scope)->spanBuilder($name);
     }
 
+    public function tracerProvider(): TracerProvider
+    {
+        return $this->tracerProvider;
+    }
+
     /**
      * @return list<ImmutableSpan>
      */

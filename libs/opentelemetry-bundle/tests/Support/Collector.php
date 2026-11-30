@@ -54,6 +54,8 @@ class Collector
     /**
      * @return list<array{
      *     name: string,
+     *     kind: string,
+     *     parent: string,
      *     scope: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
@@ -118,6 +120,8 @@ class Collector
      * @param array<string, mixed> $span
      * @return array{
      *     name: string,
+     *     kind: string,
+     *     parent: string,
      *     scope: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
@@ -126,9 +130,11 @@ class Collector
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, kind: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
+            'kind' => $span['kind'],
+            'parent' => $span['parentSpanId'] ?? '',
             'scope' => $scope,
             'status' => $span['status'] ?? [],
             'attributes' => self::attributes($span['attributes'] ?? []),

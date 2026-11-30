@@ -11,7 +11,9 @@ so it is not exported, or it is exported without a status and the failed work lo
 - After a fatal PHP error it first sets the status to ERROR, with the description `PHP fatal error <type>`, such as
   `PHP fatal error E_ERROR`.
 - A command stopped by a signal gets ERROR with the description `terminated by signal <number>`. The console tracer
-  sets it; that part is not built yet.
+  sets it (record [0017](0017-console-root-spans.md)) on its root span, or on the span of the process that the command
+  runs under, and the spans still open at shutdown get it too. A fatal error takes precedence over a signal for those.
+  A signal is the normal end of a long-running command and sets nothing.
 - No new attribute is added.
 
 ## Why
@@ -41,6 +43,9 @@ Limits:
 - The type comes from `error_get_last()`. A shutdown function registered before the package that raises a warning
   hides the fatal error.
 - The data of a process that gets SIGKILL is lost.
+- While assertions are on, as in development and in debug mode, a scope that the application made current with
+  `activate()` and still holds at the end of the process is reported as `missing call to Scope::detach()`, also after
+  the package has ended its span.
 
 ## Alternatives rejected
 

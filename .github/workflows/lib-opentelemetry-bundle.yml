@@ -8,7 +8,7 @@ concurrency:
 
 jobs:
   unit:
-    name: Unit (PHP ${{ matrix.php }}, Symfony ${{ matrix.symfony }})
+    name: Unit (PHP ${{ matrix.php }}, Symfony ${{ matrix.symfony }}${{ matrix.deps == 'lowest' && ', lowest' || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -20,8 +20,12 @@ jobs:
           - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '6.4.*' }
           - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '7.4.*' }
           - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '^8.0' }
+          - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '6.4.*', deps: lowest }
     env:
       SYMFONY_REQUIRE: ${{ matrix.symfony }}
+      COMPOSER_COMMAND: ${{ matrix.deps == 'lowest' && 'update --prefer-lowest' || 'install' }}
+      # the lowest versions have security advisories, and Composer would raise the floors to avoid them
+      COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.deps == 'lowest' && '1' || '0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -31,8 +35,9 @@ jobs:
         run: docker compose build ${{ matrix.service }}
       - name: Run tests
         run: >-
-          docker compose run --rm -e SYMFONY_REQUIRE ${{ matrix.service }}
-          bash -c 'composer install && composer ci'
+          docker compose run --rm -e SYMFONY_REQUIRE -e COMPOSER_COMMAND -e COMPOSER_NO_SECURITY_BLOCKING
+          ${{ matrix.service }}
+          bash -c 'composer $COMPOSER_COMMAND && composer ci'
       - name: Show logs on failure
         if: failure()
         run: docker compose logs

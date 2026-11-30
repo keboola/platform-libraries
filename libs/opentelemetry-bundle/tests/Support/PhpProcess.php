@@ -49,6 +49,7 @@ class PhpProcess
         if ($process === false) {
             throw new RuntimeException('Cannot start PHP');
         }
+        /** @var array{1: resource} $pipes */
         $output = (string) stream_get_contents($pipes[1]);
         fclose($pipes[1]);
         $exitCode = proc_close($process);

@@ -1,0 +1,55 @@
+# 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, proven on a pilot first
+
+## Context
+
+The PHP SDK exports in the process that does the work. With the default batch settings, a request, message or
+command that runs longer than 5 s, or ends 512 spans, exports during its work. A collector that accepts
+connections and does not answer then blocks the work.
+
+## Decision
+
+- Export only at the end of each unit of work: `OTEL_BSP_SCHEDULE_DELAY=600000`,
+  `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=2048`, `OTEL_BSP_MAX_QUEUE_SIZE=2048`, plus a flush per unit.
+- An OTLP transport with no retries and a 200 ms timeout when the environment sets none. The environment wins.
+- A circuit breaker pauses export for 30 s after a failure, then lets one export try.
+- The export settings are set per deployment for a pilot service. They become defaults only after the pilot
+  proves them on a development environment.
+
+## Why
+
+Local tests: sdk 1.17.0, RoadRunner, one 60 s request with 1000 spans.
+
+| Setup | Exports inside the request | Blocked, collector healthy | Blocked, collector stalled |
+|---|---|---|---|
+| Default batch, 200 ms transport | 11 | 162 ms | 2353 ms |
+| Default batch, breaker, 200 ms | 2 (stalled) | not measured | 439 ms |
+| Export at unit end | 0 | 0 ms | 0 ms (one 200 ms wait after the response) |
+
+- A 20 s stall inside the request cost 268 ms with the breaker at 200 ms and 1096 ms with the breaker at 1 s.
+- With a percentage tail-sampling rule and a 10 s decision wait, a late error did not raise the keep rate in a
+  replay: 4 of 40 traces with the error were kept, the same rate as traces without one. End to end, default batches
+  kept 1 of 3 failing 60 s requests (a small sample), and export at unit end kept 3 of 3.
+- The flush per unit kept all finished units in every crash test.
+- Not tested: export at unit end together with the breaker. The runs with export at the end used a transport with a
+  200 ms timeout and no breaker.
+
+Costs:
+
+- A unit that is killed loses all its spans: 400 of 400 in the SIGKILL test, against about 250 already sent with
+  default batches. An out of memory kill, an execution time limit of the worker and an expired shutdown grace
+  period are expected to do the same; this was not tested with export at the end.
+- A unit with more than 2048 spans still exports during its work.
+- A short outage becomes a gap of at least 30 s.
+- One large export at the end can take longer than 200 ms under load. Not measured; the pilot must measure it,
+  and also memory use.
+
+## Alternatives rejected
+
+- **Default batches with a short timeout:** blocks inside long units and loses late errors.
+- **Default batches with the breaker:** less blocking, same loss of late errors.
+- **A 1 s timeout:** about four times the blocked time in the stall test.
+- **New defaults at once:** only local tests exist.
+
+## Date
+
+2026-11-30

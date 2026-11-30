@@ -1,0 +1,89 @@
+{
+    "name": "keboola/opentelemetry-bundle",
+    "description": "Keboola OpenTelemetry Bundle",
+    "type": "symfony-bundle",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Keboola",
+            "email": "devel@keboola.com"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "ext-opentelemetry": "*",
+        "monolog/monolog": "^3.0",
+        "open-telemetry/api": "^1.12",
+        "open-telemetry/exporter-otlp": "^1.6",
+        "open-telemetry/opentelemetry-auto-symfony": "^1.7.1",
+        "open-telemetry/sdk": "^1.17",
+        "open-telemetry/sem-conv": "^1.45",
+        "symfony/config": "^6.4 || ^7.4 || ^8.0",
+        "symfony/dependency-injection": "^6.4 || ^7.4 || ^8.0",
+        "symfony/http-kernel": "^6.4 || ^7.4 || ^8.0",
+        "symfony/monolog-bundle": "^3.8 || ^4.0"
+    },
+    "require-dev": {
+        "ext-pdo": "*",
+        "keboola/coding-standard": "^16.0",
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-phpunit": "^2.0",
+        "phpstan/phpstan-symfony": "^2.0",
+        "phpunit/phpunit": "^11.5",
+        "symfony/filesystem": "^6.4 || ^7.4 || ^8.0"
+    },
+    "conflict": {
+        "open-telemetry/opentelemetry-auto-curl": "*",
+        "open-telemetry/opentelemetry-auto-doctrine": "*",
+        "open-telemetry/opentelemetry-auto-psr18": "*",
+        "open-telemetry/symfony-sdk-bundle": "*"
+    },
+    "suggest": {
+        "ext-apcu": "Shares the breaker pause across mod_php / FrankenPHP requests",
+        "ext-pcntl": "Signal status in the console tracer; SignalExit",
+        "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
+        "nyholm/psr7": "RoadRunner Runner",
+        "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",
+        "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO, Doctrine DBAL/ORM and ZF1 (^0.6)",
+        "spiral/roadrunner-http": "RoadRunner Runtime and Runner",
+        "symfony/console": "Console tracer",
+        "symfony/messenger": "Messenger flush and link",
+        "symfony/psr-http-message-bridge": "RoadRunner Runner",
+        "symfony/runtime": "RoadRunner Runtime"
+    },
+    "autoload": {
+        "psr-4": {
+            "Keboola\\OpenTelemetryBundle\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Keboola\\OpenTelemetryBundle\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true,
+            "php-http/discovery": false,
+            "tbachert/spi": true
+        },
+        "lock": false,
+        "sort-packages": true
+    },
+    "scripts": {
+        "tests": "phpunit --testsuite unit",
+        "tests-integration": "phpunit --testsuite integration",
+        "phpstan": "phpstan analyse --no-progress",
+        "phpcs": "phpcs --extensions=php src tests",
+        "phpcbf": "phpcbf --extensions=php src tests",
+        "build": [
+            "@phpcs",
+            "@phpstan",
+            "@tests"
+        ],
+        "ci": [
+            "@composer validate --no-check-all --strict",
+            "@build"
+        ]
+    }
+}

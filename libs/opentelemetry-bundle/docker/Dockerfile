@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.3
+
+ARG PHP_VERSION=8.2
+ARG PHP_EXTENSION_INSTALLER_VERSION=2.13.4
+ARG ROADRUNNER_VERSION=3.2.0
+
+FROM ghcr.io/mlocati/php-extension-installer:${PHP_EXTENSION_INSTALLER_VERSION} AS php-extension-installer
+
+FROM ghcr.io/roadrunner-server/roadrunner:${ROADRUNNER_VERSION} AS roadrunner
+
+FROM php:${PHP_VERSION}-cli-bookworm AS unit
+
+ENV COMPOSER_FLAGS="--prefer-dist --no-interaction"
+ENV COMPOSER_ALLOW_SUPERUSER=1
+
+RUN apt update -q \
+ && apt install -y --no-install-recommends git unzip \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+
+RUN install-php-extensions @composer-2 opentelemetry-1.5.0
+
+RUN echo 'memory_limit = -1' > /usr/local/etc/php/conf.d/memory-limit.ini
+
+RUN git config --global --add safe.directory /code
+
+RUN composer global config allow-plugins.symfony/flex true \
+ && composer global require --no-progress --no-scripts --no-plugins symfony/flex
+
+WORKDIR /code/libs/opentelemetry-bundle
+
+FROM unit AS integration
+
+RUN install-php-extensions pcntl pdo_mysql protobuf-5.36.2 apcu-5.1.28
+
+RUN echo 'apc.enable_cli = 1' > /usr/local/etc/php/conf.d/apcu-cli.ini
+
+COPY --from=roadrunner /usr/bin/rr /usr/local/bin/rr

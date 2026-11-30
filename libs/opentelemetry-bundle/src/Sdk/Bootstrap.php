@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Sdk;
 
+use Keboola\OpenTelemetryBundle\Export\ConsoleSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
+use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Trace\Span;
@@ -34,8 +36,10 @@ class Bootstrap
         }
 
         CompositeResolver::instance()->addResolver(new PackageDefaults());
-        // replaces the factory of exporter-otlp, whichever of the two registers first
+        // each replaces the factory of the SDK or exporter-otlp, whichever of the two registers first
         Registry::registerSpanExporterFactory('otlp', OtlpSpanExporterFactory::class, true);
+        Registry::registerSpanExporterFactory('console', ConsoleSpanExporterFactory::class, true);
+        Registry::registerSpanExporterFactory('otlp/stdout', OtlpStdoutSpanExporterFactory::class, true);
         ShutdownSpanCloser::register();
 
         if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {

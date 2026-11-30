@@ -7,8 +7,8 @@ other values. The package cannot rely on each instrumentation, application or co
 
 ## Decision
 
-The `otlp` span exporter of the package redacts every span before it is encoded. This is a permanent part of the
-package. A span that cannot be processed is dropped, and a text that cannot be processed is replaced by
+The span exporters `otlp`, `console` and `otlp/stdout` of the package redact every span before it is encoded. This
+is a permanent part of the package. A span that cannot be processed is dropped, and a text that cannot be processed is replaced by
 `[redacted]`.
 
 "Text" means the span name, the status description, event names, and the string values of span, event and link
@@ -99,7 +99,7 @@ Costs:
 - Secrets in the path of a request that the service received, and under query keys not listed above.
 - Attribute keys, instrumentation scope attributes and other resource attributes.
 - Logs and metrics.
-- Exporters other than `otlp`.
+- Span exporters other than `otlp`, `console` and `otlp/stdout`, such as those of other packages.
 - The **transaction span** of the SDK is **not supported**: `OTEL_PHP_TRANSACTION_SPAN_ENABLED` for web requests
   (when it is not set, its deprecated alias `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
   `OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` for the command line. It makes the SDK build its exporter before the

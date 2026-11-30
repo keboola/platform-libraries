@@ -76,6 +76,7 @@ When Composer loads the package, and unless `OTEL_SDK_DISABLED=true`, it:
 
 - replaces the `otlp` span exporter of the SDK with one that redacts secrets, makes one attempt of at most 200 ms,
   and pauses for 30 s after a failed export;
+- makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
 - uses the wall clock for span times in command line processes;
 - changes the defaults below.
@@ -119,7 +120,7 @@ and Keboola tokens are replaced.
   the span of the request that failed;
 - mail addresses in errors of mailers;
 - database errors other than those listed in the record, and statements that are not SQL;
-- logs, metrics, and exporters other than `otlp`.
+- logs, metrics, and span exporters other than `otlp`, `console` and `otlp/stdout`.
 
 ## Configuration
 

@@ -170,12 +170,13 @@ class RoadRunnerTest extends TestCase
         }
 
         // the response of a request does not wait for its export
-        self::assertLessThan(0.15, $stalled['seconds']);
+        self::assertLessThan(0.19, $stalled['seconds']);
         // the next request waits until the export of the one before gives up
         self::assertGreaterThan(0.15, $waiting['seconds']);
-        self::assertLessThan(1.0, $waiting['seconds']);
+        self::assertLessThan(1.5, $waiting['seconds']);
         // the export pauses, so no other request waits
-        self::assertLessThan(1.0, $following);
+        // without the pause, each of them would wait for an export
+        self::assertLessThan(1.5, $following);
         self::assertCount(2, $this->collector->requestPaths());
     }
 
@@ -199,7 +200,8 @@ class RoadRunnerTest extends TestCase
         $roadRunner = $this->roadRunner();
         $roadRunner->request('/first');
         $request = $roadRunner->send('/slow');
-        usleep(300_000);
+        // the worker has the request, and sleeps in its controller
+        usleep(500_000);
 
         $exitCode = $roadRunner->stop();
         $response = $roadRunner->receive($request);

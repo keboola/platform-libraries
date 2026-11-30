@@ -76,6 +76,18 @@ Costs:
 - **`end()` ends the open spans:** it would end spans of other code, with a wrong duration.
 - **Each service keeps its own runtime and runner:** the same code in every service, with the reset to repeat in
   each.
+- **The package selects the runtime itself:** a file of the package that Composer loads can set
+  `$_SERVER['APP_RUNTIME']` when it is unset and RoadRunner marks the process with `RR_MODE=http`.
+  `autoload_runtime.php` of `symfony/runtime` 6.4 and 8.2 reads the variable only after it has loaded Composer, and
+  this worked with RoadRunner 3.2.0. It would also replace a runtime that an application selects in its
+  `composer.json`, and the package would change the environment of the process (record
+  [0028](0028-package-owns-its-otel-defaults.md) says it does not).
+- **A hook of the extension on `PSR7Worker::waitRequest`** that ends one unit and begins the next works with any
+  runner. In a trial with RoadRunner 3.2.0 it ran for the last request too when the server stopped a worker
+  (`max_jobs`, `ttl`, `idle_ttl`, `max_worker_memory`, `exec_ttl` passed after the response, `SIGTERM` during and
+  after the work that follows a response): the order to stop arrives as the answer to the next `waitRequest()`. The
+  method exists in `spiral/roadrunner-http` 2.0.0 to 4.2.1; 3.6.0 added an optional argument. It would leave every
+  service with its own copy of the runtime and runner.
 
 ## Date
 

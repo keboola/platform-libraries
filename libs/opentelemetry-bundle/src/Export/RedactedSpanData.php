@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
+use Keboola\OpenTelemetryBundle\Redaction\ResourceRedactor;
 use Keboola\OpenTelemetryBundle\Redaction\SpanRedactor;
 use OpenTelemetry\API\Trace\SpanContextInterface;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -20,7 +21,7 @@ use OpenTelemetry\SDK\Trace\StatusData;
 use OpenTelemetry\SDK\Trace\StatusDataInterface;
 
 /**
- * A copy of a finished span without secrets in its name, status, attributes, events and links.
+ * A copy of a finished span without secrets in its name, status, attributes, events, links and resource.
  *
  * Everything that is redacted is computed in the constructor, so a failure happens there and not while the
  * span is being serialized.
@@ -28,6 +29,7 @@ use OpenTelemetry\SDK\Trace\StatusDataInterface;
 class RedactedSpanData implements SpanDataInterface
 {
     private readonly string $name;
+    private readonly ResourceInfo $resource;
     private readonly StatusDataInterface $status;
     // @phpstan-ignore missingType.iterableValue (the SDK interface declares no value type)
     private readonly AttributesInterface $attributes;
@@ -36,8 +38,12 @@ class RedactedSpanData implements SpanDataInterface
     /** @var list<LinkInterface> */
     private readonly array $links;
 
-    public function __construct(private readonly SpanDataInterface $span)
-    {
+    public function __construct(
+        private readonly SpanDataInterface $span,
+        ResourceRedactor $resourceRedactor,
+    ) {
+        $this->resource = $resourceRedactor->redact($span->getResource());
+
         $redactor = SpanRedactor::forSpan($span);
 
         $this->name = $redactor->name($span->getName());
@@ -146,7 +152,7 @@ class RedactedSpanData implements SpanDataInterface
 
     public function getResource(): ResourceInfo
     {
-        return $this->span->getResource();
+        return $this->resource;
     }
 
     public function getTotalDroppedEvents(): int

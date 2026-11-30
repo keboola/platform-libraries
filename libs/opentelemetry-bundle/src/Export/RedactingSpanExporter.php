@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
+use Keboola\OpenTelemetryBundle\Redaction\ResourceRedactor;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Common\Future\FutureInterface;
@@ -17,8 +18,11 @@ class RedactingSpanExporter implements SpanExporterInterface
 {
     use LogsMessagesTrait;
 
+    private readonly ResourceRedactor $resourceRedactor;
+
     public function __construct(private readonly SpanExporterInterface $exporter)
     {
+        $this->resourceRedactor = new ResourceRedactor();
     }
 
     /**
@@ -29,7 +33,7 @@ class RedactingSpanExporter implements SpanExporterInterface
         $redacted = [];
         foreach ($batch as $span) {
             try {
-                $redacted[] = new RedactedSpanData($span);
+                $redacted[] = new RedactedSpanData($span, $this->resourceRedactor);
             } catch (Throwable $e) {
                 // only the class: the message may quote what could not be redacted
                 self::logError('Span dropped, it could not be redacted', ['error' => $e::class]);

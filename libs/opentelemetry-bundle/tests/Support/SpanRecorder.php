@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Support;
 
 use ArrayObject;
 use OpenTelemetry\API\Trace\SpanBuilderInterface;
+use OpenTelemetry\SDK\Resource\ResourceInfo;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
@@ -20,10 +21,13 @@ class SpanRecorder
     private ArrayObject $storage;
     private TracerProvider $tracerProvider;
 
-    public function __construct()
+    public function __construct(?ResourceInfo $resource = null)
     {
         $this->storage = new ArrayObject();
-        $this->tracerProvider = new TracerProvider(new SimpleSpanProcessor(new InMemoryExporter($this->storage)));
+        $this->tracerProvider = new TracerProvider(
+            new SimpleSpanProcessor(new InMemoryExporter($this->storage)),
+            resource: $resource,
+        );
     }
 
     /**

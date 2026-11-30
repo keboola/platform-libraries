@@ -20,6 +20,8 @@ use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Otlp\SpanConverter;
+use OpenTelemetry\SDK\Common\Attribute\Attributes;
+use OpenTelemetry\SDK\Resource\ResourceInfo;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -409,6 +411,41 @@ class RedactingSpanExporterTest extends TestCase
             $original->getEvents()[0]->getEpochNanos(),
             $redacted->getEvents()[0]->getEpochNanos(),
         );
+    }
+
+    public static function runtimeProvider(): Generator
+    {
+        // in a web request, argv[0] is the query string
+        yield 'built-in web server' => ['cli-server', false];
+        yield 'Apache' => ['apache2handler', false];
+        yield 'FrankenPHP' => ['frankenphp', false];
+        yield 'command line' => ['cli', true];
+        yield 'debugger' => ['phpdbg', true];
+    }
+
+    #[DataProvider('runtimeProvider')]
+    public function testKeepsTheProcessCommandOfCommandLineProcessesOnly(string $runtime, bool $kept): void
+    {
+        $this->recorder = new SpanRecorder(ResourceInfo::create(Attributes::create([
+            'service.name' => 'my-app',
+            'process.runtime.name' => $runtime,
+            'process.command' => 'bin/console',
+            'process.command_args' => ['bin/console', '--password=x'],
+            'process.command_line' => 'bin/console --password=x',
+        ]), 'https://opentelemetry.io/schemas/1.38.0'));
+        $this->recorder->span('first')->startSpan()->end();
+        $this->recorder->span('second')->startSpan()->end();
+
+        $redacted = $this->redact();
+
+        $expected = ['service.name' => 'my-app', 'process.runtime.name' => $runtime]
+            + ($kept ? ['process.command' => 'bin/console'] : []);
+        self::assertSame($expected, $redacted[0]->getResource()->getAttributes()->toArray());
+        self::assertSame(
+            'https://opentelemetry.io/schemas/1.38.0',
+            $redacted[0]->getResource()->getSchemaUrl(),
+        );
+        self::assertSame($redacted[0]->getResource(), $redacted[1]->getResource());
     }
 
     public function testReplacesWholeValuesWhenARegularExpressionFails(): void

@@ -24,20 +24,47 @@ class ShutdownSpanCloser
         E_RECOVERABLE_ERROR => 'E_RECOVERABLE_ERROR',
     ];
 
+    private static ?string $failure = null;
+    private static bool $shuttingDown = false;
+
     /**
      * Must be called before the SDK builds its providers: shutdown functions run in the order of their
-     * registration, and the SDK exports in its own.
+     * registration, and the SDK queues its export from its own.
      */
     public static function register(): void
     {
-        register_shutdown_function(self::closeSpans(...));
+        register_shutdown_function(static function (): void {
+            self::$shuttingDown = true;
+            // only the type: the message of the error can hold anything. Read now, because a shutdown function
+            // of the application can replace the last error.
+            $fatalError = self::FATAL_ERRORS[error_get_last()['type'] ?? 0] ?? null;
+            // queued again, to run after the shutdown functions that the application has registered, and still
+            // before the SDK exports
+            register_shutdown_function(self::closeSpans(...), $fatalError);
+        });
     }
 
-    private static function closeSpans(): void
+    /**
+     * Makes the spans that are still in scope when the process ends have the status ERROR with this description.
+     * A fatal PHP error replaces it.
+     */
+    public static function failOpenSpans(string $description): void
+    {
+        self::$failure = $description;
+    }
+
+    /**
+     * Whether the shutdown functions of the process run. Always false with a disabled SDK.
+     */
+    public static function isShuttingDown(): bool
+    {
+        return self::$shuttingDown;
+    }
+
+    private static function closeSpans(?string $fatalError): void
     {
         try {
-            // only the type: the message of the error can hold anything
-            $fatalError = self::FATAL_ERRORS[error_get_last()['type'] ?? 0] ?? null;
+            $failure = $fatalError === null ? self::$failure : 'PHP fatal error ' . $fatalError;
 
             while (($scope = Context::storage()->scope()) !== null) {
                 $span = Span::fromContext($scope->context());
@@ -45,8 +72,8 @@ class ShutdownSpanCloser
                 if (!$span->isRecording()) {
                     continue;
                 }
-                if ($fatalError !== null) {
-                    $span->setStatus(StatusCode::STATUS_ERROR, 'PHP fatal error ' . $fatalError);
+                if ($failure !== null) {
+                    $span->setStatus(StatusCode::STATUS_ERROR, $failure);
                 }
                 $span->end();
             }

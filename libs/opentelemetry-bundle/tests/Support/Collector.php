@@ -55,6 +55,10 @@ class Collector
      * @return list<array{
      *     name: string,
      *     scope: string,
+     *     traceId: string,
+     *     spanId: string,
+     *     parentSpanId: string,
+     *     kind: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
@@ -119,6 +123,10 @@ class Collector
      * @return array{
      *     name: string,
      *     scope: string,
+     *     traceId: string,
+     *     spanId: string,
+     *     parentSpanId: string,
+     *     kind: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
@@ -126,10 +134,14 @@ class Collector
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, traceId: string, spanId: string, parentSpanId?: string, kind?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
             'scope' => $scope,
+            'traceId' => bin2hex((string) base64_decode($span['traceId'], true)),
+            'spanId' => bin2hex((string) base64_decode($span['spanId'], true)),
+            'parentSpanId' => bin2hex((string) base64_decode($span['parentSpanId'] ?? '', true)),
+            'kind' => $span['kind'] ?? '',
             'status' => $span['status'] ?? [],
             'attributes' => self::attributes($span['attributes'] ?? []),
             'events' => array_map(

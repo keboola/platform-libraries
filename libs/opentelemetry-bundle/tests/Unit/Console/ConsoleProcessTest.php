@@ -47,7 +47,7 @@ class ConsoleProcessTest extends TestCase
     {
         [$collector, $process] = $this->runConsole($scenario);
 
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEndedBySignal($process);
         $spans = array_column($collector->spans(), null, 'name');
         self::assertEqualsCanonicalizing(['app:report', 'finished step', 'open step'], array_keys($spans));
         self::assertEquals(
@@ -56,7 +56,10 @@ class ConsoleProcessTest extends TestCase
         );
         // the end of the outer command is not seen when the process ends inside the inner one
         if (!str_contains($scenario, 'nested')) {
-            self::assertSame(['process.exit.code' => '0'], $spans['app:report']['attributes']);
+            self::assertSame(
+                ['process.exit.code' => (string) $process->exitCode],
+                $spans['app:report']['attributes'],
+            );
         }
     }
 
@@ -81,12 +84,12 @@ class ConsoleProcessTest extends TestCase
     {
         [$collector, $process] = $this->runConsole($scenario);
 
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEndedBySignal($process);
         $spans = array_column($collector->spans(), null, 'name');
         self::assertEqualsCanonicalizing(['process', 'finished step', 'open step'], array_keys($spans));
         $failed = ['message' => $description, 'code' => 'STATUS_CODE_ERROR'];
         self::assertEquals($failed, $spans['process']['status']);
-        self::assertSame('0', $spans['process']['attributes']['process.exit.code']);
+        self::assertSame((string) $process->exitCode, $spans['process']['attributes']['process.exit.code']);
         self::assertSame([], $spans['finished step']['status']);
     }
 
@@ -112,7 +115,7 @@ class ConsoleProcessTest extends TestCase
     {
         [$collector, $process] = $this->runConsole($scenario);
 
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEndedBySignal($process);
         foreach ($collector->spans() as $span) {
             self::assertSame([], $span['status'], $span['name']);
         }
@@ -153,6 +156,13 @@ class ConsoleProcessTest extends TestCase
         $spans = array_column($collector->spans(), null, 'name');
         self::assertEqualsCanonicalizing($expected, array_keys($spans));
         self::assertSame('', $spans['finished step']['parent']);
+    }
+
+    // Symfony 8 exits with 128 + the number of the signal, the versions before it with 0
+    private static function assertEndedBySignal(PhpProcess $process): void
+    {
+        self::assertContains($process->exitCode, [0, 128 + 10, 128 + 15], $process->errorOutput);
+        self::assertSame('', $process->errorOutput);
     }
 
     /**

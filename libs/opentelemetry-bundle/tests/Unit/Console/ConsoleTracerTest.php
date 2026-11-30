@@ -333,6 +333,26 @@ class ConsoleTracerTest extends TestCase
         self::assertSame(StatusCode::STATUS_UNSET, $process->getStatus()->getCode());
     }
 
+    public function testTakesADaemonThatASignalEndsAsStoppedWhateverItsExitCode(): void
+    {
+        $daemon = $this->addCommand('app:daemon', static fn(): int => 0);
+
+        $this->underSpan('process', 'test', function () use ($daemon): void {
+            $input = new ArrayInput([]);
+            $output = new BufferedOutput();
+            $this->dispatcher->dispatch(new ConsoleCommandEvent($daemon, $input, $output), ConsoleEvents::COMMAND);
+            // what Symfony 8 sends when SIGTERM ends a command
+            $this->dispatcher->dispatch(
+                new ConsoleTerminateEvent($daemon, $input, $output, 143, 15),
+                ConsoleEvents::TERMINATE,
+            );
+        });
+
+        $process = $this->onlySpan();
+        self::assertSame(143, $process->getAttributes()->get('process.exit.code'));
+        self::assertSame(StatusCode::STATUS_UNSET, $process->getStatus()->getCode());
+    }
+
     public static function contribSpanProvider(): Generator
     {
         yield 'console instrumentation of contrib' => [self::CONTRIB_CONSOLE_SCOPE, SpanKind::KIND_INTERNAL];

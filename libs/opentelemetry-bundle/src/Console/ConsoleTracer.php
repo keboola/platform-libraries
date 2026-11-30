@@ -118,8 +118,9 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($traced->span !== null) {
             $exitCode = $event->getExitCode();
             $traced->span->setAttribute('process.exit.code', $exitCode);
+            $isStoppedDaemon = $traced->isLongRunning && $event->getInterruptingSignal() !== null;
             // the status of a signal says more than the exit code
-            if (!$traced->isStopped && $exitCode !== 0) {
+            if (!$traced->isStopped && !$isStoppedDaemon && $exitCode !== 0) {
                 $traced->span->setStatus(
                     StatusCode::STATUS_ERROR,
                     $traced->error?->getMessage() ?: sprintf('Exit code %d', $exitCode),

@@ -159,9 +159,9 @@ ends are ERROR too.
 
 **A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
 `SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
-`SIGWINCH`, and images built on the PHP-FPM images with `SIGQUIT`. Set `STOPSIGNAL SIGTERM` in the image, or
-`lifecycle.stopSignal` in the pod where the cluster supports it. With a signal that nothing handles, a command that is
-killed exports no spans.
+`SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
+Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. With a
+signal that nothing handles, a command that is killed exports no spans.
 
 No root is started for:
 

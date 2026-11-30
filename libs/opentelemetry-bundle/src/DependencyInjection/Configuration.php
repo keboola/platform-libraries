@@ -27,10 +27,17 @@ class Configuration implements ConfigurationInterface
                         ->ifTrue(static fn(mixed $value): bool => !is_string($value))
                         ->thenInvalid('app_name must be a string, %s given')
                     ->end()
+                    // rejected, not lowercased: the attribute keys hold the name exactly as it is written
+                    ->validate()
+                        ->ifTrue(static fn(string $appName): bool => !preg_match('/^[a-z][a-z0-9_.-]*$/D', $appName))
+                        ->thenInvalid(
+                            'app_name %s is not a valid name: use lowercase letters, digits, "_", "." and "-", '
+                                . 'and start with a letter',
+                        )
+                    ->end()
                     ->validate()
                         ->ifTrue(static fn(string $appName): bool => in_array(
-                            // the namespaces are lowercase
-                            strtolower(explode('.', $appName, 2)[0]),
+                            explode('.', $appName, 2)[0],
                             SemanticConventionNamespaces::all(),
                             true,
                         ))

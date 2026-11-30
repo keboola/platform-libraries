@@ -37,13 +37,13 @@ undefined function, after an execution time limit (`set_time_limit(1)`) and afte
 Limits:
 
 - Only spans in scope are ended. A span that was started and never activated is lost.
+- A shutdown function of the application that throws, calls `exit()` or ends in a fatal error stops the export:
+  nothing is exported.
 - The message of the error is left out, because it can hold secrets. A description that a span already had is
   replaced.
 - The type comes from `error_get_last()`. A shutdown function registered before the package that raises a warning
   hides the fatal error.
 - The data of a process that gets SIGKILL is lost.
-- A shutdown function of the application that throws, calls `exit()` or ends in a fatal error stops the export:
-  nothing is exported.
 
 ## Alternatives rejected
 

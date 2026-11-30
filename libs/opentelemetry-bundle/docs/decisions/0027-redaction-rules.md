@@ -40,7 +40,7 @@ A **database span** is a CLIENT span of the scope `io.opentelemetry.contrib.php.
 |---|---|---|
 | All spans | `db.query.text`, `db.statement` | every literal becomes `?`: strings with their prefixes, double quoted strings, dollar quoted strings, hex and binary numbers, numbers outside identifiers, `TRUE`, `FALSE` |
 | All spans | the same | the text of comments becomes `?`; `IN (?, ?, …)` becomes `IN (?)`; `VALUES (?, ?)` is not changed |
-| All spans | status description, `exception.message`, `exception.stacktrace` | `near '…' at line N`, `Duplicate entry '…' for key` and `Key (…)=(…)` lose the value; everything after a `, query was: ` suffix, as some database layers add, or after `with params ` becomes `?` |
+| All spans | status description, `exception.message`, `exception.stacktrace` | `near '…' at line N`, `Duplicate entry '…' for key`, `Incorrect … value: '…'`, `Truncated incorrect … value: '…'` and `Key (…)=(…)` lose the value; everything after a `, query was: ` suffix, as some database layers add, or after `with params ` becomes `?` |
 | Database spans | the same | every other quoted text becomes `'?'` |
 
 - Double quoted texts are kept as names, and `#` is not read as a comment, only for `postgresql`, `sqlite`, `mssql`,
@@ -62,7 +62,9 @@ Local harnesses with auto-guzzle 1.5.x, auto-symfony 1.7.x, auto-pdo 0.6.0, sdk 
   info. Guzzle repeats the URL and an excerpt of the response body in its exception message, and the stack trace of
   the SDK repeats the message, also of every previous exception.
 - The instrumentation passes the exception on, so the same text reaches the SERVER or CONSUMER span.
-- MySQL repeats bound values in its errors (`Duplicate entry`), and the statement after a syntax error (`near`).
+- MySQL repeats bound values in its errors (`Duplicate entry`; and in strict mode `Incorrect integer value` and
+  `Truncated incorrect DOUBLE value`, for example for a token passed where an id is expected, seen against MySQL
+  8.0), and the statement after a syntax error (`near`).
 - Replacing only single quoted strings left double quoted strings, numbers, hex values and these echoes.
 - auto-pdo sets no `db.system.name` on the fetch span of a statement that `PDO::query()` returned, while it can copy
   the SQL onto that span.
@@ -98,8 +100,7 @@ Costs:
 - Secrets in exception text that are not URLs, tokens or one of the echoes above. For example, the response body
   excerpt of a Guzzle exception stays on SERVER, INTERNAL and CONSUMER spans.
 - Mail addresses in errors of mailers.
-- Other database echoes, such as MySQL `Incorrect … value: '…'` outside database spans, and the PostgreSQL `LINE n:`
-  excerpt, `Failing row contains (…)` and `invalid input syntax …: "…"`. The PostgreSQL rules were not tested
+- Other database echoes, such as the PostgreSQL `LINE n:` excerpt, `Failing row contains (…)` and `invalid input syntax …: "…"`. The PostgreSQL rules were not tested
   against a server.
 - Statements that are not SQL, such as those of Redis or MongoDB.
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.

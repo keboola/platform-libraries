@@ -9,6 +9,9 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
  */
 class DatabaseErrorRedactor
 {
+    /** The start of the error of MySQL for a value that it cannot convert. */
+    private const BAD_VALUE = '((?:Truncated incorrect|Incorrect) [A-Za-z ]++(?<= value): )';
+
     /**
      * Each pattern replaces a complete echo first, then one whose end is missing.
      */
@@ -19,6 +22,10 @@ class DatabaseErrorRedactor
         '~(syntax to use near )\'(?!\\?\').*+~s' => '$1\'?\'',
         '~Duplicate entry \'.*?\' for key~s' => 'Duplicate entry \'?\' for key',
         '~Duplicate entry \'(?!\\?\').*+~s' => 'Duplicate entry \'?\'',
+        // the value is not escaped: it ends before the column, or with the last quote of the line
+        '~' . self::BAD_VALUE . '\'[^\\n]*?\' for column~' => '$1\'?\' for column',
+        '~' . self::BAD_VALUE . '\'(?!\\?\')[^\\n]*+(?<=\')(?=\\n|\\z)~' => '$1\'?\'',
+        '~' . self::BAD_VALUE . '\'(?!\\?\').*+~s' => '$1\'?\'',
         '~(Key \\([^\\n]*?\\))=\\([^\\n]*?\\)'
             . '(?=\\.?$| already exists| is not present| is still referenced| conflicts with)~mi' => '$1=(?)',
         '~(Key \\([^\\n]*?\\))=\\((?!\\?\\)).*+~si' => '$1=(?)',

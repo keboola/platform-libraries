@@ -40,6 +40,48 @@ class DatabaseErrorRedactorTest extends TestCase
             "A: Duplicate entry '?' for key 'k'\nCaused by: B: Duplicate entry '?' for key 'k'",
         ];
         yield 'truncated duplicate entry' => [self::DUPLICATE . "'SECRET-CANARY", self::DUPLICATE . "'?'"];
+        yield 'truncated value' => [
+            "SQLSTATE[22007]: 1292 Truncated incorrect DOUBLE value: 'SECRET-CANARY'",
+            "SQLSTATE[22007]: 1292 Truncated incorrect DOUBLE value: '?'",
+        ];
+        yield 'incorrect integer' => [
+            "1366 Incorrect integer value: 'SECRET-CANARY' for column 'n' at row 1",
+            "1366 Incorrect integer value: '?' for column 'n' at row 1",
+        ];
+        yield 'incorrect datetime' => [
+            "1292 Incorrect datetime value: 'SECRET-CANARY' for column 'd' at row 1",
+            "1292 Incorrect datetime value: '?' for column 'd' at row 1",
+        ];
+        yield 'incorrect string' => [
+            "1366 Incorrect string value: '\\xF0\\x9FSECRET-CANARY' for column 'c'",
+            "1366 Incorrect string value: '?' for column 'c'",
+        ];
+        yield 'incorrect value with a quote' => [
+            "1366 Incorrect integer value: 'O'SECRET-CANARY' for column 'n' at row 1",
+            "1366 Incorrect integer value: '?' for column 'n' at row 1",
+        ];
+        yield 'truncated value with a quote' => [
+            "1292 Truncated incorrect INTEGER value: 'O'SECRET-CANARY'",
+            "1292 Truncated incorrect INTEGER value: '?'",
+        ];
+        yield 'truncated value in a stack trace' => [
+            "A: 1292 Truncated incorrect DOUBLE value: 'a'SECRET-CANARY'\n\tat PDO.exec(a.php:1)",
+            "A: 1292 Truncated incorrect DOUBLE value: '?'\n\tat PDO.exec(a.php:1)",
+        ];
+        yield 'truncated value over two lines' => [
+            "1292 Truncated incorrect DOUBLE value: 'a\nSECRET-CANARY'",
+            "1292 Truncated incorrect DOUBLE value: '?'",
+        ];
+        yield 'cut off incorrect value' => [
+            "1366 Incorrect integer value: 'SECRET-CANARY",
+            "1366 Incorrect integer value: '?'",
+        ];
+        yield 'every incorrect value in a chain' => [
+            "A: Incorrect integer value: 'SECRET-CANARY-1' for column 'n'\n"
+                . "Caused by: B: Truncated incorrect DOUBLE value: 'SECRET-CANARY-2'",
+            "A: Incorrect integer value: '?' for column 'n'\n"
+                . "Caused by: B: Truncated incorrect DOUBLE value: '?'",
+        ];
         yield 'postgres key' => [
             'DETAIL:  Key (email)=(SECRET-CANARY) already exists.',
             'DETAIL:  Key (email)=(?) already exists.',

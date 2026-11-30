@@ -401,6 +401,24 @@ class RedactingSpanExporterTest extends TestCase
         );
     }
 
+    /**
+     * @param SpanKind::KIND_* $kind
+     */
+    #[DataProvider('localKindProvider')]
+    public function testEchoedValueOfAFailedConversionIsRemoved(int $kind): void
+    {
+        $exception = new PDOException(
+            "SQLSTATE[22007]: 1292 Truncated incorrect DOUBLE value: 'SECRET-CANARY-token'",
+        );
+        $span = $this->recorder->span('work')->setSpanKind($kind)->startSpan();
+        $span->recordException($exception)->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage())->end();
+
+        self::assertSame(
+            "SQLSTATE[22007]: 1292 Truncated incorrect DOUBLE value: '?'",
+            $this->redact()[0]->getStatus()->getDescription(),
+        );
+    }
+
     public function testKeepsEverythingThatIsNotText(): void
     {
         $span = $this->recorder->span('work')->setSpanKind(SpanKind::KIND_SERVER)->startSpan();

@@ -54,6 +54,14 @@ class SqlRedactorTest extends TestCase
         ];
         yield 'no system with a backslash' => [null, "SELECT 'a\\'SECRET-CANARY'", '[redacted]'];
         yield 'no system' => [null, "SELECT 'SECRET-CANARY' FROM t", 'SELECT ? FROM t'];
+        yield 'no system, double quotes' => [null, 'SELECT "SECRET-CANARY" FROM t', 'SELECT ? FROM t'];
+        yield 'unknown system, double quotes' => ['other_sql', 'SELECT "SECRET-CANARY"', 'SELECT ?'];
+        yield 'no system, hash comment' => [
+            null,
+            "SELECT a # it's SECRET-CANARY\nFROM t WHERE p = 'SECRET-CANARY'",
+            "SELECT a #?\nFROM t WHERE p = ?",
+        ];
+        yield 'no system, dollar quotes' => [null, "SELECT $$ it's SECRET-CANARY $$, 'b'", 'SELECT ?, ?'];
         yield 'prefixed strings' => [
             'mysql',
             "SELECT X'DEADBEEF', N'SECRET-CANARY', _utf8mb4'SECRET-CANARY', b'101'",
@@ -107,6 +115,7 @@ class SqlRedactorTest extends TestCase
             "SELECT a # it's SECRET-CANARY\nFROM t WHERE p = 'SECRET-CANARY'",
             "SELECT a #?\nFROM t WHERE p = ?",
         ];
+        yield 'sqlite quoted identifier' => ['sqlite', 'SELECT "name" FROM t', 'SELECT "name" FROM t'];
         yield 'postgres hash operator' => ['postgresql', "SELECT data #> '{a}' FROM t", 'SELECT data #> ? FROM t'];
         yield 'truncated string' => [
             'mysql',

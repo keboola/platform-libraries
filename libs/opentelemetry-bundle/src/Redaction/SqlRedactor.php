@@ -12,23 +12,26 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
  */
 class SqlRedactor
 {
-    private const BACKSLASH_ESCAPE_SYSTEMS = ['mysql', 'mariadb'];
-    private const LITERAL_BACKSLASH_SYSTEMS = ['postgresql', 'sqlite', 'mssql', 'oracle', 'db2'];
+    private const MYSQL_SYSTEMS = ['mysql', 'mariadb'];
+    /** Systems that read a backslash as itself, a double quoted text as a name and `#` as no comment. */
+    private const STANDARD_SYSTEMS = ['postgresql', 'sqlite', 'mssql', 'oracle', 'db2'];
 
     private const ESCAPED_BODY = '(?:[^\'\\\\]++|\\\\.|\'\')*+(?:\'|\\\\?$)';
     private const STANDARD_BODY = '(?:[^\']++|\'\')*+(?:\'|$)';
 
     public static function redact(string $sql, ?string $system): string
     {
-        $isMysql = in_array($system, self::BACKSLASH_ESCAPE_SYSTEMS, true);
+        $isMysql = in_array($system, self::MYSQL_SYSTEMS, true);
+        $isStandard = in_array($system, self::STANDARD_SYSTEMS, true);
         // Without knowing how the database reads a backslash, there is no telling where a string ends.
-        if (!$isMysql && !in_array($system, self::LITERAL_BACKSLASH_SYSTEMS, true) && str_contains($sql, '\\')) {
+        if (!$isMysql && !$isStandard && str_contains($sql, '\\')) {
             return Placeholder::VALUE;
         }
 
+        // An unknown system may be any of them: whatever one of them reads as a literal or a comment, goes.
         $redacted = preg_replace_callback(
-            self::buildPattern($isMysql),
-            static fn(array $match): string => self::replaceToken($match, $isMysql),
+            self::buildPattern($isMysql, $isStandard),
+            static fn(array $match): string => self::replaceToken($match, $isStandard),
             $sql,
         );
         if ($redacted !== null) {
@@ -38,13 +41,13 @@ class SqlRedactor
         return $redacted === null ? Placeholder::VALUE : TokenRedactor::redact($redacted);
     }
 
-    private static function buildPattern(bool $isMysql): string
+    private static function buildPattern(bool $isMysql, bool $isStandard): string
     {
         $prefix = '(?<![\\w$])(?:[bBnNxX]|_[A-Za-z0-9]++|[uU]&)';
         $stringBody = $isMysql ? self::ESCAPED_BODY : self::STANDARD_BODY;
 
         $tokens = [
-            'comment' => $isMysql ? '(?:--|#)[^\\n]*+|/\\*.*?(?:\\*/|$)' : '--[^\\n]*+|/\\*.*?(?:\\*/|$)',
+            'comment' => ($isStandard ? '--' : '(?:--|#)') . '[^\\n]*+|/\\*.*?(?:\\*/|$)',
             'escapeString' => '(?<![\\w$])[eE]\'' . self::ESCAPED_BODY,
             'string' => '(?:' . $prefix . ')?\'' . $stringBody,
             'doubleQuoted' => $isMysql
@@ -75,7 +78,7 @@ class SqlRedactor
     /**
      * @param array<array-key, string> $match
      */
-    private static function replaceToken(array $match, bool $isMysql): string
+    private static function replaceToken(array $match, bool $isStandard): string
     {
         $token = $match[0];
         $is = static fn(string $name): bool => ($match[$name] ?? '') !== '';
@@ -85,7 +88,7 @@ class SqlRedactor
                 ? '/*?*/'
                 : (str_starts_with($token, '#') ? '#?' : '--?'),
             $is('escapeString'), $is('string'), $is('dollarQuoted'), $is('hex'), $is('number') => '?',
-            $is('doubleQuoted') => !$isMysql && self::isClosed($token, '"') ? $token : '?',
+            $is('doubleQuoted') => $isStandard && self::isClosed($token, '"') ? $token : '?',
             $is('backtick') => self::isClosed($token, '`') ? $token : '?',
             $is('word') => strcasecmp($token, 'true') === 0 || strcasecmp($token, 'false') === 0 ? '?' : $token,
             default => $token,

@@ -339,6 +339,21 @@ class RedactingSpanExporterTest extends TestCase
         );
     }
 
+    public function testStatementOfAPdoSpanWithoutASystemLosesDoubleQuotedStrings(): void
+    {
+        // auto-pdo sets no system on the fetchAll span of a statement that PDO::query() returned
+        $this->recorder->span('PDOStatement::fetchAll', self::PDO_SCOPE)
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setAttribute('db.query.text', 'SELECT * FROM users WHERE email = "SECRET-CANARY-mail"')
+            ->startSpan()
+            ->end();
+
+        self::assertSame(
+            'SELECT * FROM users WHERE email = ?',
+            $this->redact()[0]->getAttributes()->get('db.query.text'),
+        );
+    }
+
     public function testStatementsAreRedactedOnEverySpanAndInEventsAndLinks(): void
     {
         $statement = ['db.query.text' => 'SELECT "SECRET-CANARY-q"'];

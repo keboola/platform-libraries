@@ -58,6 +58,8 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
 - Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`). Do not write them to
   the environment.
 - Redaction tests plant `SECRET-CANARY` values and check the whole exported payload. Add one for every new rule.
+- The RoadRunner integration tests start `rr` with `tests/Support/roadrunner/app.php`. A worker must write nothing to
+  its standard output, which carries the protocol of RoadRunner.
 - The `integration` image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`:
   a change there runs the tests of every library.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull

@@ -9,8 +9,10 @@ consumers, and cron or console commands.
 
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
 - Built in the Symfony bundle: the trace ids in logs. The other settings below are validated, but have no effect.
-- **Not built: the flush after each request or message.** The package exports at the end of a unit of work, so
-  until then a long running process exports only after 2048 spans and when it ends.
+- Built: the [RoadRunner runtime](#roadrunner), which exports after each request, and the
+  [unit of work](#units-of-work) for your own worker loop.
+- **Not built: the flush after each Symfony Messenger message.** The package exports at the end of a unit of work,
+  so a consumer exports only after 2048 spans and when it ends.
 
 ## Design decisions
 
@@ -122,6 +124,63 @@ and Keboola tokens are replaced.
 - mail addresses in errors of mailers;
 - database errors other than those listed in the record, and statements that are not SQL;
 - logs, metrics, and span exporters other than `otlp`, `console` and `otlp/stdout`.
+
+## RoadRunner
+
+The package has the Symfony runtime and runner for RoadRunner. It handles each request as one
+[unit of work](#units-of-work), which ends after `kernel.terminate`: the response is sent first, then the spans of
+the request are exported ([record 0018](docs/decisions/0018-roadrunner-runtime-and-unit-boundary.md)).
+
+1. Require what the runtime uses:
+
+    ```bash
+    composer require spiral/roadrunner-http:^4.0 nyholm/psr7 symfony/psr-http-message-bridge symfony/runtime
+    ```
+
+2. Select the runtime in `.rr.yaml`. The front controller of `symfony/runtime` stays as it is.
+
+    ```yaml
+    server:
+        env:
+            - APP_RUNTIME: Keboola\OpenTelemetryBundle\RoadRunner\Runtime
+    ```
+
+3. Delete your own runtime and runner. If your code compares `APP_RUNTIME` with the class of your runtime, for
+   example to choose a log handler, compare it with the class above.
+
+A request that ends with the process, for example by `SIGKILL`, by `exec_ttl` or after the grace period of a
+stopped server, loses its spans.
+
+An export takes place between two requests of a worker, so the next request of that worker can wait for it. With a
+collector that does not answer, a worker waits 200 ms once in 30 s.
+
+## Units of work
+
+A long running process, such as a worker with a loop of its own, marks each request, message or job as a unit of
+work:
+
+```php
+use Keboola\OpenTelemetryBundle\UnitBoundary;
+
+while ($job = $queue->next()) {
+    $unit = UnitBoundary::begin();
+    try {
+        $handler->handle($job);
+    } finally {
+        $unit->end();
+    }
+}
+```
+
+`end()`:
+
+- detaches every scope attached since `begin()`, also scopes that other code forgot, so the next unit does not
+  continue the trace of this one;
+- exports the finished spans;
+- ends no span. End your spans before it: a span that is still open stays open;
+- never throws. A second call does nothing.
+
+End nested units in the reverse order of their start. The RoadRunner runtime does all this for requests.
 
 ## Configuration
 

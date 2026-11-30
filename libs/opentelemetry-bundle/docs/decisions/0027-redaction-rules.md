@@ -78,10 +78,12 @@ Local harnesses with auto-guzzle 1.5.x, auto-symfony 1.7.x, auto-pdo 0.6.0, sdk 
 
 Costs:
 
-- CPU time in the process that exports. Redacting a 337 byte `SELECT` of an ORM took 8 µs on PHP 8.2 and 12 µs on
-  8.4, on the test host without JIT. Most of it is saved by not calling PHP code for every word of a statement
-  (99 µs and 89 µs with such a call). A 1 MB statement takes 5 to 7 ms because of the limit, against about 450 ms
-  without it. An HTTP client span took about 9 µs in an independent run.
+- CPU time in the process that exports. Redacting a 337 byte `SELECT` of an ORM took 8.6 µs on PHP 8.4 and 9.3 µs
+  on 8.2 in an independent run on the test host without JIT; other runs there gave 8 to 12 µs. Most of the time is
+  saved by not calling PHP code for every word of a statement (about 90 µs with such a call). PHP code is still
+  called for every literal. Because of the limit, a 1 MB statement takes about 4 to 7 ms when it is mostly words or
+  long strings, and up to about 20 ms for a statement made of literals; without the limit, 1 MB took about 450 ms.
+  An HTTP client span took about 9 µs in an independent run.
 - A statement over the limit loses its end.
 - A client span of an HTTP call has no error text: neither the exception message nor the status description, and the
   stack trace keeps no message of any exception in the chain. A reason such as "timed out after N ms" of a previous

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle;
 
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\BuildWarningsPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\SwapJsonFormatterPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
 use Keboola\OpenTelemetryBundle\Naming\Attr;
@@ -26,6 +27,7 @@ class KeboolaOpenTelemetryBundle extends Bundle
     {
         parent::build($container);
 
+        $container->addCompilerPass(new BuildWarningsPass());
         // a child definition has no class before the optimization passes
         $container->addCompilerPass(new SwapJsonFormatterPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }

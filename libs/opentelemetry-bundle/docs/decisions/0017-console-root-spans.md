@@ -41,7 +41,8 @@ is registered only when `symfony/console` is installed.
 - Symfony Console handles SIGINT, SIGTERM, SIGUSR1 and SIGUSR2 (and more in later versions) when `pcntl` is loaded,
   and then ends the command itself. Symfony 6.4 and 7.4 exit with 0 by default, so a command stopped by SIGTERM
   looked successful. Symfony 8 exits with 128 plus the number of the signal.
-- Tested with Symfony 6.4.3, 6.4.51, 7.4.24 and 8.2.0 on PHP 8.2 and 8.4.
+- Tested with Symfony 6.4.3, 6.4.51 and 7.4.24 on PHP 8.2 and 8.4 (6.4.3 as part of a run with the lowest
+  dependencies), and with Symfony 8.2.0 on PHP 8.4.
 
 Limits:
 

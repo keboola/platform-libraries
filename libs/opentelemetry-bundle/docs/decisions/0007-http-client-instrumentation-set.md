@@ -24,8 +24,8 @@ targets.
 - Symfony HttpClient and Elasticsearch 503 responses set the span status to ERROR.
 - In the tested versions, both instrumentations keep the user name and password in `url.full`, and keep paths and
   query strings, which can hold secrets. Guzzle also repeats path and query in its exception message.
-  auto-symfony 1.7.1, released after these tests, redacts the user info of HttpClient URLs (read in its changelog
-  and code, not tested). It keeps path and query. So redaction cannot be left to contrib.
+  auto-symfony 1.7.1, which was not the tested version, redacts the user info of HttpClient URLs (read in its
+  changelog and code). It keeps path and query. So redaction cannot be left to contrib.
 
 Known gaps, accepted:
 

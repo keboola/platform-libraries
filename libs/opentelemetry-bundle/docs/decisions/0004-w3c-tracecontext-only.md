@@ -14,7 +14,8 @@ Services run with `OTEL_PROPAGATORS=tracecontext`. The package does not add a pr
 - With `tracecontext,baggage`, baggage in the context is sent to every target of an outgoing call, external hosts
   included. With `tracecontext`, no `baggage` header is sent even when baggage is set (tested with sdk 1.17.0).
 - A code search found no use of baggage in Keboola PHP code.
-- Callers that still use the Datadog tracer interoperate through the `traceparent` header.
+- Callers that still use the Datadog tracer interoperate through the `traceparent` header. This follows from the
+  default propagation styles of that tracer (`datadog,tracecontext`); it was not tested.
 
 ## Alternatives rejected
 

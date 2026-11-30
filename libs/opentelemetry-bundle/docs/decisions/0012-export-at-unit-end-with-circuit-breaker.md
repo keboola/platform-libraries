@@ -1,4 +1,4 @@
-# 0012. Export at the end of each unit, with a 200 ms circuit breaker, proven on a pilot first
+# 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, proven on a pilot first
 
 ## Context
 
@@ -25,11 +25,13 @@ Local tests: sdk 1.17.0, RoadRunner, one 60 s request with 1000 spans.
 | Default batch, breaker, 200 ms | 2 (stalled) | not measured | 439 ms |
 | Export at unit end | 0 | 0 ms | 0 ms (one 200 ms wait after the response) |
 
-- A 20 s stall inside the request cost 268 ms with the breaker at 200 ms and 1096 ms with a 1 s timeout.
-- With a collector that samples whole traces after a 10 s wait, default batches kept a late error of a long
-  request in 4 of 40 replayed traces of a service with a low sampling rate. Export at the end kept it in 3 of 3
-  end-to-end runs.
+- A 20 s stall inside the request cost 268 ms with the breaker at 200 ms and 1096 ms with the breaker at 1 s.
+- With a percentage tail-sampling rule and a 10 s decision wait, a late error did not raise the keep rate in a
+  replay: 4 of 40 traces with the error were kept, the same rate as traces without one. End to end, default batches
+  kept 1 of 3 failing 60 s requests (a small sample), and export at unit end kept 3 of 3.
 - The flush per unit kept all finished units in every crash test.
+- Not tested: export at unit end together with the breaker. The runs with export at the end used a transport with a
+  200 ms timeout and no breaker.
 
 Costs:
 

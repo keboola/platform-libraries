@@ -52,4 +52,5 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   a change there runs the tests of every library.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull
   request as the code. This directory is published to a public repository: no private information.
-- `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose.
+- `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose
+  (records 0008, 0009, 0022 and 0010).

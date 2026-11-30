@@ -7,8 +7,8 @@ An official Symfony bundle exists and could be the base of this package.
 ## Decision
 
 Do not build on it and borrow none of its code. The package declares a Composer `conflict` with
-`open-telemetry/symfony-sdk-bundle`. It exposes the tracer provider and propagator of the SDK autoload as
-services.
+`open-telemetry/symfony-sdk-bundle`. This package itself exposes the tracer provider and propagator of the SDK
+autoload as services.
 
 ## Why
 

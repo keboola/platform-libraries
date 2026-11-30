@@ -15,7 +15,7 @@ environment variables, and a Symfony bundle. The SDK autoload stays the only bui
 - The contrib instrumentations and `OTEL_*` variables are not enough alone. Every trial migration needed extra
   code of its own, such as a bounded OTLP transport, a flush after each unit of work, a log formatter or a console
   tracer.
-- Local tests of that code found risks that shared code fixes once: a RoadRunner worker keeps a context scope
+- Reviews of that code found risks that shared code fixes once: a RoadRunner worker keeps a context scope
   after an unsampled request
   ([opentelemetry-php#2158](https://github.com/open-telemetry/opentelemetry-php/issues/2158)), the per-request
   flush ties worker time to the health of the collector, and the Messenger producer and consumer end up in

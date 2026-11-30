@@ -12,6 +12,7 @@ nothing.
 - A Monolog processor writes `trace_id` and `span_id` (hex) into `extra` at log time.
 - A formatter moves them to the root of the JSON line.
 - The ids are written whenever the span context is valid (`isValid()`), unsampled spans included.
+- logging-bundle gets a last release, marked as abandoned, after this package reaches 1.0.
 
 ## Why
 
@@ -29,8 +30,6 @@ nothing.
 - **Processor only:** the ids stay under `extra`, against the specification.
 - **Extend logging-bundle:** a service would need two packages for one concern.
 - **Ids only for sampled spans:** logs of unsampled requests cannot be joined.
-
-logging-bundle gets a last release, marked as abandoned, after this package reaches 1.0.
 
 ## Date
 

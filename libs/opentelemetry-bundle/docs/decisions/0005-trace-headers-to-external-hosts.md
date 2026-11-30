@@ -16,6 +16,7 @@ Accept it for now. The package has no host allowlist and no per-call switch.
 - The Datadog tracer sent its own `x-datadog-*` headers in the same way, so exposure does not grow.
 - In the other direction, an external caller of a public API can set `traceparent`, and the server span then joins
   that trace id. With the `always_on` sampler, the caller's sampled flag has no effect.
+- Not checked: whether an egress proxy or NAT strips these headers.
 
 ## Alternatives rejected
 

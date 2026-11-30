@@ -8,6 +8,10 @@ use Generator;
 use Keboola\OpenTelemetryBundle\Export\FailFastOtlpTransportFactory;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\StalledServer;
+use OpenTelemetry\SDK\Common\Http\Psr\Client\Discovery;
+use OpenTelemetry\SDK\Common\Http\Psr\Client\Discovery\DiscoveryInterface;
+use OpenTelemetry\SDK\Common\Http\Psr\Client\Discovery\Guzzle;
+use OpenTelemetry\SDK\Common\Http\Psr\Client\Discovery\Symfony as SymfonyDiscovery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -46,6 +50,29 @@ class FailFastOtlpTransportFactoryTest extends TestCase
 
         self::assertGreaterThanOrEqual(0.59, $seconds);
         self::assertLessThan(0.95, $seconds);
+        self::assertSame(1, $server->countConnections());
+    }
+
+    public static function clientProvider(): Generator
+    {
+        yield 'Guzzle' => [new Guzzle()];
+        yield 'Symfony HttpClient' => [new SymfonyDiscovery()];
+    }
+
+    #[DataProvider('clientProvider')]
+    public function testTheTimeoutReachesEachClient(DiscoveryInterface $client): void
+    {
+        Discovery::setDiscoverers([$client]);
+        $server = new StalledServer();
+
+        try {
+            $seconds = $this->exportTo($server, self::SDK_DEFAULT_TIMEOUT);
+        } finally {
+            Discovery::reset();
+        }
+
+        self::assertGreaterThanOrEqual(0.19, $seconds);
+        self::assertLessThan(0.45, $seconds);
         self::assertSame(1, $server->countConnections());
     }
 

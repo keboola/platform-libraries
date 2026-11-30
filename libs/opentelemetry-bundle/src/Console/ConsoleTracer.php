@@ -12,6 +12,8 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
+use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
@@ -141,16 +143,14 @@ class ConsoleTracer implements EventSubscriberInterface
         $description = 'terminated by signal ' . $signal;
         foreach ($this->running as $traced) {
             // a signal is the normal way to stop a daemon
-            if ($traced->span === null || $traced->isLongRunning) {
+            if ($traced->isLongRunning) {
                 continue;
             }
 
             $traced->isStopped = true;
-            $traced->span->setStatus(StatusCode::STATUS_ERROR, $description);
-            if (!$traced->isRoot) {
-                // the span of the process: the spans between it and the command are cut short as well
-                ShutdownSpanCloser::failOpenSpans($description);
-            }
+            $traced->span?->setStatus(StatusCode::STATUS_ERROR, $description);
+            // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)
+            ShutdownSpanCloser::failOpenSpans($description);
         }
     }
 
@@ -165,14 +165,14 @@ class ConsoleTracer implements EventSubscriberInterface
             $processSpan = $this->running === [] ? $this->ownLocalRootSpan() : null;
             // the units of a daemon must not join the span that contrib has over the whole command
             $scope = $isLongRunning && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
-                ? Context::getRoot()->activate()
+                ? $this->activate(Context::getRoot())
                 : null;
 
             return new TracedCommand($command, $processSpan, false, $scope, $isLongRunning);
         }
 
         if ($isLongRunning || $this->matches($name, self::COMMANDS_WITHOUT_ROOT)) {
-            return new TracedCommand($command);
+            return new TracedCommand($command, isLongRunning: $isLongRunning);
         }
 
         $span = $this->tracerProvider->getTracer(self::SCOPE)
@@ -180,15 +180,25 @@ class ConsoleTracer implements EventSubscriberInterface
             ->setSpanKind(SpanKind::KIND_SERVER)
             ->startSpan();
 
-        return new TracedCommand($command, $span, true, $span->activate());
+        return new TracedCommand($command, $span, true, $this->activate($span->storeInContext(Context::getCurrent())));
+    }
+
+    // not Context::activate(): while assertions are on, its scopes report any other order of detaching as an error,
+    // which a signal or exit() during the command causes, and in debug mode Symfony throws that error
+    private function activate(ContextInterface $context): ScopeInterface
+    {
+        return Context::storage()->attach($context);
     }
 
     // the scope first: ending the span must not leave it current
     private function end(TracedCommand $traced): void
     {
-        $traced->scope?->detach();
-        if ($traced->isRoot) {
-            $traced->span?->end();
+        try {
+            $traced->scope?->detach();
+        } finally {
+            if ($traced->isRoot) {
+                $traced->span?->end();
+            }
         }
     }
 

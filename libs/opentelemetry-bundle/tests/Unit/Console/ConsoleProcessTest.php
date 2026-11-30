@@ -93,19 +93,91 @@ class ConsoleProcessTest extends TestCase
         self::assertSame([], $spans['finished step']['status']);
     }
 
-    public function testFailsTheSpansThatAreOpenWhenASignalEndsTheProcess(): void
+    public static function openSpanProvider(): Generator
     {
-        [$collector] = $this->runConsole('process sigterm');
+        yield 'under the root of the command' => ['sigterm', ['app:report', 'open step'], []];
+        yield 'under a span of the process' => ['process sigterm', ['process', 'open step'], []];
+        yield 'of a command without a root' => ['cache sigterm', ['open step'], []];
+        // the end of contrib runs when the process ends and takes the top scope, here the one of the open step
+        yield 'under the console span of contrib' => ['contrib sigterm', ['app:report'], ['open step']];
+    }
 
+    /**
+     * @param list<string> $failed
+     * @param list<string> $ended spans that something else ended first
+     */
+    #[DataProvider('openSpanProvider')]
+    public function testFailsTheSpansThatAreOpenWhenASignalEndsTheProcess(
+        string $scenario,
+        array $failed,
+        array $ended,
+    ): void {
+        [$collector, $process] = $this->runConsole($scenario);
+
+        self::assertEndedBySignal($process);
         $spans = array_column($collector->spans(), null, 'name');
+        self::assertEqualsCanonicalizing([...$failed, ...$ended, 'finished step'], array_keys($spans));
+        foreach ($failed as $name) {
+            self::assertEquals(
+                ['message' => 'terminated by signal 15', 'code' => 'STATUS_CODE_ERROR'],
+                $spans[$name]['status'],
+                $name,
+            );
+        }
+        foreach ([...$ended, 'finished step'] as $name) {
+            self::assertSame([], $spans[$name]['status'], $name);
+        }
+    }
+
+    public static function debugSignalProvider(): Generator
+    {
+        yield 'in debug mode' => ['debug sigterm'];
+        yield 'in debug mode, under a span of the process' => ['debug process sigterm'];
+    }
+
+    #[DataProvider('debugSignalProvider')]
+    public function testKeepsTheRootWhenASignalEndsACommandWithAnOpenSpan(string $scenario): void
+    {
+        [$collector, $process] = $this->runConsole($scenario);
+
+        self::assertEndedBySignal($process);
+        $root = str_contains($scenario, 'process') ? 'process' : 'app:report';
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEqualsCanonicalizing([$root, 'finished step', 'open step'], array_keys($spans));
         self::assertEquals(
             ['message' => 'terminated by signal 15', 'code' => 'STATUS_CODE_ERROR'],
-            $spans['open step']['status'],
+            $spans[$root]['status'],
         );
+    }
+
+    public static function exitProvider(): Generator
+    {
+        yield 'plain' => ['exit'];
+        yield 'in debug mode' => ['debug exit'];
+    }
+
+    #[DataProvider('exitProvider')]
+    public function testKeepsTheExitCodeOfACommandThatEndsTheProcess(string $scenario): void
+    {
+        [$collector, $process] = $this->runConsole($scenario);
+
+        self::assertSame(4, $process->exitCode);
+        self::assertEqualsCanonicalizing(['app:report', 'finished step', 'open step'], $collector->spanNames());
+    }
+
+    public function testKeepsTheRootOfACommandThatLeaksAScope(): void
+    {
+        [$collector, $process] = $this->runConsole('debug leak');
+
+        self::assertSame(0, $process->exitCode);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEqualsCanonicalizing(['app:report', 'finished step', 'leaked step'], array_keys($spans));
+        self::assertSame('0', $spans['app:report']['attributes']['process.exit.code']);
     }
 
     public static function daemonSignalProvider(): Generator
     {
+        yield 'SIGTERM ends a daemon on its own' => ['daemon sigterm'];
         yield 'SIGTERM ends the daemon' => ['process daemon sigterm'];
         yield 'SIGTERM that a listener ignores' => ['process daemon sigterm ignored'];
     }
@@ -119,7 +191,8 @@ class ConsoleProcessTest extends TestCase
         foreach ($collector->spans() as $span) {
             self::assertSame([], $span['status'], $span['name']);
         }
-        self::assertContains('process', $collector->spanNames());
+        self::assertContains('open step', $collector->spanNames());
+        self::assertSame(str_contains($scenario, 'process'), in_array('process', $collector->spanNames(), true));
     }
 
     public function testAddsNoRootBesideTheConsoleSpanOfContrib(): void
@@ -132,6 +205,22 @@ class ConsoleProcessTest extends TestCase
         self::assertCount(2, $collector->spans());
         self::assertSame('SPAN_KIND_INTERNAL', $spans['app:report']['kind']);
         self::assertSame([], $spans['app:report']['attributes']);
+    }
+
+    public function testAddsNoRootWhenContribTracesAnOverriddenDoRunAsWell(): void
+    {
+        [$collector, $process] = $this->runConsole('contrib framework');
+
+        self::assertSame(0, $process->exitCode);
+        // two spans of contrib, one in the other, and no root of the package
+        self::assertEqualsCanonicalizing(['app:report', 'app:report', 'finished step'], $collector->spanNames());
+        self::assertSame(
+            ['SPAN_KIND_INTERNAL', 'SPAN_KIND_INTERNAL'],
+            array_column(
+                array_filter($collector->spans(), static fn(array $span) => $span['name'] === 'app:report'),
+                'kind',
+            ),
+        );
     }
 
     public static function contribDaemonProvider(): Generator
@@ -175,7 +264,9 @@ class ConsoleProcessTest extends TestCase
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
             'TEST_SCENARIO' => $scenario,
-        ]);
+        ], ['zend.assertions=1', 'display_errors=stderr']);
+        // no notice of the context storage, which checks the order of the scopes while assertions are on
+        self::assertSame('', $process->output . $process->errorOutput);
 
         return [$collector, $process];
     }

@@ -29,14 +29,22 @@ is not released (open on 2026-11-30, head `953a470f`). As proposed, it:
 ## Why
 
 - The package needs the other parts of `auto-symfony`, and they share one switch.
-- The guard is tested with a stand-in that has the hook, the scope, the span kind and the end of the proposal. A
-  release can differ from the proposal.
+- The guard is tested with a stand-in that has the hook, the scope, the span kind and the end of the proposal, also
+  with an application that overrides `doRun()`. The unchanged instrumentation of the proposal at that head, run next
+  to `auto-symfony` 1.7.1 in a FrameworkBundle application, showed the same: no other root, no rename, and the units
+  of a daemon apart. A release can differ from the proposal.
 - The test sees a release only when the CI of the library runs
   (record [0015](0015-no-latest-contrib-ci-job.md)).
 
 Cost, while the span of contrib is the root:
 
-- it has no `process.exit.code`, and a command that a signal stops is not marked as failed;
+- it has no `process.exit.code`;
+- an application of FrameworkBundle gets two of its spans with the same name, one inside the other, because its
+  `doRun()` calls the one of Symfony Console and both are hooked;
+- a command that a signal stops is marked only on the spans that are still open at shutdown. The end of contrib runs
+  first when the process ends inside the command, and takes the scope on the top, so a span that the command had
+  open, or the inner one of the two spans, can end without a status. A command that handles the signal and finishes
+  leaves the span of contrib without a status;
 - its name comes from the input, so an abbreviation of a command gives another name;
 - the commands that the bundle leaves untraced get a span;
 - a long-running command still gets one span over its whole life, without the units.

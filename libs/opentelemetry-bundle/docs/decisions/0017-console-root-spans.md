@@ -20,17 +20,19 @@ by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.co
 The span gets `process.exit.code` and the exception of the command. Its status is ERROR when the exit code is not 0,
 with the message of the exception, or `Exit code <code>` without one. A signal changes the status as described in
 record [0016](0016-status-on-abnormal-end.md): SIGINT, SIGQUIT and SIGTERM, also when the command then finishes, and
-any signal that ends the command.
+any signal that ends the command. After such a signal, the spans that are still open when the process ends get the
+same status, whoever started them.
 
 **Under a root span of the process** (rule 3), the outermost command puts `process.exit.code` and the same status on
-the local root span, and records no exception event there. After a signal, the spans that are still open when the
-process ends get the status of the signal too. A local root span of a contrib instrumentation stays as it is
+the local root span, and records no exception event there. A local root span of a contrib instrumentation gets no
+exit code and no status from the command; only a signal marks it, as above. It is never renamed
 (record [0006](0006-span-ownership-and-naming.md)).
 
 **For a long-running command** a signal is the normal way to stop. It changes no status, and the exit code of a
 command that a signal ended counts as success. Any other exit code but 0 still fails the span of the process.
 
-The tracer flushes nothing: the SDK exports when the process ends. `console.enabled: false` turns the tracer off. It
+The tracer makes its contexts current with `Context::storage()->attach()`, as contrib does, and ends its span also
+when detaching fails. The tracer flushes nothing: the SDK exports when the process ends. `console.enabled: false` turns the tracer off. It
 is registered only when `symfony/console` is installed.
 
 ## Why
@@ -41,6 +43,10 @@ is registered only when `symfony/console` is installed.
 - Symfony Console handles SIGINT, SIGTERM, SIGUSR1 and SIGUSR2 (and more in later versions) when `pcntl` is loaded,
   and then ends the command itself. Symfony 6.4 and 7.4 exit with 0 by default, so a command stopped by SIGTERM
   looked successful. Symfony 8 exits with 128 plus the number of the signal.
+- The scopes of `Context::activate()` report every other order of detaching while assertions are on, as in the debug
+  mode of Symfony, and a signal or `exit` during a command causes such an order. With them, a command stopped by a
+  signal while it had an open span lost its root in debug mode, and on Symfony 6.4 `exit(4)` in debug mode became
+  exit code 255.
 - Tested with Symfony 6.4.3, 6.4.51 and 7.4.24 on PHP 8.2 and 8.4 (6.4.3 as part of a run with the lowest
   dependencies), and with Symfony 8.2.0 on PHP 8.4.
 
@@ -48,6 +54,8 @@ Limits:
 
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.
 - A command that is not found gets no span.
+- The environment variable `TRACEPARENT` is not read. Without a span of the process that continues it, the command
+  starts a new trace.
 - A listener of `console.command` with a priority above 1024 runs before the span starts. When it throws, the
   command has no span.
 - A command that ends the process with `exit` has its span ended at shutdown, without an exit code.

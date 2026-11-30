@@ -154,7 +154,8 @@ When the container is built, the package logs a warning if the PHP extension `pr
 
 Every console command gets a root span of kind `SERVER`, named after the command, with its exit code
 (`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
-([record 0017](docs/decisions/0017-console-root-spans.md)).
+([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
+ends are ERROR too.
 
 No root is started for:
 

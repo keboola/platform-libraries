@@ -62,7 +62,7 @@ Dependencies between libraries use `"*@dev"` to always use the local version.
 
 A new key in the `input-mapping` or `output-mapping` configuration tree gets no default in the schema: services
 still on an older library reject every job configuration that carries it. Read
-[`docs/job-configuration.md`](docs/job-configuration.md) before changing `libs/*/src/Configuration/`.
+[`docs/job-configuration.md`](docs/job-configuration.md) before changing `libs/{input,output}-mapping/src/Configuration/`.
 
 ## Agent Guidance Files
 

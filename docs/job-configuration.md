@@ -25,10 +25,11 @@ so for a while they run different versions (2026-11-16: 82 failed jobs after out
   `[]`). `beforeNormalization()->ifNull()->then(...)` alone only rewrites a key that is present as `null`.
 - If a schema default cannot be avoided, ship the key in two releases: first without the default, then add the
   default once every reader runs a version that knows the key.
-- List the readers before the change:
+- List the readers before the change, including those that get the nodes through the two job configuration
+  trees:
 
   ```sh
-  for lib in input-mapping output-mapping; do gh search code --owner keboola "keboola/$lib" --filename composer.json --limit 100 --json repository -q '.[].repository.nameWithOwner'; done | sort -u
+  for lib in input-mapping output-mapping job-queue-job-configuration docker-bundle; do gh search code --owner keboola "keboola/$lib" --filename composer.json --limit 100 --json repository -q '.[].repository.nameWithOwner'; done | sort -u
   ```
 
 - The rollout order and the job pod release steps are in the

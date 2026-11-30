@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Unit\Redaction;
+
+use Generator;
+use Keboola\OpenTelemetryBundle\Redaction\UrlRedactor;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+class UrlRedactorTest extends TestCase
+{
+    public static function textProvider(): Generator
+    {
+        yield 'user info, path, query and fragment' => [
+            'Failed: https://user:SECRET-CANARY@host.test:8080/SECRET-CANARY?x=SECRET-CANARY#SECRET-CANARY now',
+            'Failed: https://host.test:8080 now',
+        ];
+        yield 'in parentheses' => ['see (http://host.test/SECRET-CANARY).', 'see (http://host.test).'];
+        yield 'host only in parentheses' => ['see (http://host.test).', 'see (http://host.test).'];
+        yield 'in single quotes' => ["no 'http://host.test/SECRET-CANARY' here", "no 'http://host.test' here"];
+        yield 'host only in single quotes' => ["no 'http://host.test' here", "no 'http://host.test' here"];
+        yield 'quote inside the path' => [
+            "`GET http://host.test/a?x=1'SECRET-CANARY` resulted",
+            '`GET http://host.test` resulted',
+        ];
+        yield 'in double quotes' => ['"http://host.test/SECRET-CANARY", retry', '"http://host.test", retry'];
+        yield 'JSON escaped' => [
+            '{"url":"https:\/\/hooks.test\/services\/SECRET-CANARY"}',
+            '{"url":"https:\/\/hooks.test"}',
+        ];
+        yield 'database DSN' => ['mysql://root:SECRET-CANARY@db:3306/app', 'mysql://db:3306'];
+        yield 'DSN without a user' => ['redis://:SECRET-CANARY@cache', 'redis://cache'];
+        yield 'key as the user' => ['sendgrid://SECRET-CANARY@default', 'sendgrid://default'];
+        yield 'at sign in the password' => ['http://u:p@SECRET-CANARY@host.test/x', 'http://host.test'];
+        yield 'IPv6' => ['http://[::1]:9200/SECRET-CANARY', 'http://[::1]:9200'];
+        yield 'IPv6 host only' => ['to http://[::1] failed', 'to http://[::1] failed'];
+        yield 'slash in the password' => ['http://user:SECRET/CANARY@host.test', 'http://[redacted]'];
+        yield 'question mark in the password' => ['http://user:SECRET?CANARY@host.test', 'http://[redacted]'];
+        yield 'two URLs' => [
+            'from http://a.test/SECRET-CANARY to https://b.test?SECRET-CANARY',
+            'from http://a.test to https://b.test',
+        ];
+        yield 'URL before a line break' => ["http://a.test/SECRET-CANARY\nbody", "http://a.test\nbody"];
+        yield 'file URL' => ['file:///var/www/SECRET-CANARY', 'file://'];
+        yield 'no URL' => ['Deadlock found; try again at 10:00', 'Deadlock found; try again at 10:00'];
+    }
+
+    #[DataProvider('textProvider')]
+    public function testReducesUrlsInTextToTheOrigin(string $text, string $expected): void
+    {
+        self::assertSame($expected, UrlRedactor::redactInText($text));
+    }
+
+    public static function originProvider(): Generator
+    {
+        yield 'full URL' => ['https://a:SECRET-CANARY@host.test:1/SECRET-CANARY?q=1', 'https://host.test:1'];
+        yield 'origin' => ['http://host.test', 'http://host.test'];
+        yield 'relative' => ['services/SECRET-CANARY', '[redacted]'];
+        yield 'protocol relative' => ['//host.test/SECRET-CANARY', '[redacted]'];
+        yield 'text before the scheme' => ['SECRET-CANARY http://host.test', '[redacted]'];
+        yield 'space in the path' => ['http://host.test/a SECRET-CANARY', 'http://host.test'];
+        yield 'invalid port' => ['http://user:SECRET-CANARY', '[redacted]'];
+    }
+
+    #[DataProvider('originProvider')]
+    public function testReducesAUrlValueToTheOrigin(string $url, string $expected): void
+    {
+        self::assertSame($expected, UrlRedactor::toOrigin($url));
+    }
+
+    public static function requestUrlProvider(): Generator
+    {
+        yield 'user info' => ['https://a:SECRET-CANARY@api.test/jobs/1', 'https://api.test/jobs/1'];
+        yield 'secret keys' => [
+            'https://api.test/jobs?token=SECRET-CANARY&limit=10&X-Amz-Signature=SECRET-CANARY&sig=SECRET-CANARY',
+            'https://api.test/jobs?token=[redacted]&limit=10&X-Amz-Signature=[redacted]&sig=[redacted]',
+        ];
+        yield 'path and query only' => ['/cb?code=SECRET-CANARY&page=2', '/cb?code=[redacted]&page=2'];
+        yield 'fragment' => ['https://api.test/cb#access_token=SECRET-CANARY', 'https://api.test/cb#access_token=[redacted]'];
+        yield 'semicolon in a value' => ['/cb?token=a;SECRET-CANARY', '/cb?token=[redacted]'];
+        yield 'URL in a value' => [
+            '/cb?next=https%3A%2F%2Fu%3ASECRET-CANARY%40other.test%2FSECRET-CANARY&a=1',
+            '/cb?next=https://other.test&a=1',
+        ];
+    }
+
+    #[DataProvider('requestUrlProvider')]
+    public function testRedactsAnOwnRequestUrl(string $url, string $expected): void
+    {
+        self::assertSame($expected, UrlRedactor::redactRequestUrl($url));
+    }
+
+    public static function secretKeyProvider(): Generator
+    {
+        $keys = [
+            'token', 'access_token', 'refresh_token', 'client_secret', 'password', 'passwd', 'pwd', 'pass',
+            'X-Amz-Credential', 'X-Amz-Security-Token', 'X-Goog-Signature', 'sig', 'signature', 'code',
+            'code_verifier', 'state', 'key', 'apikey', 'api_key', 'api-key', 'x-api-key', 'otp', 'jwt', 'auth',
+            'Authorization', 'userCode', 'device_code', 'filter%5Btoken%5D', '%74oken',
+        ];
+        foreach ($keys as $key) {
+            yield $key => [$key];
+        }
+    }
+
+    #[DataProvider('secretKeyProvider')]
+    public function testHidesTheValueOfASecretQueryKey(string $key): void
+    {
+        self::assertSame($key . '=[redacted]', UrlRedactor::redactQuery($key . '=SECRET-CANARY'));
+    }
+
+    public function testKeepsOtherQueryValues(): void
+    {
+        $query = 'page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&sort[code]=';
+
+        self::assertSame(
+            'page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&sort[code]=[redacted]',
+            UrlRedactor::redactQuery($query),
+        );
+    }
+}

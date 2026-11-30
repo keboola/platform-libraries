@@ -1,0 +1,164 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Redaction;
+
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+
+/**
+ * Applies the rules of record 0027 to the texts of one span. Which rules apply depends on the span.
+ */
+class SpanRedactor
+{
+    private const PDO_SCOPE = 'io.opentelemetry.contrib.php.pdo';
+
+    private const URL_ATTRIBUTES = ['url.full', 'http.url', 'url.original'];
+    private const REMOVED_CLIENT_ATTRIBUTES = ['url.path', 'url.query', 'url.fragment', 'http.target'];
+    private const STATEMENT_ATTRIBUTES = ['db.query.text', 'db.statement'];
+    private const ERROR_ATTRIBUTES = ['exception.message', 'exception.stacktrace'];
+    private const HEADER_PREFIXES = ['http.request.header.', 'http.response.header.'];
+    private const SECRET_HEADER_FRAGMENTS = [
+        'apikey', 'auth', 'cookie', 'password', 'secret', 'signature', 'token',
+    ];
+
+    private function __construct(
+        private readonly bool $isClient,
+        private readonly bool $isDatabaseClient,
+        private readonly bool $hasOwnRequestUrl,
+        private readonly ?string $databaseSystem,
+    ) {
+    }
+
+    public static function forSpan(SpanDataInterface $span): self
+    {
+        $kind = $span->getKind();
+        $system = $span->getAttributes()->get('db.system.name') ?? $span->getAttributes()->get('db.system');
+        $isClient = $kind === SpanKind::KIND_CLIENT;
+
+        return new self(
+            $isClient,
+            $isClient && (
+                $span->getInstrumentationScope()->getName() === self::PDO_SCOPE
+                || $span->getAttributes()->has('db.system.name')
+            ),
+            in_array($kind, [SpanKind::KIND_SERVER, SpanKind::KIND_INTERNAL, SpanKind::KIND_CONSUMER], true),
+            is_string($system) ? $system : null,
+        );
+    }
+
+    public function name(string $name): string
+    {
+        return $this->text($name);
+    }
+
+    public function statusDescription(string $description): string
+    {
+        if ($description === '') {
+            return '';
+        }
+        if ($this->isHttpClient()) {
+            return Placeholder::VALUE;
+        }
+
+        return $this->errorText($description);
+    }
+
+    /**
+     * @param iterable<mixed> $attributes
+     * @return array<non-empty-string, mixed>
+     */
+    public function attributes(iterable $attributes): array
+    {
+        $redacted = [];
+        foreach ($attributes as $key => $value) {
+            $key = (string) $key;
+            if ($key === '' || ($this->isClient && in_array($key, self::REMOVED_CLIENT_ATTRIBUTES, true))) {
+                continue;
+            }
+            $redacted[$key] = $this->attribute($key, $value);
+        }
+
+        return $redacted;
+    }
+
+    private function attribute(string $key, mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(fn(mixed $item): mixed => $this->attribute($key, $item), $value);
+        }
+        if ($this->isSecretHeader($key)) {
+            return Placeholder::VALUE;
+        }
+        if (!is_string($value)) {
+            return $value === null || is_scalar($value) ? $value : Placeholder::VALUE;
+        }
+
+        if (in_array($key, self::STATEMENT_ATTRIBUTES, true)) {
+            return SqlRedactor::redact($value, $this->databaseSystem);
+        }
+        if ($this->isClient && in_array($key, self::URL_ATTRIBUTES, true)) {
+            return TokenRedactor::redact(UrlRedactor::toOrigin($value));
+        }
+        if ($this->hasOwnRequestUrl) {
+            if ($key === 'url.query') {
+                return TokenRedactor::redact(UrlRedactor::redactQuery($value));
+            }
+            if ($key === 'http.target' || in_array($key, self::URL_ATTRIBUTES, true)) {
+                return TokenRedactor::redact(UrlRedactor::redactRequestUrl($value));
+            }
+        }
+        if (in_array($key, self::ERROR_ATTRIBUTES, true)) {
+            if (!$this->isHttpClient()) {
+                return $this->errorText($value);
+            }
+
+            return $key === 'exception.message'
+                ? Placeholder::VALUE
+                : $this->text(StackTraceRedactor::removeMessages($value));
+        }
+
+        return $this->text($value);
+    }
+
+    private function errorText(string $text): string
+    {
+        $text = DatabaseErrorRedactor::redactEchoes($text);
+        if ($this->isDatabaseClient) {
+            $text = DatabaseErrorRedactor::redactQuotedValues($text);
+        }
+
+        return $this->text($text);
+    }
+
+    private function text(string $text): string
+    {
+        return TokenRedactor::redact(UrlRedactor::redactInText($text));
+    }
+
+    /**
+     * Every client span that is not a database one is treated as an HTTP client.
+     */
+    private function isHttpClient(): bool
+    {
+        return $this->isClient && !$this->isDatabaseClient;
+    }
+
+    private function isSecretHeader(string $key): bool
+    {
+        foreach (self::HEADER_PREFIXES as $prefix) {
+            if (!str_starts_with($key, $prefix)) {
+                continue;
+            }
+            $header = str_replace(['-', '_'], '', strtolower(substr($key, strlen($prefix))));
+            foreach (self::SECRET_HEADER_FRAGMENTS as $fragment) {
+                if (str_contains($header, $fragment)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+}

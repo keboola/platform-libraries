@@ -30,6 +30,7 @@ class ApacheServer
      * @param list<string> $iniSettings `name=value`
      * @param int $processes the PHP processes that serve requests
      * @param bool $newProcessPerRequest each request gets a PHP process that has served none
+     * @param int $fpmStopSeconds `process_control_timeout` of PHP-FPM, which is 0 by default
      */
     public function __construct(
         private readonly string $sapi,
@@ -38,6 +39,7 @@ class ApacheServer
         int $processes = 2,
         bool $newProcessPerRequest = false,
         bool $fpmClearsEnvironment = false,
+        int $fpmStopSeconds = 0,
     ) {
         $filesystem = new Filesystem();
         $this->directory = sys_get_temp_dir() . '/apache-' . bin2hex(random_bytes(6));
@@ -61,6 +63,7 @@ class ApacheServer
             $filesystem->dumpFile($this->directory . '/fpm.conf', implode("\n", [
                 '[global]',
                 'error_log = ' . $this->directory . '/fpm.log',
+                'process_control_timeout = ' . $fpmStopSeconds,
                 '[www]',
                 'user = www-data',
                 'group = www-data',
@@ -71,9 +74,6 @@ class ApacheServer
                 'clear_env = ' . ($fpmClearsEnvironment ? 'yes' : 'no'),
                 'catch_workers_output = yes',
                 'decorate_workers_output = no',
-                // the time that a graceful stop gives to the requests in progress
-                '[global]',
-                'process_control_timeout = 10',
             ]) . "\n");
             $this->start(
                 self::FPM,

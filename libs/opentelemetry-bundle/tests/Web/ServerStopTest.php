@@ -21,20 +21,25 @@ class ServerStopTest extends ApacheTestCase
 
     public static function stopProvider(): Generator
     {
-        yield 'mod_php, graceful stop' => [ApacheServer::MOD_PHP, self::SIGWINCH, true];
-        yield 'mod_php, SIGTERM' => [ApacheServer::MOD_PHP, self::SIGTERM, false];
-        yield 'PHP-FPM, graceful stop' => [ApacheServer::FPM, self::SIGQUIT, true];
-        yield 'PHP-FPM, SIGTERM' => [ApacheServer::FPM, self::SIGTERM, false];
+        yield 'mod_php, graceful stop' => [ApacheServer::MOD_PHP, self::SIGWINCH, 0, true];
+        yield 'mod_php, SIGTERM' => [ApacheServer::MOD_PHP, self::SIGTERM, 0, false];
+        yield 'PHP-FPM, graceful stop with process_control_timeout' => [ApacheServer::FPM, self::SIGQUIT, 10, true];
+        yield 'PHP-FPM, graceful stop without it' => [ApacheServer::FPM, self::SIGQUIT, 0, false];
+        yield 'PHP-FPM, SIGTERM' => [ApacheServer::FPM, self::SIGTERM, 0, false];
     }
 
     /**
      * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
      */
     #[DataProvider('stopProvider')]
-    public function testOnlyAGracefulStopExportsTheRequestInProgress(string $sapi, int $signal, bool $exports): void
-    {
+    public function testOnlyAGracefulStopExportsTheRequestInProgress(
+        string $sapi,
+        int $signal,
+        int $fpmStopSeconds,
+        bool $exports,
+    ): void {
         $collector = new Collector();
-        $server = new ApacheServer($sapi, self::tracing($collector->url()));
+        $server = new ApacheServer($sapi, self::tracing($collector->url()), fpmStopSeconds: $fpmStopSeconds);
         $connection = stream_socket_client('tcp://' . $server->address());
         self::assertNotFalse($connection);
         fwrite($connection, "GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");

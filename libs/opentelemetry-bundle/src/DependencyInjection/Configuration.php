@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\DependencyInjection;
 
+use Keboola\OpenTelemetryBundle\Naming\SemanticConventionNamespaces;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
@@ -25,6 +26,14 @@ class Configuration implements ConfigurationInterface
                     ->validate()
                         ->ifTrue(static fn(mixed $value): bool => !is_string($value))
                         ->thenInvalid('app_name must be a string, %s given')
+                    ->end()
+                    ->validate()
+                        ->ifTrue(static fn(string $appName): bool => in_array(
+                            explode('.', $appName, 2)[0],
+                            SemanticConventionNamespaces::all(),
+                            true,
+                        ))
+                        ->thenInvalid('app_name %s starts with a semantic-convention namespace, choose another name')
                     ->end()
                 ->end()
                 ->arrayNode('console')

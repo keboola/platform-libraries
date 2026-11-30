@@ -11,6 +11,7 @@
     ],
     "require": {
         "php": "^8.2",
+        "composer-runtime-api": "^2.0",
         "ext-opentelemetry": "*",
         "monolog/monolog": "^3.9",
         "open-telemetry/api": "^1.12",

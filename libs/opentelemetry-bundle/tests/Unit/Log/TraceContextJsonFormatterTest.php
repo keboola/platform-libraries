@@ -12,6 +12,7 @@ use Monolog\Level;
 use Monolog\LogRecord;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 
 class TraceContextJsonFormatterTest extends TestCase
 {
@@ -81,25 +82,30 @@ class TraceContextJsonFormatterTest extends TestCase
             $this->createRecord([]),
         ]);
 
-        $decoded = $this->decode($formatted);
-        self::assertIsArray($decoded[0]);
-        self::assertIsArray($decoded[1]);
-        self::assertSame(self::TRACE_ID, $decoded[0]['trace_id']);
-        self::assertSame(self::SPAN_ID, $decoded[0]['span_id']);
-        self::assertSame([], $decoded[0]['extra']);
-        self::assertArrayNotHasKey('trace_id', $decoded[1]);
+        // decoded as objects, so that "{}" and "[]" differ
+        $decoded = json_decode($formatted, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($decoded);
+        self::assertCount(2, $decoded);
+        $this->assertLineHasIds($decoded[0]);
+        $this->assertLineHasNoIds($decoded[1]);
     }
 
     public function testMovesIdsToRootInNewlineBatch(): void
     {
         $formatted = (new TraceContextJsonFormatter(JsonFormatter::BATCH_MODE_NEWLINES))->formatBatch([
             $this->createRecordWithIds([]),
+            $this->createRecord([]),
             $this->createRecordWithIds([]),
         ]);
 
-        $lines = explode("\n", $formatted);
-        self::assertCount(2, $lines);
-        self::assertSame(self::TRACE_ID, $this->decode($lines[1])['trace_id']);
+        $lines = array_map(
+            fn(string $line): mixed => json_decode($line, flags: JSON_THROW_ON_ERROR),
+            explode("\n", $formatted),
+        );
+        self::assertCount(3, $lines);
+        $this->assertLineHasIds($lines[0]);
+        $this->assertLineHasNoIds($lines[1]);
+        $this->assertLineHasIds($lines[2]);
     }
 
     public function testExceptionHasStackTraceByDefault(): void
@@ -129,6 +135,26 @@ class TraceContextJsonFormatterTest extends TestCase
         self::assertIsArray($context);
         self::assertIsArray($context['exception']);
         self::assertArrayNotHasKey('trace', $context['exception']);
+    }
+
+    private function assertLineHasIds(mixed $line): void
+    {
+        self::assertInstanceOf(stdClass::class, $line);
+        $fields = get_object_vars($line);
+        self::assertSame(self::TRACE_ID, $fields['trace_id'] ?? null);
+        self::assertSame(self::SPAN_ID, $fields['span_id'] ?? null);
+        self::assertEquals(new stdClass(), $fields['extra']);
+        self::assertEquals(new stdClass(), $fields['context']);
+    }
+
+    private function assertLineHasNoIds(mixed $line): void
+    {
+        self::assertInstanceOf(stdClass::class, $line);
+        $fields = get_object_vars($line);
+        self::assertArrayNotHasKey('trace_id', $fields);
+        self::assertArrayNotHasKey('span_id', $fields);
+        self::assertEquals(new stdClass(), $fields['extra']);
+        self::assertEquals(new stdClass(), $fields['context']);
     }
 
     /**

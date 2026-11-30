@@ -6,7 +6,7 @@ Monolog 2 and 3 have different processor and formatter interfaces. A few service
 
 ## Decision
 
-The package requires `monolog/monolog: ^3.8` and `symfony/monolog-bundle: ^3.9 || ^4.0`. Services on Monolog 2
+The package requires `monolog/monolog: ^3.9` and `symfony/monolog-bundle: ^3.9 || ^4.0`. Services on Monolog 2
 upgrade before they adopt it.
 
 ## Why
@@ -15,6 +15,8 @@ upgrade before they adopt it.
 - Only a few services use Monolog 2, and they have to upgrade anyway.
 - Before Monolog 3.8.0, `JsonFormatter` formats a JSON batch without `normalizeRecord()`, the method that moves
   the trace ids to the root of the line ([record 0003](0003-replace-logging-bundle.md)).
+- Monolog 3.8.0 documents the return type of `normalizeException()` as `array|string`, against its native `array`.
+  PHPStan 2.1.0 then rejects the override of the formatter. 3.9.0 documents an array.
 - With `symfony/monolog-bundle` 3.8.0 and the other dependencies at their lowest versions, the tests that boot the
   bundle report deprecations and fail. With 3.9.0 they pass.
 

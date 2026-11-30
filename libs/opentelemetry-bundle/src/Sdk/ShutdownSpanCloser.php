@@ -24,6 +24,16 @@ class ShutdownSpanCloser
         E_RECOVERABLE_ERROR => 'E_RECOVERABLE_ERROR',
     ];
 
+    private static ?string $failure = null;
+
+    /**
+     * Makes the spans that are still open at shutdown fail with this description, such as after a signal.
+     */
+    public static function failOpenSpans(string $description): void
+    {
+        self::$failure = $description;
+    }
+
     /**
      * Must be called before the SDK builds its providers: shutdown functions run in the order of their
      * registration, and the SDK exports in its own.
@@ -38,6 +48,7 @@ class ShutdownSpanCloser
         try {
             // only the type: the message of the error can hold anything
             $fatalError = self::FATAL_ERRORS[error_get_last()['type'] ?? 0] ?? null;
+            $failure = $fatalError !== null ? 'PHP fatal error ' . $fatalError : self::$failure;
 
             while (($scope = Context::storage()->scope()) !== null) {
                 $span = Span::fromContext($scope->context());
@@ -45,8 +56,8 @@ class ShutdownSpanCloser
                 if (!$span->isRecording()) {
                     continue;
                 }
-                if ($fatalError !== null) {
-                    $span->setStatus(StatusCode::STATUS_ERROR, 'PHP fatal error ' . $fatalError);
+                if ($failure !== null) {
+                    $span->setStatus(StatusCode::STATUS_ERROR, $failure);
                 }
                 $span->end();
             }

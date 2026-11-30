@@ -19,7 +19,7 @@ RUN apt update -q \
 
 COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 
-RUN install-php-extensions @composer-2 opentelemetry-1.5.0
+RUN install-php-extensions @composer-2 opentelemetry-1.5.0 pcntl
 
 RUN echo 'memory_limit = -1' > /usr/local/etc/php/conf.d/memory-limit.ini
 
@@ -32,7 +32,7 @@ WORKDIR /code/libs/opentelemetry-bundle
 
 FROM unit AS integration
 
-RUN install-php-extensions pcntl pdo_mysql protobuf-5.36.2 apcu-5.1.28
+RUN install-php-extensions pdo_mysql protobuf-5.36.2 apcu-5.1.28
 
 RUN echo 'apc.enable_cli = 1' > /usr/local/etc/php/conf.d/apcu-cli.ini
 

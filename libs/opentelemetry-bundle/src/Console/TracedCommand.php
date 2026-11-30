@@ -15,6 +15,8 @@ use Throwable;
 class TracedCommand
 {
     public ?Throwable $error = null;
+    /** whether a signal stopped the command */
+    public bool $isStopped = false;
 
     public function __construct(
         public readonly Command $command,
@@ -23,6 +25,7 @@ class TracedCommand
         /** whether the tracer started the span, and so records the exception on it and ends it */
         public readonly bool $isRoot = false,
         public readonly ?ScopeInterface $scope = null,
+        public readonly bool $isLongRunning = false,
     ) {
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Console;
 
+use Keboola\OpenTelemetryBundle\Sdk\ShutdownSpanCloser;
 use OpenTelemetry\API\Trace\LocalRootSpan;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
@@ -16,8 +17,13 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
+use Symfony\Component\Console\Event\ConsoleSignalEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+
+use const SIGINT;
+use const SIGQUIT;
+use const SIGTERM;
 
 /**
  * The root span of a console command, so that the work of the command is one trace (record 0017).
@@ -54,6 +60,8 @@ class ConsoleTracer implements EventSubscriberInterface
             // first in, last out: the span covers the other listeners
             ConsoleEvents::COMMAND => ['onCommand', 1024],
             ConsoleEvents::ERROR => ['onError', 1024],
+            // before a listener can end the process
+            ConsoleEvents::SIGNAL => ['onSignal', 1024],
             ConsoleEvents::TERMINATE => ['onTerminate', -1024],
         ];
     }
@@ -79,11 +87,24 @@ class ConsoleTracer implements EventSubscriberInterface
         }
     }
 
+    public function onSignal(ConsoleSignalEvent $event): void
+    {
+        // the other signals stop the command only when Symfony ends the process, which onTerminate() sees
+        if (in_array($event->getHandlingSignal(), [SIGINT, SIGQUIT, SIGTERM], true)
+            && $this->isRunning($event->getCommand())
+        ) {
+            $this->fail($event->getHandlingSignal());
+        }
+    }
+
     public function onTerminate(ConsoleTerminateEvent $event): void
     {
         $command = $event->getCommand();
-        if ($command === null || !in_array($command, array_column($this->running, 'command'), true)) {
+        if ($command === null || !$this->isRunning($command)) {
             return;
+        }
+        if ($event->getInterruptingSignal() !== null) {
+            $this->fail($event->getInterruptingSignal());
         }
 
         // a command inside this one whose end was not seen ends with it
@@ -97,7 +118,8 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($traced->span !== null) {
             $exitCode = $event->getExitCode();
             $traced->span->setAttribute('process.exit.code', $exitCode);
-            if ($exitCode !== 0) {
+            // the status of a signal says more than the exit code
+            if (!$traced->isStopped && $exitCode !== 0) {
                 $traced->span->setStatus(
                     StatusCode::STATUS_ERROR,
                     $traced->error?->getMessage() ?: sprintf('Exit code %d', $exitCode),
@@ -105,6 +127,30 @@ class ConsoleTracer implements EventSubscriberInterface
             }
         }
         $this->end($traced);
+    }
+
+    private function isRunning(?Command $command): bool
+    {
+        return in_array($command, array_column($this->running, 'command'), true);
+    }
+
+    // every command that is running: the process can end before the outer ones do
+    private function fail(int $signal): void
+    {
+        $description = 'terminated by signal ' . $signal;
+        foreach ($this->running as $traced) {
+            // a signal is the normal way to stop a daemon
+            if ($traced->span === null || $traced->isLongRunning) {
+                continue;
+            }
+
+            $traced->isStopped = true;
+            $traced->span->setStatus(StatusCode::STATUS_ERROR, $description);
+            if (!$traced->isRoot) {
+                // the span of the process: the spans between it and the command are cut short as well
+                ShutdownSpanCloser::failOpenSpans($description);
+            }
+        }
     }
 
     private function start(Command $command): TracedCommand
@@ -121,7 +167,7 @@ class ConsoleTracer implements EventSubscriberInterface
                 ? Context::getRoot()->activate()
                 : null;
 
-            return new TracedCommand($command, $processSpan, false, $scope);
+            return new TracedCommand($command, $processSpan, false, $scope, $isLongRunning);
         }
 
         if ($isLongRunning || $this->matches($name, self::COMMANDS_WITHOUT_ROOT)) {

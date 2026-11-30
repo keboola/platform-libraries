@@ -31,9 +31,9 @@ its own `docker/Dockerfile` with the stages `unit` and `integration`.
 
 | Compose service | PHP | Extensions and tools | Runs |
 |---|---|---|---|
-| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry` | `composer ci` |
-| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry` | `composer ci` |
-| `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pcntl`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
+| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl` | `composer ci` |
+| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl` | `composer ci` |
+| `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
 
 ```bash
 docker compose build dev-opentelemetry-bundle

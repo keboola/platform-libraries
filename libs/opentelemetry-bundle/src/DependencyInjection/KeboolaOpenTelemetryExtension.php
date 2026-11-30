@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\DependencyInjection;
 
+use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\SwapJsonFormatterPass;
 use Keboola\OpenTelemetryBundle\Log\TraceContextJsonFormatter;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
@@ -12,6 +13,7 @@ use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
@@ -27,11 +29,31 @@ class KeboolaOpenTelemetryExtension extends Extension
         // before the configuration is processed: its checks do not run on the placeholder of a variable
         $this->rejectEnvironmentVariables($configs, $container);
 
-        /** @var array{app_name: string, logs: array{processor: bool, swap_json_formatter: bool}} $config */
+        /**
+         * @var array{
+         *     app_name: string,
+         *     console: array{enabled: bool, untraced_commands: list<string>},
+         *     logs: array{processor: bool, swap_json_formatter: bool},
+         * } $config
+         */
         $config = $this->processConfiguration(new Configuration(), $configs);
 
         $this->registerServices($config['app_name'], $container);
+        $this->registerConsole($config['console'], $container);
         $this->registerLogs($config['logs'], $container);
+    }
+
+    /**
+     * @param array{enabled: bool, untraced_commands: list<string>} $config
+     */
+    private function registerConsole(array $config, ContainerBuilder $container): void
+    {
+        // symfony/console is optional
+        if ($config['enabled'] && class_exists(ConsoleEvents::class)) {
+            $container->register('keboola_open_telemetry.console_tracer', ConsoleTracer::class)
+                ->setArguments([$this->globalTracerProvider(), $config['untraced_commands']])
+                ->addTag('kernel.event_subscriber');
+        }
     }
 
     /**

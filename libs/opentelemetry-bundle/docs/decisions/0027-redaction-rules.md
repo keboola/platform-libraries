@@ -100,9 +100,14 @@ Costs:
 - Attribute keys, instrumentation scope attributes and other resource attributes.
 - Logs and metrics.
 - Exporters other than `otlp`.
-- `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN` and `OTEL_CONFIG_FILE` are **not supported**. The automatic root span makes
-  the SDK build its exporter before the package is loaded, so spans leave without redaction (tested). File based
-  configuration does not use the factory of the package (not tested). The package logs a warning for both.
+- The **transaction span** of the SDK is **not supported**: `OTEL_PHP_TRANSACTION_SPAN_ENABLED` for web requests
+  (when it is not set, its deprecated alias `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
+  `OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` for the command line. It makes the SDK build its exporter before the
+  package is loaded, so **every span leaves without redaction** (tested with a package installed as a dependency).
+  The package logs a warning when one of these switches applies, and when a span is already active while it is
+  loaded. It cannot repair this.
+- `OTEL_CONFIG_FILE` is **not supported**: file based configuration does not use the factory of the package (not
+  tested). The package logs a warning.
 
 ## Alternatives rejected
 

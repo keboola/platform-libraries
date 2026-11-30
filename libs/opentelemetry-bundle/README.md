@@ -102,8 +102,9 @@ there hides the default of the package ([record 0028](docs/decisions/0028-packag
 `KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans before
 export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
 
-**Not supported:** `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN` and `OTEL_CONFIG_FILE`. With them, spans can be exported
-**without redaction**.
+**Not supported:** the transaction span of the SDK (`OTEL_PHP_TRANSACTION_SPAN_ENABLED`,
+`OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` and the deprecated `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
+`OTEL_CONFIG_FILE`. With them, spans can be exported **without redaction**. The package logs a warning.
 
 ### Redaction
 

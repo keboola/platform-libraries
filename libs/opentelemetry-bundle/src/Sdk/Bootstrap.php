@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Sdk;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Common\Time\Clock;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SDK\Common\Configuration\Resolver\CompositeResolver;
 use OpenTelemetry\SDK\Common\Configuration\Variables;
@@ -21,7 +22,10 @@ class Bootstrap
 {
     use LogsMessagesTrait;
 
-    private const UNSUPPORTED_AUTO_ROOT_SPAN = 'OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN';
+    /** The switches of the transaction span. The SDK deprecates the last one. */
+    private const TRANSACTION_SPAN_CLI = 'OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI';
+    private const TRANSACTION_SPAN_WEB = 'OTEL_PHP_TRANSACTION_SPAN_ENABLED';
+    private const TRANSACTION_SPAN_WEB_ALIAS = 'OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN';
 
     public static function register(): void
     {
@@ -43,10 +47,11 @@ class Bootstrap
 
     private static function warnAboutUnsupportedSettings(): void
     {
-        // Both build the exporter without the factory registered above.
+        // Each of these builds the exporter without the factory registered above.
         $unsupported = [];
-        if (Configuration::getBoolean(self::UNSUPPORTED_AUTO_ROOT_SPAN, false)) {
-            $unsupported[] = self::UNSUPPORTED_AUTO_ROOT_SPAN;
+        $transactionSpan = self::enabledTransactionSpan();
+        if ($transactionSpan !== null) {
+            $unsupported[] = $transactionSpan;
         }
         if (Configuration::has(Variables::OTEL_CONFIG_FILE)) {
             $unsupported[] = Variables::OTEL_CONFIG_FILE;
@@ -55,5 +60,31 @@ class Bootstrap
         foreach ($unsupported as $variable) {
             self::logWarning($variable . ' is not supported: spans can be exported without redaction');
         }
+        // a span this early means that the SDK has built its exporter, whatever made it do so
+        if (Span::getCurrent()->getContext()->isValid()) {
+            self::logWarning(
+                'A span is already active while Composer loads the package: spans can be exported without redaction',
+            );
+        }
+    }
+
+    /**
+     * The switch that makes the SDK start a span while it is loaded, by the rule of its AutoRootSpan.
+     */
+    private static function enabledTransactionSpan(): ?string
+    {
+        if (!Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false)) {
+            return null;
+        }
+
+        if (PHP_SAPI === 'cli' && empty($_SERVER['REQUEST_METHOD'])) {
+            $switch = self::TRANSACTION_SPAN_CLI;
+        } else {
+            $switch = Configuration::has(self::TRANSACTION_SPAN_WEB)
+                ? self::TRANSACTION_SPAN_WEB
+                : self::TRANSACTION_SPAN_WEB_ALIAS;
+        }
+
+        return Configuration::getBoolean($switch, false) ? $switch : null;
     }
 }

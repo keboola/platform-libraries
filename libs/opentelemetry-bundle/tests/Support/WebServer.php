@@ -14,6 +14,8 @@ class WebServer
     /** @var resource */
     private $process;
     private string $address;
+    /** @var resource */
+    private $errorFile;
 
     /**
      * @param array<string, string> $environment
@@ -21,10 +23,15 @@ class WebServer
     public function __construct(string $router, array $environment)
     {
         $this->address = $this->findFreeAddress();
+        $errorFile = tmpfile();
+        if ($errorFile === false) {
+            throw new RuntimeException('Cannot create a temporary file');
+        }
+        $this->errorFile = $errorFile;
 
         $process = proc_open(
             [PHP_BINARY, '-S', $this->address, $router],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            [1 => ['file', '/dev/null', 'w'], 2 => $errorFile],
             $pipes,
             null,
             $environment,
@@ -45,6 +52,16 @@ class WebServer
     public function url(): string
     {
         return 'http://' . $this->address;
+    }
+
+    /**
+     * The access log of the server and everything the script logs.
+     */
+    public function errorOutput(): string
+    {
+        rewind($this->errorFile);
+
+        return (string) stream_get_contents($this->errorFile);
     }
 
     private function findFreeAddress(): string

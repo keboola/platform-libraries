@@ -11,7 +11,9 @@ so it is not exported, or it is exported without a status and the failed work lo
 - After a fatal PHP error it first sets the status to ERROR, with the description `PHP fatal error <type>`, such as
   `PHP fatal error E_ERROR`.
 - A command stopped by a signal gets ERROR with the description `terminated by signal <number>`. The console tracer
-  sets it; that part is not built yet.
+  sets it (record [0017](0017-console-root-spans.md)). When the command runs under a span of the process, that span
+  gets it, and so do the spans still open at shutdown. A fatal error takes precedence over a signal there. A signal
+  is the normal end of a long-running command and sets nothing.
 - No new attribute is added.
 
 ## Why

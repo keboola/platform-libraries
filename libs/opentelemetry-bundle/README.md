@@ -8,7 +8,8 @@ consumers, and cron or console commands.
 **0.x, in development. Do not use it in a service yet.**
 
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
-- Built in the Symfony bundle: the trace ids in logs. The other settings below are validated, but have no effect.
+- Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
+  helpers. The `messenger` settings below are validated, but have no effect.
 - **Not built: the flush after each request or message.** The package exports at the end of a unit of work, so
   until then a long running process exports only after 2048 spans and when it ends.
 
@@ -25,8 +26,10 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
   ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
 - A PSR-18 HTTP client that the SDK can configure, such as Guzzle or Symfony HttpClient. With another one, the
   export timeout is not applied.
-- Recommended PHP extensions: `protobuf` (makes the export much cheaper), `apcu` (mod_php and FrankenPHP: shares the
-  pause of the export between requests), `pcntl` (commands).
+- Recommended PHP extensions: `protobuf` (makes the export much cheaper, see
+  [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (mod_php and FrankenPHP: shares the
+  pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
+  lost).
 
 ## Service setup
 
@@ -125,16 +128,17 @@ and Keboola tokens are replaced.
 
 ## Configuration
 
-The defaults are shown. Only `app_name` is required. All settings are validated, but only `logs` has an effect
-yet.
+The defaults are shown. Only `app_name` is required. All settings are validated, but `messenger` has no effect
+yet. `app_name`, `console.enabled` and the `logs` settings are read when the container is built, so an environment
+variable cannot set them.
 
 ```yaml
 # config/packages/keboola_open_telemetry.yaml
 keboola_open_telemetry:
     app_name: ~                     # required, e.g. "my-app"; the prefix of custom attributes
     console:
-        enabled: true
-        untraced_commands: []       # long-running commands of the service
+        enabled: true               # a root span for console commands
+        untraced_commands: []       # long-running commands of the service, e.g. "app:worker:*"
     messenger:
         enabled: true               # flush and scope reset per message
         propagation: true           # link consumer spans to the producer trace
@@ -142,6 +146,50 @@ keboola_open_telemetry:
         processor: true             # trace ids in log records
         swap_json_formatter: true   # trace ids at the root of the JSON line
 ```
+
+When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, and if
+`guzzlehttp/guzzle` is installed without `open-telemetry/opentelemetry-auto-guzzle`.
+
+## Console commands
+
+Every console command gets a root span of kind `SERVER`, named after the command, with its exit code
+(`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
+([record 0017](docs/decisions/0017-console-root-spans.md)).
+
+No root is started for:
+
+- long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
+  service there**, otherwise all its work ends up in one trace;
+- `cache:*` and `assets:*`;
+- a command that runs while a span is already active, such as a command run by a command, or a process that started
+  its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
+  instrumentation created that span.
+
+## Services
+
+| Service id | What it is |
+|---|---|
+| `OpenTelemetry\API\Trace\TracerProviderInterface` | `Globals::tracerProvider()`, for autowiring |
+| `OpenTelemetry\Context\Propagation\TextMapPropagatorInterface` | `Globals::propagator()`, for autowiring |
+| `keboola_open_telemetry.tracer` | a tracer whose instrumentation scope is `app_name` |
+
+A definition of the application with the same id wins.
+
+## Names
+
+Custom attributes start with the app name, and a span name holds only values that the code knows
+([record 0006](docs/decisions/0006-span-ownership-and-naming.md)):
+
+```php
+use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Keboola\OpenTelemetryBundle\Naming\SpanName;
+
+$name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); // "process job.created" or "process"
+$span->setAttribute(Attr::app('event'), $eventName);                            // "my-app.event"
+```
+
+`Attr::app()` works after the kernel has booted. `app_name` must not start with a semantic-convention namespace, such
+as `http`, `app` or `service`.
 
 ## Logs
 
@@ -173,7 +221,10 @@ These stay as they are, and their ids stay under `extra`:
 - a subclass of one of the two classes;
 - any other formatter, also the default `LineFormatter` of a handler without a formatter;
 - a formatter that a factory builds;
-- a formatter that is not a service reference, for example one that a handler creates itself.
+- a formatter that is not a service reference, for example one that a handler creates itself;
+- the formatter of a handler that is defined inline inside another service definition.
+
+A `trace_id` or `span_id` string that another processor writes into `extra` moves to the root as well.
 
 `logs.swap_json_formatter: false` turns the swap off.
 

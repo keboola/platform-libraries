@@ -21,7 +21,8 @@
         "symfony/config": "^6.4 || ^7.4 || ^8.0",
         "symfony/dependency-injection": "^6.4 || ^7.4 || ^8.0",
         "symfony/http-kernel": "^6.4 || ^7.4 || ^8.0",
-        "symfony/monolog-bundle": "^3.8 || ^4.0"
+        "symfony/monolog-bundle": "^3.8 || ^4.0",
+        "tbachert/spi": "^1.0.5"
     },
     "require-dev": {
         "ext-pdo": "*",

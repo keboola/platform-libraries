@@ -35,13 +35,14 @@ class InstalledPackageTest extends TestCase
 
     public static function spiPluginProvider(): Generator
     {
-        // without the plugin, the SDK does not find the span suppression strategy
-        yield 'with the SPI plugin' => [true, false];
-        yield 'without the SPI plugin' => [false, true];
+        yield 'with the SPI plugin' => [true];
+        // the SDK does not find the span suppression strategies then, unless the package registers them
+        yield 'without the SPI plugin' => [false];
+        yield 'with the SPI plugin not listed in allow-plugins' => [null];
     }
 
     #[DataProvider('spiPluginProvider')]
-    public function testTheInstalledPackageConfiguresTheSdk(bool $spiPlugin, bool $recordsNestedClient): void
+    public function testTheInstalledPackageConfiguresTheSdk(?bool $spiPlugin): void
     {
         $this->installProject($spiPlugin);
         $autoload = $this->project . '/vendor/autoload.php';
@@ -73,7 +74,7 @@ class InstalledPackageTest extends TestCase
             [
                 'propagators' => ['traceparent', 'tracestate'],
                 'recordsUnsampledCaller' => true,
-                'recordsNestedClient' => $recordsNestedClient,
+                'recordsNestedClient' => false,
                 'requestsDuringWork' => 0,
             ],
             $process->result(),
@@ -88,7 +89,7 @@ class InstalledPackageTest extends TestCase
         self::assertStringNotContainsString('SECRET-CANARY', $collector->payload());
     }
 
-    private function installProject(bool $spiPlugin): void
+    private function installProject(?bool $spiPlugin): void
     {
         $filesystem = new Filesystem();
         $filesystem->dumpFile($this->project . '/composer.json', json_encode([
@@ -104,7 +105,8 @@ class InstalledPackageTest extends TestCase
             ],
             'minimum-stability' => 'stable',
             'config' => [
-                'allow-plugins' => ['php-http/discovery' => false, 'tbachert/spi' => $spiPlugin],
+                'allow-plugins' => ['php-http/discovery' => false]
+                    + ($spiPlugin === null ? [] : ['tbachert/spi' => $spiPlugin]),
             ],
         ], JSON_THROW_ON_ERROR));
 

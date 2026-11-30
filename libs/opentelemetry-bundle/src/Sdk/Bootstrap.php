@@ -7,12 +7,17 @@ namespace Keboola\OpenTelemetryBundle\Sdk;
 use Keboola\OpenTelemetryBundle\Export\ConsoleSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
+use Nevay\SPI\ServiceLoader;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Common\Time\Clock;
+use OpenTelemetry\API\Configuration\ConfigEnv\EnvComponentLoader;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SDK\Common\Configuration\Resolver\CompositeResolver;
 use OpenTelemetry\SDK\Common\Configuration\Variables;
+use OpenTelemetry\SDK\ConfigEnv\Distribution\DistributionConfigurationSdk;
+use OpenTelemetry\SDK\ConfigEnv\Trace\SpanSuppressionStrategySemConv;
+use OpenTelemetry\SDK\ConfigEnv\Trace\SpanSuppressionStrategySpanKind;
 use OpenTelemetry\SDK\Registry;
 use OpenTelemetry\SDK\Sdk;
 
@@ -23,6 +28,12 @@ use OpenTelemetry\SDK\Sdk;
 class Bootstrap
 {
     use LogsMessagesTrait;
+
+    private const SPAN_SUPPRESSION_LOADERS = [
+        SpanSuppressionStrategySemConv::class,
+        SpanSuppressionStrategySpanKind::class,
+        DistributionConfigurationSdk::class,
+    ];
 
     /** The switches of the transaction span. The SDK deprecates the last one. */
     private const TRANSACTION_SPAN_CLI = 'OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI';
@@ -36,6 +47,7 @@ class Bootstrap
         }
 
         CompositeResolver::instance()->addResolver(new PackageDefaults());
+        self::registerSpanSuppression();
         // each replaces the factory of the SDK or exporter-otlp, whichever of the two registers first
         Registry::registerSpanExporterFactory('otlp', OtlpSpanExporterFactory::class, true);
         Registry::registerSpanExporterFactory('console', ConsoleSpanExporterFactory::class, true);
@@ -47,6 +59,19 @@ class Bootstrap
         }
 
         self::warnAboutUnsupportedSettings();
+    }
+
+    /**
+     * The SDK finds these through the tbachert/spi Composer plugin. A service need not allow the plugin: what it
+     * has registered is not registered again.
+     */
+    private static function registerSpanSuppression(): void
+    {
+        foreach (self::SPAN_SUPPRESSION_LOADERS as $loader) {
+            if (!ServiceLoader::register(EnvComponentLoader::class, $loader)) {
+                self::logWarning('Cannot register ' . $loader . ': the span suppression may be off');
+            }
+        }
     }
 
     private static function warnAboutUnsupportedSettings(): void

@@ -30,7 +30,7 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 
 ## Service setup
 
-1. In the root `composer.json`, **allow the plugin `tbachert/spi`** and turn off `php-http/discovery`:
+1. Optional: say in the root `composer.json` what to do with the two Composer plugins that the packages bring:
 
     ```json
     {
@@ -43,8 +43,8 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
     }
     ```
 
-    Without `tbachert/spi`, the `spankind` span suppression is **silently off**: one outgoing call can be recorded as
-    two client spans.
+    The package works whether `tbachert/spi` is allowed or not: it registers what it needs from the SDK itself
+    (tested with Composer 2.11, also without any entry for the plugin). An entry stops Composer from asking about it.
 
 2. Require the package and the instrumentations that the service needs:
 
@@ -74,6 +74,7 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 
 When Composer loads the package, and unless `OTEL_SDK_DISABLED=true`, it:
 
+- registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
 - replaces the `otlp` span exporter of the SDK with one that redacts secrets, makes one attempt of at most 200 ms,
   and pauses for 30 s after a failed export;
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;

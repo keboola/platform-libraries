@@ -26,6 +26,7 @@ jobs:
           - php-key-generator
           - logging-bundle
           - messenger-bundle
+          - opentelemetry-bundle
           - output-mapping
           - permission-checker
           - php-api-client-base

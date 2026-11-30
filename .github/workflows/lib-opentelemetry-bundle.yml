@@ -1,0 +1,57 @@
+name: lib-opentelemetry-bundle
+on:
+  workflow_call: {}
+
+concurrency:
+  group: opentelemetry-bundle-lock
+  cancel-in-progress: false
+
+jobs:
+  unit:
+    name: Unit (PHP ${{ matrix.php }}, Symfony ${{ matrix.symfony }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: '8.2', service: dev-opentelemetry-bundle, symfony: '6.4.*' }
+          - { php: '8.2', service: dev-opentelemetry-bundle, symfony: '7.4.*' }
+          - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '6.4.*' }
+          - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '7.4.*' }
+          - { php: '8.4', service: dev-opentelemetry-bundle-php84, symfony: '^8.0' }
+    env:
+      SYMFONY_REQUIRE: ${{ matrix.symfony }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build image
+        run: docker compose build ${{ matrix.service }}
+      - name: Run tests
+        run: >-
+          docker compose run --rm -e SYMFONY_REQUIRE ${{ matrix.service }}
+          bash -c 'composer install && composer ci'
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build image
+        run: docker compose build dev-opentelemetry-bundle-integration
+      - name: Run tests
+        run: >-
+          docker compose run --rm dev-opentelemetry-bundle-integration
+          bash -c 'composer install && composer tests-integration'
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

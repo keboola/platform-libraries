@@ -15,22 +15,27 @@ class Collector
     private WebServer $server;
     private string $directory;
 
-    public function __construct(int $answerDelayMilliseconds = 0)
+    public function __construct()
     {
         $this->directory = sys_get_temp_dir() . '/collector-' . bin2hex(random_bytes(6));
         (new Filesystem())->mkdir($this->directory);
         $this->server = new WebServer(
             __DIR__ . '/collector-router.php',
-            [
-                'COLLECTOR_DIRECTORY' => $this->directory,
-                'COLLECTOR_DELAY_MILLISECONDS' => (string) $answerDelayMilliseconds,
-            ],
+            ['COLLECTOR_DIRECTORY' => $this->directory],
         );
     }
 
     public function __destruct()
     {
-        (new Filesystem())->remove($this->directory);
+        (new Filesystem())->remove([$this->directory, $this->directory . '.stalled']);
+    }
+
+    /**
+     * From now on the collector stores a request and answers only after 2 s.
+     */
+    public function stall(): void
+    {
+        (new Filesystem())->touch($this->directory . '.stalled');
     }
 
     public function url(): string
@@ -61,10 +66,10 @@ class Collector
      *     traceId: string,
      *     spanId: string,
      *     parentSpanId: string,
-     *     kind: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
+     *     kind: string,
      * }>
      */
     public function spans(): array
@@ -129,29 +134,38 @@ class Collector
      *     traceId: string,
      *     spanId: string,
      *     parentSpanId: string,
-     *     kind: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
+     *     kind: string,
      * }
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, traceId: string, spanId: string, parentSpanId?: string, kind?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, traceId: string, spanId: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
             'scope' => $scope,
-            'traceId' => bin2hex((string) base64_decode($span['traceId'], true)),
-            'spanId' => bin2hex((string) base64_decode($span['spanId'], true)),
-            'parentSpanId' => bin2hex((string) base64_decode($span['parentSpanId'] ?? '', true)),
-            'kind' => $span['kind'] ?? '',
+            // base64, as protobuf renders bytes in JSON
+            'traceId' => $span['traceId'],
+            'spanId' => $span['spanId'],
+            'parentSpanId' => $span['parentSpanId'] ?? '',
             'status' => $span['status'] ?? [],
             'attributes' => self::attributes($span['attributes'] ?? []),
             'events' => array_map(
                 static fn(array $event): array => self::attributes($event['attributes'] ?? []),
                 $span['events'] ?? [],
             ),
+            'kind' => self::kind($span),
         ];
+    }
+
+    /**
+     * @param array<mixed> $span
+     */
+    private static function kind(array $span): string
+    {
+        return is_string($span['kind'] ?? null) ? $span['kind'] : '';
     }
 
     /**

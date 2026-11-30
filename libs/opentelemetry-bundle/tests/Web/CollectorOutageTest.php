@@ -88,7 +88,8 @@ class CollectorOutageTest extends ApacheTestCase
     #[DataProvider('sapiProvider')]
     public function testASlowCollectorIsGivenUpOnAndPausedLikeAStalledOne(string $sapi): void
     {
-        $collector = new Collector(answerDelayMilliseconds: 2000);
+        $collector = new Collector();
+        $collector->stall();
         $server = $this->serverWithANewProcessPerRequest($sapi, $collector->url());
 
         $first = $this->get($server, '/plain.php');

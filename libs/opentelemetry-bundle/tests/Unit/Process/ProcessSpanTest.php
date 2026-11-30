@@ -27,12 +27,16 @@ class ProcessSpanTest extends TestCase
         ]);
 
         $spans = array_column($collector->spans(), null, 'name');
-        self::assertSame(self::ENV_TRACE_ID, $spans['my-script']['traceId']);
-        self::assertSame(self::ENV_SPAN_ID, $spans['my-script']['parentSpanId']);
+        self::assertSame(self::ENV_TRACE_ID, self::hex($spans['my-script']['traceId']));
+        self::assertSame(self::ENV_SPAN_ID, self::hex($spans['my-script']['parentSpanId']));
         self::assertSame('SPAN_KIND_SERVER', $spans['my-script']['kind']);
         self::assertSame(
             [
-                'traceparent' => sprintf('00-%s-%s-01', self::ENV_TRACE_ID, $spans['my-script']['spanId']),
+                'traceparent' => sprintf(
+                    '00-%s-%s-01',
+                    self::ENV_TRACE_ID,
+                    self::hex($spans['my-script']['spanId']),
+                ),
                 'tracestate' => 'vendor=value',
             ],
             $process->result()['outgoing'],
@@ -61,8 +65,8 @@ class ProcessSpanTest extends TestCase
 
         $span = array_column($collector->spans(), null, 'name')['my-script'];
         self::assertSame('', $span['parentSpanId']);
-        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $span['traceId']);
-        self::assertNotSame(self::ENV_TRACE_ID, $span['traceId']);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', self::hex($span['traceId']));
+        self::assertNotSame(self::ENV_TRACE_ID, self::hex($span['traceId']));
     }
 
     public function testTheCarrierWinsOverTheEnvironment(): void
@@ -73,8 +77,8 @@ class ProcessSpanTest extends TestCase
         ]);
 
         $span = array_column($collector->spans(), null, 'name')['my-script'];
-        self::assertSame(self::CARRIER_TRACE_ID, $span['traceId']);
-        self::assertSame(self::CARRIER_SPAN_ID, $span['parentSpanId']);
+        self::assertSame(self::CARRIER_TRACE_ID, self::hex($span['traceId']));
+        self::assertSame(self::CARRIER_SPAN_ID, self::hex($span['parentSpanId']));
     }
 
     public function testUsesTheEnvironmentWhenTheCarrierHoldsNoValidContext(): void
@@ -85,8 +89,8 @@ class ProcessSpanTest extends TestCase
         ]);
 
         $span = array_column($collector->spans(), null, 'name')['my-script'];
-        self::assertSame(self::ENV_TRACE_ID, $span['traceId']);
-        self::assertSame(self::ENV_SPAN_ID, $span['parentSpanId']);
+        self::assertSame(self::ENV_TRACE_ID, self::hex($span['traceId']));
+        self::assertSame(self::ENV_SPAN_ID, self::hex($span['parentSpanId']));
     }
 
     public static function endProvider(): Generator
@@ -151,5 +155,13 @@ class ProcessSpanTest extends TestCase
         ]);
 
         return [$collector, $process];
+    }
+
+    /**
+     * The collector gives ids in base64, a traceparent holds them in hex.
+     */
+    private static function hex(string $id): string
+    {
+        return bin2hex((string) base64_decode($id, true));
     }
 }

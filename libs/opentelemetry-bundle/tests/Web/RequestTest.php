@@ -100,7 +100,10 @@ class RequestTest extends ApacheTestCase
         self::assertSame($first['json']['pid'], $second['json']['pid']);
         $root = array_column($collector->spans(), null, 'name')['GET /ok'];
         self::assertSame('', $root['parentSpanId']);
-        self::assertNotSame('0af7651916cd43dd8448eb211c80319c', $root['traceId']);
+        self::assertNotSame(
+            base64_encode((string) hex2bin('0af7651916cd43dd8448eb211c80319c')),
+            $root['traceId'],
+        );
     }
 
     public function testPhpFpmThatClearsTheEnvironmentTracesNothing(): void

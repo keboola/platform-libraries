@@ -100,7 +100,7 @@ if (str_contains($scenario, 'nested')) {
     // the signal reaches the process while a command that the traced one runs is working
     $inner = new Command('app:inner');
     $inner->setCode($work);
-    $command = $outer = new Command('app:report');
+    $command = $outer = new Command(str_contains($scenario, 'daemon') ? 'messenger:consume' : 'app:report');
     $outer->setCode(static fn(): int => (int) $outer->getApplication()?->run(
         new ArrayInput(['command' => 'app:inner']),
         new NullOutput(),

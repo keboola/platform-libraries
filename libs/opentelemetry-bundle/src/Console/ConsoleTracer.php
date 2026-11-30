@@ -141,6 +141,7 @@ class ConsoleTracer implements EventSubscriberInterface
     private function fail(int $signal): void
     {
         $description = 'terminated by signal ' . $signal;
+        $isInDaemon = in_array(true, array_column($this->running, 'isLongRunning'), true);
         foreach ($this->running as $traced) {
             // a signal is the normal way to stop a daemon
             if ($traced->isLongRunning) {
@@ -149,8 +150,10 @@ class ConsoleTracer implements EventSubscriberInterface
 
             $traced->isStopped = true;
             $traced->span?->setStatus(StatusCode::STATUS_ERROR, $description);
-            // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)
-            ShutdownSpanCloser::failOpenSpans($description);
+            if (!$isInDaemon) {
+                // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)
+                ShutdownSpanCloser::failOpenSpans($description);
+            }
         }
     }
 

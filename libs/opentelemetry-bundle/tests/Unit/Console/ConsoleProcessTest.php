@@ -180,6 +180,7 @@ class ConsoleProcessTest extends TestCase
         yield 'SIGTERM ends a daemon on its own' => ['daemon sigterm'];
         yield 'SIGTERM ends the daemon' => ['process daemon sigterm'];
         yield 'SIGTERM that a listener ignores' => ['process daemon sigterm ignored'];
+        yield 'SIGTERM ends a command that the daemon runs' => ['process daemon nested sigterm'];
     }
 
     #[DataProvider('daemonSignalProvider')]

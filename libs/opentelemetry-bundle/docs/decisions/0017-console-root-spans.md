@@ -29,7 +29,9 @@ exit code and no status from the command; only a signal marks it, as above. It i
 (record [0006](0006-span-ownership-and-naming.md)).
 
 **For a long-running command** a signal is the normal way to stop. It changes no status, and the exit code of a
-command that a signal ended counts as success. Any other exit code but 0 still fails the span of the process.
+command that a signal ended counts as success. Any other exit code but 0 still fails the span of the process. This
+holds for the commands that it runs too: after their signal, only a root of their own gets the status, and the other
+open spans get none.
 
 The tracer makes its contexts current with `Context::storage()->attach()`, as contrib does, and ends its span also
 when detaching fails. The tracer flushes nothing: the SDK exports when the process ends. `console.enabled: false` turns the tracer off. It

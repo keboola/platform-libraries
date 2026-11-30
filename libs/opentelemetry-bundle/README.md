@@ -19,7 +19,7 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 ## Requirements
 
 - PHP 8.2 or newer
-- Symfony 6.4, 7.4 or 8
+- Symfony 6.4.3 or newer 6.4, 7.4 or 8
 - Monolog 3.9 or newer
 - The PHP extension `opentelemetry`. The package cannot be installed without it
   ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).

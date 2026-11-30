@@ -44,7 +44,9 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   integration suite.
 - The services share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
 - The integration test of the installed package runs `composer install` and needs access to Packagist.
-- CI runs the unit job on PHP 8.2 and 8.4 with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8.
+- CI runs the unit job on PHP 8.2 and 8.4 with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP
+  8.4 with the lowest versions (`composer update --prefer-lowest`). Several `require-dev` entries are only floors
+  for that run: they keep out old versions of indirect dependencies that report deprecations on PHP 8.4.
   Select a Symfony version locally with `-e SYMFONY_REQUIRE='6.4.*'`, then run `composer update`.
 - Symfony is selected with `^8.0`, not `8.0.*`: Composer blocks the 8.0 releases for security advisories.
 

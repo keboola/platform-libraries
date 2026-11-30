@@ -48,6 +48,7 @@ class SignalledProcess
         if ($process === false) {
             throw new RuntimeException('Cannot start PHP');
         }
+        /** @var array{1: resource} $pipes */
         $this->process = $process;
         $this->pipe = $pipes[1];
         stream_set_blocking($this->pipe, false);

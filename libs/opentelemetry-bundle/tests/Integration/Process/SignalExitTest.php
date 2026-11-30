@@ -178,7 +178,11 @@ class SignalExitTest extends TestCase
             ],
             // -1 is the production setting: without it, a script that ends before it detaches a scope prints
             // a notice
-            ['zend.assertions=' . $assertions],
+            [
+                'zend.assertions=' . $assertions,
+                // the oldest versions of some packages raise deprecations on new versions of PHP
+                'error_reporting=' . (E_ALL & ~E_DEPRECATED),
+            ],
         );
     }
 }

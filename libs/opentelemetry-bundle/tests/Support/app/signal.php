@@ -40,7 +40,7 @@ switch (getenv('TEST_WORK')) {
         break;
     case 'compute':
         for ($end = hrtime(true) + 30_000_000_000; hrtime(true) < $end;) {
-            hash('sha256', 'work');
+            $hash = hash('sha256', 'work');
         }
         break;
     case 'finally':

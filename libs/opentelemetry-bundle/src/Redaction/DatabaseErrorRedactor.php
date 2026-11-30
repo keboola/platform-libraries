@@ -10,7 +10,9 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
 class DatabaseErrorRedactor
 {
     /** The start of the error of MySQL for a value that it cannot convert. */
-    private const BAD_VALUE = '((?:Truncated incorrect|Incorrect) [A-Za-z ]++(?<= value): )';
+    private const BAD_VALUE = '((?:Truncated incorrect|Incorrect) '
+        // the type, which can have a size: "DOUBLE value", "CHAR(3) value"
+        . '[A-Za-z ]++(?:\\([0-9]++\\) value)?(?<= value): )';
 
     /**
      * Each pattern replaces a complete echo first, then one whose end is missing.

@@ -82,6 +82,20 @@ class DatabaseErrorRedactorTest extends TestCase
             "A: Incorrect integer value: '?' for column 'n'\n"
                 . "Caused by: B: Truncated incorrect DOUBLE value: '?'",
         ];
+        yield 'truncated value of a sized character type' => [
+            'SQLSTATE[22007]: Invalid datetime format: 1292 Truncated incorrect CHAR(3) value: '
+                . "'SECRET-CANARY-long'",
+            "SQLSTATE[22007]: Invalid datetime format: 1292 Truncated incorrect CHAR(3) value: '?'",
+        ];
+        yield 'truncated value of a sized binary type' => [
+            'SQLSTATE[22007]: Invalid datetime format: 1292 Truncated incorrect BINARY(3) value: '
+                . "'SECRET-CANARY-long'",
+            "SQLSTATE[22007]: Invalid datetime format: 1292 Truncated incorrect BINARY(3) value: '?'",
+        ];
+        yield 'text that is not an echo of a value' => [
+            "Incorrect password for user 'admin'. Incorrect API key value: rejected",
+            "Incorrect password for user 'admin'. Incorrect API key value: rejected",
+        ];
         yield 'postgres key' => [
             'DETAIL:  Key (email)=(SECRET-CANARY) already exists.',
             'DETAIL:  Key (email)=(?) already exists.',

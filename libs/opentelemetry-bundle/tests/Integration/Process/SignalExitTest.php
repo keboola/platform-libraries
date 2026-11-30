@@ -73,6 +73,38 @@ class SignalExitTest extends TestCase
         self::assertCount(3, $collector->spans());
     }
 
+    public static function endWithAssertionsProvider(): Generator
+    {
+        yield 'SIGTERM' => ['sleep', self::SIGTERM, 143];
+        yield 'exit with a code' => ['exit', null, 4];
+    }
+
+    #[DataProvider('endWithAssertionsProvider')]
+    public function testTheScopesOfThePackageReportNothingWhilePhpAssertionsAreOn(
+        string $work,
+        ?int $signal,
+        int $exitCode,
+    ): void {
+        $collector = new Collector();
+        $process = $this->startScript(
+            $collector->url(),
+            ['TEST_WORK' => $work, 'TEST_OWN_SCOPE' => 'false'],
+            assertions: 1,
+            iniSettings: ['display_errors=stderr', 'error_reporting=' . (E_ALL & ~E_DEPRECATED)],
+        );
+
+        if ($signal !== null) {
+            $process->waitForLine('ready');
+            $process->signal($signal);
+        }
+        $result = $process->wait();
+
+        self::assertSame($exitCode, $result['exitCode'], $process->errorOutput());
+        self::assertSame("installed: true\nready\n", $result['output']);
+        self::assertSame('', $process->errorOutput());
+        self::assertContains('my-script', $collector->spanNames());
+    }
+
     public static function signalWithoutInstallProvider(): Generator
     {
         yield 'SIGTERM' => [self::SIGTERM];

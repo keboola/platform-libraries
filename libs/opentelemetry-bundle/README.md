@@ -255,7 +255,9 @@ $span = ProcessSpan::start('import-data');
 - `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
   runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
   `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
-  `STOPSIGNAL SIGTERM`. Otherwise a stopped job loses its spans, or ends as if it had succeeded.
+  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. Otherwise a stopped job
+  loses its spans, or ends as if it had succeeded. The same holds for Symfony Console commands, which handle no
+  `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
 - A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
 - A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
   it on: set the status on `$span` before `exit()` where it matters.

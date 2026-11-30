@@ -14,7 +14,12 @@ class SqlRedactor
 {
     private const MYSQL_SYSTEMS = ['mysql', 'mariadb'];
     /** Systems that read a backslash as itself, a double quoted text as a name and `#` as no comment. */
-    private const STANDARD_SYSTEMS = ['postgresql', 'sqlite', 'mssql', 'oracle', 'db2'];
+    private const STANDARD_SYSTEMS = [
+        'postgresql', 'sqlite',
+        // the names auto-pdo sends, then those of the semantic conventions
+        'mssql', 'oracle', 'db2',
+        'microsoft.sql_server', 'oracle.db', 'ibm.db2',
+    ];
 
     /** Bounds the time one statement can take. */
     private const MAX_LENGTH = 32768;

@@ -47,6 +47,11 @@ class SqlRedactorTest extends TestCase
             'SELECT * FROM t WHERE path = ? AND p = ?',
         ];
         yield 'postgres escape string' => ['postgresql', "SELECT E'a\\'SECRET-CANARY', 'b'", 'SELECT ?, ?'];
+        yield 'standard system with a backslash' => [
+            'microsoft.sql_server',
+            "SELECT 'C:\\', 'SECRET-CANARY'",
+            'SELECT ?, ?',
+        ];
         yield 'unknown system with a backslash' => [
             'other_sql',
             "SELECT * FROM t WHERE path = 'C:\\' AND p = 'SECRET-CANARY'",
@@ -121,6 +126,13 @@ class SqlRedactorTest extends TestCase
             "SELECT a #?\nFROM t WHERE p = ?",
         ];
         yield 'sqlite quoted identifier' => ['sqlite', 'SELECT "name" FROM t', 'SELECT "name" FROM t'];
+        yield 'current name of SQL Server' => [
+            'microsoft.sql_server',
+            'SELECT "name" FROM t',
+            'SELECT "name" FROM t',
+        ];
+        yield 'current name of Oracle' => ['oracle.db', 'SELECT "name" FROM t', 'SELECT "name" FROM t'];
+        yield 'current name of Db2' => ['ibm.db2', 'SELECT "name" FROM t', 'SELECT "name" FROM t'];
         yield 'postgres hash operator' => ['postgresql', "SELECT data #> '{a}' FROM t", 'SELECT data #> ? FROM t'];
         yield 'truncated string' => [
             'mysql',

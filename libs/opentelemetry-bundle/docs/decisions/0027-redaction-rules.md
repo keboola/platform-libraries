@@ -45,8 +45,8 @@ A **database span** is a CLIENT span of the scope `io.opentelemetry.contrib.php.
 | All spans | status description, `exception.message`, `exception.stacktrace` | `near '…' at line N`, `Duplicate entry '…' for key`, `Incorrect … value: '…'`, `Truncated incorrect … value: '…'` and `Key (…)=(…)` lose the value; everything after a `, query was: ` suffix, as some database layers add, or after `with params ` becomes `?` |
 | Database spans | the same | every other quoted text becomes `'?'` |
 
-- Double quoted texts are kept as names, and `#` is not read as a comment, only for `postgresql`, `sqlite`, `mssql`,
-  `oracle` and `db2`.
+- Double quoted texts are kept as names, and `#` is not read as a comment, only for `postgresql`, `sqlite`, `mssql`
+  or `microsoft.sql_server`, `oracle` or `oracle.db`, and `db2` or `ibm.db2`.
 - When the system is missing or not listed, the statement may be MySQL, so both are treated as in MySQL. A statement
   of such a system that holds a backslash is replaced whole, because there is no telling where its strings end.
 - The statement is read once, from left to right, so a quote inside a string, a comment or a name does not start

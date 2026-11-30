@@ -93,6 +93,14 @@ class ConfigurationTest extends TestCase
             'config' => ['app_name' => 'k8s.my-app'],
             'expectedMessage' => 'app_name "k8s.my-app" starts with a semantic-convention namespace',
         ];
+        yield 'app_name that differs from a namespace only in case' => [
+            'config' => ['app_name' => 'HTTP'],
+            'expectedMessage' => 'app_name "HTTP" starts with a semantic-convention namespace',
+        ];
+        yield 'app_name inside a namespace that differs only in case' => [
+            'config' => ['app_name' => 'K8s.my-app'],
+            'expectedMessage' => 'app_name "K8s.my-app" starts with a semantic-convention namespace',
+        ];
         yield 'empty untraced command' => [
             'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['']]],
             'expectedMessage' => 'cannot contain an empty value',

@@ -19,7 +19,8 @@ How the check reads the namespaces:
 - They are the first parts, up to the first dot, of the attribute names that the constants of these classes hold:
   `Attributes\*`, `Incubating\Attributes\*`, `TraceAttributes` and `ResourceAttributes`. Constants for the URL of
   the schema and for the values of enumerated attributes (`*_VALUE_*`) are left out. Metric names are not read.
-- The first part of `app_name` is compared, so `http.my-app` is rejected and `example.http` is accepted.
+- The first part of `app_name` is compared without regard to case, so `http.my-app` and `HTTP` are rejected, and
+  `example.http` is accepted.
 - `app_name` has to be written in the configuration. The check runs when the container is built, so an environment
   variable cannot set it.
 - A build fails when no namespace can be read.

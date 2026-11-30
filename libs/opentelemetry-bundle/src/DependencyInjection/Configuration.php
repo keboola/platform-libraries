@@ -29,7 +29,8 @@ class Configuration implements ConfigurationInterface
                     ->end()
                     ->validate()
                         ->ifTrue(static fn(string $appName): bool => in_array(
-                            explode('.', $appName, 2)[0],
+                            // the namespaces are lowercase
+                            strtolower(explode('.', $appName, 2)[0]),
                             SemanticConventionNamespaces::all(),
                             true,
                         ))

@@ -25,7 +25,7 @@ class UrlRedactor
 
     /** Compared after lower casing and removing `-` and `_`. */
     private const SECRET_KEYS = [
-        'auth', 'code', 'devicecode', 'jwt', 'key', 'otp', 'pass', 'pwd', 'sig', 'state', 'usercode',
+        'auth', 'code', 'devicecode', 'jwt', 'otp', 'pass', 'pwd', 'sig', 'state', 'usercode',
     ];
 
     /**
@@ -140,7 +140,7 @@ class UrlRedactor
             return true;
         }
         foreach ($segments as $segment) {
-            if (in_array($segment, self::SECRET_KEYS, true)) {
+            if (in_array($segment, self::SECRET_KEYS, true) || SecretName::isKeyOrSession($segment)) {
                 return true;
             }
         }

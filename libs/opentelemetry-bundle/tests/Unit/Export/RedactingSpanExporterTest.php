@@ -269,6 +269,12 @@ class RedactingSpanExporterTest extends TestCase
                 'http.request.header.x_api_key' => ['SECRET-CANARY-j'],
                 'http.request.header.x-hub-signature-256' => ['SECRET-CANARY-k'],
                 'http.request.header.x-auth' => ['SECRET-CANARY-l'],
+                'http.request.header.x-encryption-key' => ['SECRET-CANARY-n'],
+                'http.request.header.x_access_key' => 'SECRET-CANARY-o',
+                'http.request.header.x-session-id' => ['SECRET-CANARY-p'],
+                'http.request.header.session' => ['SECRET-CANARY-q'],
+                'http.request.header.sid' => ['SECRET-CANARY-r'],
+                'http.request.header.x-keyboard' => ['qwerty'],
                 'http.request.header.content-type' => ['application/json'],
                 'http.request.header.referer' => ['https://a.test/SECRET-CANARY-m'],
             ])
@@ -281,6 +287,7 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame('[redacted]', $attributes['http.request.header.proxy-authorization']);
         self::assertSame(['application/json'], $attributes['http.request.header.content-type']);
         self::assertSame(['https://a.test'], $attributes['http.request.header.referer']);
+        self::assertSame(['qwerty'], $attributes['http.request.header.x-keyboard']);
     }
 
     public static function databaseSpanProvider(): Generator

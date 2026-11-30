@@ -101,7 +101,9 @@ class UrlRedactorTest extends TestCase
             'token', 'access_token', 'refresh_token', 'client_secret', 'password', 'passwd', 'pwd', 'pass',
             'X-Amz-Credential', 'X-Amz-Security-Token', 'X-Goog-Signature', 'sig', 'signature', 'code',
             'code_verifier', 'state', 'key', 'apikey', 'api_key', 'api-key', 'x-api-key', 'otp', 'jwt', 'auth',
-            'Authorization', 'userCode', 'device_code', 'filter%5Btoken%5D', '%74oken',
+            'Authorization', 'userCode', 'device_code', 'filter%5Btoken%5D', '%74oken', 'access_key', 'accessKey',
+            'private-key', 'encryption_key', 'AWSAccessKeyId', 'session', 'sessionid', 'session_id', 'sid',
+            'PHPSESSID', 'filter[session]',
         ];
         foreach ($keys as $key) {
             yield $key => [$key];
@@ -116,10 +118,12 @@ class UrlRedactorTest extends TestCase
 
     public function testKeepsOtherQueryValues(): void
     {
-        $query = 'page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&sort[code]=';
+        $query = 'page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&keys=a&sides=2'
+            . '&sessions=3&sort[code]=';
 
         self::assertSame(
-            'page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&sort[code]=[redacted]',
+            'page=2&limit=10&componentId=keboola.ex&keyword=x&author=y&include=state&keys=a&sides=2'
+            . '&sessions=3&sort[code]=[redacted]',
             UrlRedactor::redactQuery($query),
         );
     }

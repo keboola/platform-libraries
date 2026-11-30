@@ -152,6 +152,9 @@ class SpanRedactor
                 continue;
             }
             $header = str_replace(['-', '_'], '', strtolower(substr($key, strlen($prefix))));
+            if (SecretName::isKeyOrSession($header)) {
+                return true;
+            }
             foreach (self::SECRET_HEADER_FRAGMENTS as $fragment) {
                 if (str_contains($header, $fragment)) {
                     return true;

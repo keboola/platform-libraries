@@ -24,13 +24,14 @@ attributes, arrays included.
 | CLIENT spans, except database ones | `exception.stacktrace` | class names and frames stay, every message is removed |
 | SERVER, INTERNAL and CONSUMER spans | `url.full`, `url.query`, `http.url`, `url.original`, `http.target` | the path stays; user info is removed; values of secret query keys are replaced; a URL inside a value is reduced |
 | All spans | any URL in a text | scheme, host and port only |
-| All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `token`, `secret`, `password`, `apikey` or `signature` (`-` and `_` ignored) | replaced |
+| All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `token`, `secret`, `password`, `apikey` or `signature`, or names a key or a session (`-` and `_` ignored) | replaced |
 | All spans | Keboola tokens (`kbc_…`) in a text | replaced |
 | Resource | `process.command_args`, `process.command_line`; `process.command` outside the command line | removed |
 
 A secret query key contains `passw`, `secret`, `token`, `authorization`, `signature`, `verifier`, `credential` or
-`apikey`, or is one of `auth`, `code`, `devicecode`, `jwt`, `key`, `otp`, `pass`, `pwd`, `sig`, `state`,
-`usercode`. Case, `-` and `_` are ignored.
+`apikey`, or is one of `auth`, `code`, `devicecode`, `jwt`, `otp`, `pass`, `pwd`, `sig`, `state`, `usercode`, or
+names a key or a session. A name of a key or a session ends in `key`, `keyid`, `session`, `sessionid` or `sessid`,
+or is `sid`. Case, `-` and `_` are ignored.
 
 ### SQL and database errors
 
@@ -89,6 +90,7 @@ Costs:
   Redis or queue client instrumentation. A CLIENT span of an application or of another instrumentation keeps its
   attributes without URLs, but also loses the exception message and the status description.
 - A URL in a text loses its path, also a link to documentation.
+- Names that only end like a key, such as `sort_key` or `idempotency-key`, are replaced too.
 - SQL loses detail: column lengths and limits become `?`, comments are emptied, and an unknown system loses its
   double quoted names.
 - Error texts of database spans lose table and key names.

@@ -1,7 +1,10 @@
 # syntax=docker/dockerfile:1.3
 
 ARG PHP_VERSION=8.2
+ARG PHP_EXTENSION_INSTALLER_VERSION=2.13.4
 ARG ROADRUNNER_VERSION=3.2.0
+
+FROM ghcr.io/mlocati/php-extension-installer:${PHP_EXTENSION_INSTALLER_VERSION} AS php-extension-installer
 
 FROM ghcr.io/roadrunner-server/roadrunner:${ROADRUNNER_VERSION} AS roadrunner
 
@@ -11,13 +14,12 @@ ENV COMPOSER_FLAGS="--prefer-dist --no-interaction"
 ENV COMPOSER_ALLOW_SUPERUSER=1
 
 RUN apt update -q \
- && apt install -y --no-install-recommends git zip unzip libzip4 libzip-dev zlib1g-dev \
- && docker-php-ext-install zip \
- && apt-get remove --autoremove -y libzip-dev zlib1g-dev \
+ && apt install -y --no-install-recommends git unzip \
  && rm -rf /var/lib/apt/lists/*
 
-RUN pecl install opentelemetry-1.5.0 \
- && docker-php-ext-enable opentelemetry
+COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+
+RUN install-php-extensions opentelemetry-1.5.0
 
 RUN echo 'memory_limit = -1' > /usr/local/etc/php/conf.d/memory-limit.ini
 
@@ -31,9 +33,7 @@ WORKDIR /code/libs/opentelemetry-bundle
 
 FROM unit AS integration
 
-RUN docker-php-ext-install pcntl pdo_mysql \
- && pecl install protobuf-5.36.2 apcu-5.1.28 \
- && docker-php-ext-enable protobuf apcu
+RUN install-php-extensions pcntl pdo_mysql protobuf-5.36.2 apcu-5.1.28
 
 RUN echo 'apc.enable_cli = 1' > /usr/local/etc/php/conf.d/apcu-cli.ini
 

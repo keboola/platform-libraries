@@ -95,28 +95,24 @@ class ConsoleProcessTest extends TestCase
 
     public static function openSpanProvider(): Generator
     {
-        yield 'under the root of the command' => ['sigterm', ['app:report', 'open step'], []];
-        yield 'under a span of the process' => ['process sigterm', ['process', 'open step'], []];
-        yield 'of a command without a root' => ['cache sigterm', ['open step'], []];
+        yield 'under the root of the command' => ['sigterm', ['app:report', 'open step']];
+        yield 'under a span of the process' => ['process sigterm', ['process', 'open step']];
+        yield 'of a command without a root' => ['cache sigterm', ['open step']];
         // the end of contrib runs when the process ends and takes the top scope, here the one of the open step
-        yield 'under the console span of contrib' => ['contrib sigterm', ['app:report'], ['open step']];
+        yield 'under the console span of contrib' => ['contrib sigterm', ['app:report', 'open step']];
     }
 
     /**
      * @param list<string> $failed
-     * @param list<string> $ended spans that something else ended first
      */
     #[DataProvider('openSpanProvider')]
-    public function testFailsTheSpansThatAreOpenWhenASignalEndsTheProcess(
-        string $scenario,
-        array $failed,
-        array $ended,
-    ): void {
+    public function testFailsTheSpansThatAreOpenWhenASignalEndsTheProcess(string $scenario, array $failed): void
+    {
         [$collector, $process] = $this->runConsole($scenario);
 
         self::assertEndedBySignal($process);
         $spans = array_column($collector->spans(), null, 'name');
-        self::assertEqualsCanonicalizing([...$failed, ...$ended, 'finished step'], array_keys($spans));
+        self::assertEqualsCanonicalizing([...$failed, 'finished step'], array_keys($spans));
         foreach ($failed as $name) {
             self::assertEquals(
                 ['message' => 'terminated by signal 15', 'code' => 'STATUS_CODE_ERROR'],
@@ -124,9 +120,7 @@ class ConsoleProcessTest extends TestCase
                 $name,
             );
         }
-        foreach ([...$ended, 'finished step'] as $name) {
-            self::assertSame([], $spans[$name]['status'], $name);
-        }
+        self::assertSame([], $spans['finished step']['status']);
     }
 
     public static function debugSignalProvider(): Generator

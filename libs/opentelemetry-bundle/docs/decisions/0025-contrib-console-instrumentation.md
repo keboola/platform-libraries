@@ -41,10 +41,11 @@ Cost, while the span of contrib is the root:
 - it has no `process.exit.code`;
 - an application of FrameworkBundle gets two of its spans with the same name, one inside the other, because its
   `doRun()` calls the one of Symfony Console and both are hooked;
-- a command that a signal stops is marked only on the spans that are still open at shutdown. The end of contrib runs
-  first when the process ends inside the command, and takes the scope on the top, so a span that the command had
-  open, or the inner one of the two spans, can end without a status. A command that handles the signal and finishes
-  leaves the span of contrib without a status;
+- when a signal ends the process inside a command, the end of contrib runs before the package ends the open spans,
+  and takes the scope on the top. The bundle therefore marks the current span before the process ends, and the spans
+  still open at shutdown. Each end of contrib takes one scope, so the inner one of the two spans, or a further span
+  that the command had open, can end without a status. A command that handles the signal and finishes leaves the span
+  of contrib without a status;
 - its name comes from the input, so an abbreviation of a command gives another name;
 - the commands that the bundle leaves untraced get a span;
 - a long-running command still gets one span over its whole life, without the units.

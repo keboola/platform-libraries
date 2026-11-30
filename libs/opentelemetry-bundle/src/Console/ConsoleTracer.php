@@ -105,8 +105,14 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($command === null || !$this->isRunning($command)) {
             return;
         }
-        if ($event->getInterruptingSignal() !== null) {
-            $this->fail($event->getInterruptingSignal());
+        $signal = $event->getInterruptingSignal();
+        if ($signal !== null) {
+            $this->fail($signal);
+            // Symfony calls exit() next, and the end of contrib then ends the span on the top of the stack before
+            // the package ends the open spans at shutdown
+            if (!$this->isInDaemon()) {
+                Span::getCurrent()->setStatus(StatusCode::STATUS_ERROR, $this->signalDescription($signal));
+            }
         }
 
         // a command inside this one whose end was not seen ends with it
@@ -140,8 +146,7 @@ class ConsoleTracer implements EventSubscriberInterface
     // every command that is running: the process can end before the outer ones do
     private function fail(int $signal): void
     {
-        $description = 'terminated by signal ' . $signal;
-        $isInDaemon = in_array(true, array_column($this->running, 'isLongRunning'), true);
+        $description = $this->signalDescription($signal);
         foreach ($this->running as $traced) {
             // a signal is the normal way to stop a daemon
             if ($traced->isLongRunning) {
@@ -150,11 +155,22 @@ class ConsoleTracer implements EventSubscriberInterface
 
             $traced->isStopped = true;
             $traced->span?->setStatus(StatusCode::STATUS_ERROR, $description);
-            if (!$isInDaemon) {
+            if (!$this->isInDaemon()) {
                 // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)
                 ShutdownSpanCloser::failOpenSpans($description);
             }
         }
+    }
+
+    // a daemon is running, whatever it runs itself
+    private function isInDaemon(): bool
+    {
+        return in_array(true, array_column($this->running, 'isLongRunning'), true);
+    }
+
+    private function signalDescription(int $signal): string
+    {
+        return 'terminated by signal ' . $signal;
     }
 
     private function start(Command $command): TracedCommand

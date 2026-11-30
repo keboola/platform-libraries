@@ -515,6 +515,29 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame($redacted[0]->getResource(), $redacted[1]->getResource());
     }
 
+    public function testTokensAreRemovedFromTheResource(): void
+    {
+        $this->recorder = new SpanRecorder(ResourceInfo::create(Attributes::create([
+            'service.name' => 'my-app',
+            'process.runtime.name' => 'cli',
+            'deployment.note' => 'kbc_sapi_SECRET-CANARY-note',
+            'deployment.list' => ['kbc_at_SECRET-CANARY-list', 'plain'],
+            'process.pid' => 7,
+        ])));
+        $this->recorder->span('work')->startSpan()->end();
+
+        self::assertSame(
+            [
+                'service.name' => 'my-app',
+                'process.runtime.name' => 'cli',
+                'deployment.note' => '[redacted]',
+                'deployment.list' => ['[redacted]', 'plain'],
+                'process.pid' => 7,
+            ],
+            $this->redact()[0]->getResource()->getAttributes()->toArray(),
+        );
+    }
+
     public function testReplacesWholeValuesWhenARegularExpressionFails(): void
     {
         $exception = $this->guzzleServerError('');

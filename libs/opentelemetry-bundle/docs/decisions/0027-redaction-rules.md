@@ -27,6 +27,7 @@ attributes, arrays included.
 | All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `token`, `secret`, `password`, `apikey` or `signature`, or names a key or a session (`-` and `_` ignored) | replaced |
 | All spans | Keboola tokens (`kbc_…`) in a text | replaced |
 | Resource | `process.command_args`, `process.command_line`; `process.command` outside the command line | removed |
+| Resource | Keboola tokens in a text | replaced |
 
 A secret query key contains `passw`, `secret`, `token`, `authorization`, `signature`, `verifier`, `credential` or
 `apikey`, or is one of `auth`, `code`, `devicecode`, `jwt`, `otp`, `pass`, `pwd`, `sig`, `state`, `usercode`, or
@@ -108,7 +109,7 @@ Costs:
 - Statements that are not SQL, such as those of Redis or MongoDB.
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.
 - Secrets in the path of a request that the service received, and under query keys not listed above.
-- Attribute keys, instrumentation scope attributes and other resource attributes.
+- Attribute keys, instrumentation scope attributes, and secrets other than tokens in other resource attributes.
 - Logs and metrics.
 - Span exporters other than `otlp`, `console` and `otlp/stdout`, such as those of other packages.
 - The **transaction span** of the SDK is **not supported**: `OTEL_PHP_TRANSACTION_SPAN_ENABLED` for web requests

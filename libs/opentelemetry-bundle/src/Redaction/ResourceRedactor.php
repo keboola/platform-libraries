@@ -9,7 +9,7 @@ use OpenTelemetry\SDK\Resource\ResourceInfo;
 use WeakMap;
 
 /**
- * Removes the command of the process from the resource where it can hold secrets (record 0027).
+ * Removes tokens from the resource, and the command of the process where it can hold secrets (record 0027).
  */
 class ResourceRedactor
 {
@@ -23,10 +23,10 @@ class ResourceRedactor
 
     public function redact(ResourceInfo $resource): ResourceInfo
     {
-        return $this->redacted[$resource] ??= $this->removeCommand($resource);
+        return $this->redacted[$resource] ??= $this->removeSecrets($resource);
     }
 
-    private function removeCommand(ResourceInfo $resource): ResourceInfo
+    private function removeSecrets(ResourceInfo $resource): ResourceInfo
     {
         $attributes = $resource->getAttributes()->toArray();
         $kept = $attributes;
@@ -36,7 +36,18 @@ class ResourceRedactor
             unset($kept['process.command']);
         }
 
-        if (count($kept) === count($attributes)) {
+        foreach ($kept as $key => $value) {
+            if (is_string($value)) {
+                $kept[$key] = TokenRedactor::redact($value);
+            } elseif (is_array($value)) {
+                $kept[$key] = array_map(
+                    static fn(mixed $item): mixed => is_string($item) ? TokenRedactor::redact($item) : $item,
+                    $value,
+                );
+            }
+        }
+
+        if ($kept === $attributes) {
             return $resource;
         }
 

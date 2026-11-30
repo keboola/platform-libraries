@@ -1,0 +1,279 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Integration\RoadRunner;
+
+use Generator;
+use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use Keboola\OpenTelemetryBundle\Tests\Support\RoadRunner;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * A real RoadRunner worker that serves several requests, with the settings of the package. The only settings of
+ * the test are the endpoint, the switch that turns the SDK on and a generous export timeout.
+ */
+class RoadRunnerTest extends TestCase
+{
+    private const SAMPLED_TRACE = '0af7651916cd43dd8448eb211c80319c';
+    private const UNSAMPLED_TRACE = '1af7651916cd43dd8448eb211c80319c';
+    private const CALLER_SPAN = 'b7ad6b7169203331';
+
+    private Collector $collector;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->collector = new Collector();
+    }
+
+    public function testExportsEachRequestBeforeTheWorkerTakesTheNextOne(): void
+    {
+        $roadRunner = $this->roadRunner();
+
+        $first = $roadRunner->request('/first');
+        $this->waitForExports(1);
+        $second = $roadRunner->request('/second');
+        $this->waitForExports(2);
+
+        self::assertSame([200, 200], [$first['status'], $second['status']]);
+        self::assertSame($first['body']['pid'], $second['body']['pid'], 'Both requests need the same worker');
+        self::assertSame(
+            ['work of first', 'GET first', 'work of second', 'GET second'],
+            $this->collector->spanNames(),
+        );
+        $spans = $this->spansByName();
+        $this->assertIsARoot($spans['GET first']);
+        $this->assertIsARoot($spans['GET second']);
+        self::assertNotSame($spans['GET first']['traceId'], $spans['GET second']['traceId']);
+        self::assertSame($spans['GET second']['spanId'], $spans['work of second']['parentSpanId']);
+    }
+
+    public function testAnUnsampledRequestDoesNotBecomeTheParentOfTheNextOne(): void
+    {
+        // the default of the package records every request, whatever the caller decided
+        $roadRunner = $this->roadRunner(['OTEL_TRACES_SAMPLER' => 'parentbased_always_on']);
+
+        $roadRunner->request('/unsampled', [
+            'traceparent' => sprintf('00-%s-%s-00', self::UNSAMPLED_TRACE, self::CALLER_SPAN),
+        ]);
+        $roadRunner->request('/next');
+        $this->waitForExports(1);
+        $roadRunner->stop();
+
+        self::assertSame(['work of next', 'GET next'], $this->collector->spanNames());
+        $next = $this->spansByName()['GET next'];
+        $this->assertIsARoot($next);
+        self::assertNotSame(self::base64(self::UNSAMPLED_TRACE), $next['traceId']);
+    }
+
+    public static function failureProvider(): Generator
+    {
+        yield 'an exception that the application answers' => ['handled-failure'];
+        yield 'an exception that leaves the kernel' => ['failure'];
+    }
+
+    #[DataProvider('failureProvider')]
+    public function testARequestAfterAFailedOneStartsItsOwnTrace(string $route): void
+    {
+        $roadRunner = $this->roadRunner();
+
+        $failed = $roadRunner->request('/' . $route, [
+            'traceparent' => sprintf('00-%s-%s-01', self::SAMPLED_TRACE, self::CALLER_SPAN),
+        ]);
+        $this->waitForExports(1);
+        self::assertSame(['work of ' . $route], array_slice($this->collector->spanNames(), 0, 1));
+        $next = $roadRunner->request('/next');
+        $this->waitForExports(2);
+
+        self::assertSame([500, 200], [$failed['status'], $next['status']]);
+        self::assertSame($next['body']['pid'], $roadRunner->request('/again')['body']['pid']);
+        $spans = $this->collector->spans();
+        $server = $spans[1];
+        self::assertSame(self::base64(self::SAMPLED_TRACE), $server['traceId']);
+        self::assertSame(self::base64(self::CALLER_SPAN), $server['parentSpanId']);
+        self::assertSame('STATUS_CODE_ERROR', $server['status']['code'] ?? null);
+        self::assertSame('controller failed', $server['events'][0]['exception.message'] ?? null);
+        $after = $this->spansByName()['GET next'];
+        $this->assertIsARoot($after);
+        self::assertNotSame(self::base64(self::SAMPLED_TRACE), $after['traceId']);
+    }
+
+    public function testExportsARequestThatAFatalErrorEndsAndServesTheNextOne(): void
+    {
+        $roadRunner = $this->roadRunner();
+
+        $failed = $roadRunner->request('/fatal');
+        $this->waitForExports(1);
+        $next = $roadRunner->request('/next');
+        $this->waitForExports(2);
+
+        self::assertSame([500, 200], [$failed['status'], $next['status']]);
+        $spans = $this->collector->spans();
+        self::assertSame('work of fatal', $spans[0]['name']);
+        self::assertSame(
+            ['message' => 'PHP fatal error E_ERROR', 'code' => 'STATUS_CODE_ERROR'],
+            $this->statusInOrder($spans[1]['status']),
+        );
+        $this->assertIsARoot($this->spansByName()['GET next']);
+    }
+
+    public function testAFailureOfKernelTerminateIsLoggedAndTheRequestIsAnsweredOnce(): void
+    {
+        $roadRunner = $this->roadRunner();
+
+        $first = $roadRunner->request('/terminate-failure');
+        $next = $roadRunner->request('/next');
+        $this->waitForExports(2);
+
+        self::assertSame([200, 200], [$first['status'], $next['status']]);
+        self::assertSame($first['body']['pid'], $next['body']['pid']);
+        self::assertStringContainsString('terminate listener failed', $roadRunner->log());
+        self::assertSame(
+            ['work of terminate-failure', 'GET terminate-failure', 'work of next', 'GET next'],
+            $this->collector->spanNames(),
+        );
+        $this->assertIsARoot($this->spansByName()['GET next']);
+    }
+
+    public function testExportsALongRequestOnlyWhenItEnds(): void
+    {
+        $roadRunner = $this->roadRunner();
+
+        $response = $roadRunner->request('/long');
+        $this->waitForExports(1);
+        $roadRunner->stop();
+
+        self::assertGreaterThan(5.0, $response['seconds']);
+        self::assertSame(0, $response['body']['exportsDuringRequest']);
+        self::assertSame(['/v1/traces'], $this->collector->requestPaths());
+        self::assertSame(
+            ['step' => 600, 'GET long' => 1],
+            array_count_values($this->collector->spanNames()),
+        );
+    }
+
+    public function testAStalledCollectorDelaysOneRequestByTheExportTimeoutAndNoMore(): void
+    {
+        // the timeout of the package
+        $roadRunner = $this->roadRunner(['OTEL_EXPORTER_OTLP_TIMEOUT' => null]);
+        $roadRunner->request('/warm-up');
+        $this->waitForExports(1);
+        $this->collector->stall();
+
+        $stalled = $roadRunner->request('/stalled');
+        $waiting = $roadRunner->request('/waiting');
+        $following = 0.0;
+        for ($i = 0; $i < 10; $i++) {
+            $following += $roadRunner->request('/following')['seconds'];
+        }
+
+        // the response of a request does not wait for its export
+        self::assertLessThan(0.15, $stalled['seconds']);
+        // the next request waits until the export of the one before gives up
+        self::assertGreaterThan(0.15, $waiting['seconds']);
+        self::assertLessThan(1.0, $waiting['seconds']);
+        // the export pauses, so no other request waits
+        self::assertLessThan(1.0, $following);
+        self::assertCount(2, $this->collector->requestPaths());
+    }
+
+    public function testExportsEveryRequestOfAWorkerThatIsReplaced(): void
+    {
+        $roadRunner = $this->roadRunner(pool: ['num_workers' => 1, 'max_jobs' => 1]);
+
+        $first = $roadRunner->request('/first');
+        $second = $roadRunner->request('/second');
+        $this->waitForExports(2);
+
+        self::assertNotSame($first['body']['pid'], $second['body']['pid']);
+        self::assertSame(
+            ['work of first', 'GET first', 'work of second', 'GET second'],
+            $this->collector->spanNames(),
+        );
+    }
+
+    public function testExportsTheRequestInProgressWhenRoadRunnerIsStopped(): void
+    {
+        $roadRunner = $this->roadRunner();
+        $roadRunner->request('/first');
+        $request = $roadRunner->send('/slow');
+        usleep(300_000);
+
+        $exitCode = $roadRunner->stop();
+        $response = $roadRunner->receive($request);
+
+        self::assertSame(0, $exitCode, $roadRunner->log());
+        self::assertSame(200, $response['status']);
+        self::assertSame(['work of first', 'GET first', 'GET slow'], $this->collector->spanNames());
+    }
+
+    /**
+     * @param array<string, string|null> $environment null removes a setting
+     * @param array<string, int> $pool
+     */
+    private function roadRunner(array $environment = [], array $pool = ['num_workers' => 1]): RoadRunner
+    {
+        return new RoadRunner(
+            array_filter(
+                $environment + [
+                    'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+                    'OTEL_EXPORTER_OTLP_ENDPOINT' => $this->collector->url(),
+                    // a slow test machine must not start the pause of the export
+                    'OTEL_EXPORTER_OTLP_TIMEOUT' => '5000',
+                    'COLLECTOR_DIRECTORY' => $this->collector->directory(),
+                ],
+                static fn(?string $value): bool => $value !== null,
+            ),
+            $pool,
+        );
+    }
+
+    private function waitForExports(int $count): void
+    {
+        for ($attempt = 0; $attempt < 500 && count($this->collector->requestPaths()) < $count; $attempt++) {
+            usleep(10_000);
+        }
+        // the collector may still be writing the last one
+        usleep(50_000);
+        self::assertCount($count, $this->collector->requestPaths());
+    }
+
+    /**
+     * @return array<string, array{
+     *     name: string,
+     *     traceId: string,
+     *     spanId: string,
+     *     parentSpanId: string,
+     * }>
+     */
+    private function spansByName(): array
+    {
+        return array_column($this->collector->spans(), null, 'name');
+    }
+
+    /**
+     * @param array{parentSpanId: string} $span
+     */
+    private function assertIsARoot(array $span): void
+    {
+        self::assertSame('', $span['parentSpanId']);
+    }
+
+    /**
+     * @param array{code?: string, message?: string} $status
+     * @return array<string, string>
+     */
+    private function statusInOrder(array $status): array
+    {
+        krsort($status);
+
+        return $status;
+    }
+
+    private static function base64(string $hex): string
+    {
+        return base64_encode((string) hex2bin($hex));
+    }
+}

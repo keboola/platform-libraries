@@ -15,7 +15,7 @@ use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
  */
 class ProcessSpan
 {
-    private const INSTRUMENTATION_NAME = 'keboola/opentelemetry-bundle';
+    private const INSTRUMENTATION_NAME = 'keboola.opentelemetry_bundle.process';
 
     /**
      * Starts the span of the process and makes it the current one. The package ends it when the process ends.

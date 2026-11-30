@@ -51,7 +51,8 @@ RUN apt update -q \
 
 COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 
-RUN install-php-extensions @composer-2 opentelemetry-1.5.0 protobuf-5.36.2 apcu-5.1.28
+# sockets: the RoadRunner packages need it, so without it `composer install` fails where they are required
+RUN install-php-extensions @composer-2 opentelemetry-1.5.0 protobuf-5.36.2 apcu-5.1.28 sockets
 
 # the same PHP build as that of the image, so it loads the same extensions
 COPY --from=php-fpm /usr/local/sbin/php-fpm /usr/local/sbin/php-fpm

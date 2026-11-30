@@ -30,6 +30,7 @@ class ProcessSpanTest extends TestCase
         self::assertSame(self::ENV_TRACE_ID, self::hex($spans['my-script']['traceId']));
         self::assertSame(self::ENV_SPAN_ID, self::hex($spans['my-script']['parentSpanId']));
         self::assertSame('SPAN_KIND_SERVER', $spans['my-script']['kind']);
+        self::assertSame('keboola.opentelemetry_bundle.process', $spans['my-script']['scope']);
         self::assertSame(
             [
                 'traceparent' => sprintf(

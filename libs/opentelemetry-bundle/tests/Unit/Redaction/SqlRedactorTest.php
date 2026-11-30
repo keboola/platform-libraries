@@ -74,6 +74,11 @@ class SqlRedactorTest extends TestCase
             'SELECT ?, ?, ?, ? FROM t WHERE a = -? AND b=a-? LIMIT ?',
         ];
         yield 'booleans' => ['postgresql', 'UPDATE t SET a = TRUE, b = false', 'UPDATE t SET a = ?, b = ?'];
+        yield 'identifiers with booleans in them' => [
+            'mysql',
+            'SELECT is_true, untrue, falsehood, true1, t.TRUE, $false FROM truefalse',
+            'SELECT is_true, untrue, falsehood, true1, t.?, $? FROM truefalse',
+        ];
         yield 'identifiers with digits' => [
             'mysql',
             'SELECT t0.id AS id_1, o0_.name, 2fa_code FROM users t0 WHERE t0.id = ?',
@@ -135,5 +140,57 @@ class SqlRedactorTest extends TestCase
     public function testRedactsLiterals(?string $system, string $sql, string $expected): void
     {
         self::assertSame($expected, SqlRedactor::redact($sql, $system));
+    }
+
+    public function testRedactsAStatementOfTheMaximumLengthWhole(): void
+    {
+        $sql = 'SELECT ' . str_repeat('a', 32768 - strlen('SELECT  = 1')) . ' = 1';
+
+        self::assertSame(substr($sql, 0, -1) . '?', SqlRedactor::redact($sql, 'mysql'));
+    }
+
+    public function testCutsALongerStatement(): void
+    {
+        $sql = "SELECT '" . str_repeat('a', 40000) . "SECRET-CANARY' FROM t WHERE p = 'SECRET-CANARY'";
+
+        self::assertSame('SELECT ? [cut]', SqlRedactor::redact($sql, 'mysql'));
+    }
+
+    public function testCutsBetweenCharacters(): void
+    {
+        // two bytes each, and the limit falls inside one of them
+        $redacted = SqlRedactor::redact('SELECT ' . str_repeat('é', 20000), 'mysql');
+
+        self::assertSame('SELECT ' . str_repeat('é', 16380) . ' [cut]', $redacted);
+    }
+
+    public static function cutProvider(): Generator
+    {
+        yield 'mysql' => [
+            'mysql',
+            "SELECT 'a''SECRET', \"it's SECRET\", 'b\\'SECRET', X'SECRET', _utf8mb4'SECRET' /* it's SECRET */, "
+                . "-- 'SECRET\n # SECRET\n 'SECRET'",
+        ];
+        yield 'postgresql' => [
+            'postgresql',
+            "SELECT 'a''SECRET', E'b\\'SECRET', U&'SECRET', \$tag\$ SECRET \$tag\$, \$\$ SECRET \$\$, "
+                . "\"it's\", /* SECRET */ 'SECRET'",
+        ];
+        yield 'unknown' => [null, "SELECT 'a''SECRET', \"SECRET\", \$\$ SECRET \$\$, # SECRET\n 'SECRET'"];
+    }
+
+    /**
+     * A statement can be cut anywhere, by the limit or by the SDK.
+     */
+    #[DataProvider('cutProvider')]
+    public function testACutStatementKeepsNoLiteral(?string $system, string $sql): void
+    {
+        for ($length = 0; $length <= strlen($sql); $length++) {
+            self::assertStringNotContainsString(
+                'SEC',
+                SqlRedactor::redact(substr($sql, 0, $length), $system),
+                substr($sql, 0, $length),
+            );
+        }
     }
 }

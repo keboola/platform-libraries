@@ -7,8 +7,8 @@ consumers, and cron or console commands.
 
 **0.x, in development. Do not use it in a service yet.**
 
-The package currently holds the bundle class, its configuration and the design decisions. It does not trace,
-export or log anything yet.
+The package currently holds the bundle class, its configuration, the trace ids in logs and the design decisions.
+It does not trace or export anything yet.
 
 ## Design decisions
 
@@ -49,7 +49,8 @@ Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::class => ['all' => true]
 
 ## Configuration
 
-The defaults are shown. Only `app_name` is required. The settings are validated, but have no effect yet.
+The defaults are shown. Only `app_name` is required. All settings are validated, but only `logs` has an effect
+yet.
 
 ```yaml
 # config/packages/keboola_open_telemetry.yaml
@@ -63,6 +64,50 @@ keboola_open_telemetry:
         propagation: true           # link consumer spans to the producer trace
     logs:
         processor: true             # trace ids in log records
+```
+
+## Logs
+
+A log record written inside a span gets the `trace_id` and `span_id` (hex) of that span, also when the span is not
+sampled. The package does this in two steps:
+
+1. A Monolog processor writes the ids into `extra` when the record is created. It runs on every logger, so no
+   setup is needed.
+2. The formatter moves them to the root of the JSON line. Set it on the handler that writes your JSON logs:
+
+```yaml
+# config/packages/monolog.yaml
+monolog:
+    handlers:
+        main:
+            type: stream
+            path: 'php://stderr'
+            formatter: keboola_open_telemetry.log_formatter
+```
+
+For a handler that you define as a service, call `setFormatter` with `@keboola_open_telemetry.log_formatter`.
+
+Without the formatter, the ids stay under `extra`.
+
+The formatter is Monolog's `JsonFormatter` with stack traces on. An exception has its trace as one string in
+`trace`, as with the `JsonFormatter` of `keboola/api-error-control`, so it can replace that formatter.
+
+To keep your own formatter, use the trait `Keboola\OpenTelemetryBundle\Log\MovesTraceContextToRoot` in a subclass
+of Monolog's `JsonFormatter`. If your class declares `normalizeRecord()` itself, that method replaces the one of the
+trait. Alias the trait method and call it:
+
+```php
+class MyFormatter extends JsonFormatter
+{
+    use MovesTraceContextToRoot {
+        normalizeRecord as moveTraceContextToRoot;
+    }
+
+    protected function normalizeRecord(LogRecord $record): array
+    {
+        return $this->moveTraceContextToRoot($record) + ['app' => 'my-app'];
+    }
+}
 ```
 
 ## Development

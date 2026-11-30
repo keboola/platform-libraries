@@ -19,14 +19,13 @@ RUN apt update -q \
 
 COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 
-RUN install-php-extensions opentelemetry-1.5.0
+RUN install-php-extensions @composer-2 opentelemetry-1.5.0
 
 RUN echo 'memory_limit = -1' > /usr/local/etc/php/conf.d/memory-limit.ini
 
 RUN git config --global --add safe.directory /code
 
-RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin/ --filename=composer \
- && composer global config allow-plugins.symfony/flex true \
+RUN composer global config allow-plugins.symfony/flex true \
  && composer global require --no-progress --no-scripts --no-plugins symfony/flex
 
 WORKDIR /code/libs/opentelemetry-bundle

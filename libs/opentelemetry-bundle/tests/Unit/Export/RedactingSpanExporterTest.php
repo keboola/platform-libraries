@@ -426,6 +426,33 @@ class RedactingSpanExporterTest extends TestCase
         );
     }
 
+    public function testBoundValuesOfAStatementAreReplaced(): void
+    {
+        $parameters = [
+            'db.query.parameter.0' => 'SECRET-CANARY-first',
+            'db.query.parameter.email' => 'SECRET-CANARY-second',
+        ];
+        $this->recorder->span('query')
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setAttributes(['db.system.name' => 'mysql', 'db.query.parameter.id' => 42] + $parameters)
+            ->startSpan()
+            ->addEvent('statement', $parameters)
+            ->end();
+
+        $redacted = $this->redact()[0];
+
+        self::assertSame(
+            [
+                'db.system.name' => 'mysql',
+                'db.query.parameter.id' => '[redacted]',
+                'db.query.parameter.0' => '[redacted]',
+                'db.query.parameter.email' => '[redacted]',
+            ],
+            $redacted->getAttributes()->toArray(),
+        );
+        self::assertSame('[redacted]', $redacted->getEvents()[0]->getAttributes()->get('db.query.parameter.email'));
+    }
+
     public function testKeepsEverythingThatIsNotText(): void
     {
         $span = $this->recorder->span('work')->setSpanKind(SpanKind::KIND_SERVER)->startSpan();

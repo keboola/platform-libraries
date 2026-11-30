@@ -39,6 +39,7 @@ A **database span** is a CLIENT span of the scope `io.opentelemetry.contrib.php.
 
 | Where | What | Rule |
 |---|---|---|
+| All spans | `db.query.parameter.*` | replaced |
 | All spans | `db.query.text`, `db.statement` | every literal becomes `?`: strings with their prefixes, double quoted strings, dollar quoted strings, hex and binary numbers, numbers outside identifiers, `TRUE`, `FALSE` |
 | All spans | the same | the text of comments becomes `?`; `IN (?, ?, …)` becomes `IN (?)`; `VALUES (?, ?)` is not changed |
 | All spans | status description, `exception.message`, `exception.stacktrace` | `near '…' at line N`, `Duplicate entry '…' for key`, `Incorrect … value: '…'`, `Truncated incorrect … value: '…'` and `Key (…)=(…)` lose the value; everything after a `, query was: ` suffix, as some database layers add, or after `with params ` becomes `?` |

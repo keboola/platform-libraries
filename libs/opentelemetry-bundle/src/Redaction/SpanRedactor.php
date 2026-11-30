@@ -88,7 +88,8 @@ class SpanRedactor
         if (is_array($value)) {
             return array_map(fn(mixed $item): mixed => $this->attribute($key, $item), $value);
         }
-        if ($this->isSecretHeader($key)) {
+        // bound values of a statement, which an instrumentation records only when asked to
+        if (str_starts_with($key, 'db.query.parameter.') || $this->isSecretHeader($key)) {
             return Placeholder::VALUE;
         }
         if (!is_string($value)) {

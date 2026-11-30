@@ -1,0 +1,63 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Web;
+
+use Generator;
+use Keboola\OpenTelemetryBundle\Tests\Support\ApacheServer;
+use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * A server that is stopped during a request. The official Docker images name the graceful signal as their stop
+ * signal.
+ */
+class ServerStopTest extends ApacheTestCase
+{
+    private const SIGQUIT = 3;
+    private const SIGTERM = 15;
+    private const SIGWINCH = 28;
+
+    public static function stopProvider(): Generator
+    {
+        yield 'mod_php, graceful stop' => [ApacheServer::MOD_PHP, self::SIGWINCH, true];
+        yield 'mod_php, SIGTERM' => [ApacheServer::MOD_PHP, self::SIGTERM, false];
+        yield 'PHP-FPM, graceful stop' => [ApacheServer::FPM, self::SIGQUIT, true];
+        yield 'PHP-FPM, SIGTERM' => [ApacheServer::FPM, self::SIGTERM, false];
+    }
+
+    /**
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     */
+    #[DataProvider('stopProvider')]
+    public function testOnlyAGracefulStopExportsTheRequestInProgress(string $sapi, int $signal, bool $exports): void
+    {
+        $collector = new Collector();
+        $server = new ApacheServer($sapi, self::tracing($collector->url()));
+        $connection = stream_socket_client('tcp://' . $server->address());
+        self::assertNotFalse($connection);
+        fwrite($connection, "GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        for ($attempt = 0; $attempt < 500 && !file_exists($server->markerFile()); $attempt++) {
+            usleep(10_000);
+        }
+        self::assertFileExists($server->markerFile(), $server->log());
+
+        $server->signalPhpServer($signal);
+        stream_set_timeout($connection, 10);
+        $response = (string) stream_get_contents($connection);
+        fclose($connection);
+
+        if ($exports) {
+            self::assertStringStartsWith('HTTP/1.1 200', $response, $server->log());
+            $this->waitForExports($collector, 1);
+            $names = $collector->spanNames();
+            sort($names);
+            self::assertSame(['GET /slow', 'work'], $names);
+        } else {
+            self::assertStringNotContainsString('HTTP/1.1 200', $response);
+            sleep(2);
+            $this->waitForExports($collector, 0);
+        }
+    }
+}

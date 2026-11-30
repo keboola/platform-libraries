@@ -55,3 +55,22 @@ jobs:
       - name: Show logs on failure
         if: failure()
         run: docker compose logs
+
+  web:
+    name: Apache and PHP-FPM
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Build image
+        run: docker compose build dev-opentelemetry-bundle-web
+      - name: Run tests
+        run: >-
+          docker compose run --rm dev-opentelemetry-bundle-web
+          bash -c 'composer install && composer tests-web'
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

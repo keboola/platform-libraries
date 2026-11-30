@@ -10,6 +10,7 @@ file_put_contents(
     sprintf('%s/%020d-%s', getenv('COLLECTOR_DIRECTORY'), hrtime(true), $path),
     file_get_contents('php://input'),
 );
+usleep((int) getenv('COLLECTOR_DELAY_MILLISECONDS') * 1000);
 if (str_starts_with($path, 'fail')) {
     http_response_code(500);
     echo 'response body SECRET-CANARY-body';

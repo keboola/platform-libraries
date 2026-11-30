@@ -15,13 +15,16 @@ class Collector
     private WebServer $server;
     private string $directory;
 
-    public function __construct()
+    public function __construct(int $answerDelayMilliseconds = 0)
     {
         $this->directory = sys_get_temp_dir() . '/collector-' . bin2hex(random_bytes(6));
         (new Filesystem())->mkdir($this->directory);
         $this->server = new WebServer(
             __DIR__ . '/collector-router.php',
-            ['COLLECTOR_DIRECTORY' => $this->directory],
+            [
+                'COLLECTOR_DIRECTORY' => $this->directory,
+                'COLLECTOR_DELAY_MILLISECONDS' => (string) $answerDelayMilliseconds,
+            ],
         );
     }
 

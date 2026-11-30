@@ -92,6 +92,14 @@ class DatabaseErrorRedactorTest extends TestCase
                 . "'SECRET-CANARY-long'",
             "SQLSTATE[22007]: Invalid datetime format: 1292 Truncated incorrect BINARY(3) value: '?'",
         ];
+        yield 'incorrect value for a function in a stack trace' => [
+            'PDOException: SQLSTATE[HY000]: General error: 1411 Incorrect datetime value: '
+                . "'O'SECRET-CANARY' for function str_to_date\n\tat PDOStatement.execute(Repo.php:42)\n"
+                . 'Caused by: RuntimeException: x',
+            'PDOException: SQLSTATE[HY000]: General error: 1411 Incorrect datetime value: '
+                . "'?' for function str_to_date\n\tat PDOStatement.execute(Repo.php:42)\n"
+                . 'Caused by: RuntimeException: x',
+        ];
         yield 'text that is not an echo of a value' => [
             "Incorrect password for user 'admin'. Incorrect API key value: rejected",
             "Incorrect password for user 'admin'. Incorrect API key value: rejected",

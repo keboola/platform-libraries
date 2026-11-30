@@ -24,8 +24,8 @@ class DatabaseErrorRedactor
         '~(syntax to use near )\'(?!\\?\').*+~s' => '$1\'?\'',
         '~Duplicate entry \'.*?\' for key~s' => 'Duplicate entry \'?\' for key',
         '~Duplicate entry \'(?!\\?\').*+~s' => 'Duplicate entry \'?\'',
-        // the value is not escaped: it ends before the column, or with the last quote of the line
-        '~' . self::BAD_VALUE . '\'[^\\n]*?\' for column~' => '$1\'?\' for column',
+        // the value is not escaped: it ends before the column or function, or with the last quote of the line
+        '~' . self::BAD_VALUE . '\'[^\\n]*?\'( for column| for function [a-z_]++)~' => '$1\'?\'$2',
         '~' . self::BAD_VALUE . '\'(?!\\?\')[^\\n]*+(?<=\')(?=\\n|\\z)~' => '$1\'?\'',
         '~' . self::BAD_VALUE . '\'(?!\\?\').*+~s' => '$1\'?\'',
         '~(Key \\([^\\n]*?\\))=\\([^\\n]*?\\)'

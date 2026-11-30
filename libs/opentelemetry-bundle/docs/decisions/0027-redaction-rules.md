@@ -107,6 +107,9 @@ Costs:
 - Other database echoes, such as the PostgreSQL `LINE n:` excerpt, `Failing row contains (…)` and `invalid input syntax …: "…"`. The PostgreSQL rules were not tested
   against a server.
 - Statements that are not SQL, such as those of Redis or MongoDB.
+- SQL modes of MySQL that change how a statement is read and are not visible in it. With `NO_BACKSLASH_ESCAPES`, a
+  string that ends in a backslash is read as going on, and a later literal can stay. With `ANSI_QUOTES`, double
+  quoted names are replaced, which loses detail but no secret.
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.
 - Secrets in the path of a request that the service received, and under query keys not listed above.
 - Attribute keys, instrumentation scope attributes, and secrets other than tokens in other resource attributes.

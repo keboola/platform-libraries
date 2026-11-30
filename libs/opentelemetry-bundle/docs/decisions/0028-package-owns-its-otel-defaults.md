@@ -1,0 +1,71 @@
+# 0028. The package owns its OpenTelemetry defaults
+
+## Context
+
+The package behaves as designed only with several OpenTelemetry settings that differ from the defaults of the SDK.
+If each service or its deployment sets them, they drift apart, and a change of behaviour means a change in every
+one of them.
+
+## Decision
+
+The package sets the defaults itself. A service has to set none of them. The environment and php.ini override
+each, as a way out for one service.
+
+| Setting | Default of the package | Why |
+|---|---|---|
+| `OTEL_PROPAGATORS` | `tracecontext` | record [0004](0004-w3c-tracecontext-only.md) |
+| `OTEL_TRACES_SAMPLER` | `always_on` | sampling is decided after the export, where the whole trace is known, so every span has to leave the service. With the SDK default, `parentbased_always_on`, a caller that did not sample a trace would hide the work of the service |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `spankind` | two instrumentations of one call give one client span. Needs the Composer plugin `tbachert/spi` |
+| `OTEL_BSP_SCHEDULE_DELAY` | `600000` | export at the end of a unit of work, record [0012](0012-export-at-unit-end-with-circuit-breaker.md) |
+| `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `2048` | the same |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | 200 ms, for traces | record 0012 |
+| `OTEL_METRICS_EXPORTER` | `none` | the package handles traces only. The exporters of the SDK wait up to 10 s, retry, and do not redact |
+| `OTEL_LOGS_EXPORTER` | `none` | the same; services write their logs elsewhere |
+| `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` | records [0022](0022-auto-pdo-picked-auto-doctrine-blocked.md) and [0023](0023-drop-successful-pdo-helper-spans.md) |
+| `KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` | `true` | record 0023 |
+
+- The timeout is applied by the transport of the package. The other values are given to the SDK by a configuration
+  resolver that the package adds behind those of the SDK. A value is used only while neither the environment nor
+  php.ini has one, **at the time the setting is read**. So a value that a framework loads from a file such as `.env`
+  after Composer still wins.
+- The package writes nothing to the environment.
+- With `OTEL_SDK_DISABLED=true` the package changes nothing.
+
+What the package cannot set, so the deployment or the service has to:
+
+| What | Why not |
+|---|---|
+| `OTEL_PHP_AUTOLOAD_ENABLED=true` | the SDK reads it while Composer loads it, before the package. It is the switch that turns tracing on |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, excluded URLs | they say who the service is and where it runs |
+| Composer `allow-plugins` for `tbachert/spi`, PHP extensions, the instrumentation packages | they belong to the root `composer.json` and to the image |
+
+A deployment that sets one of the defaults of the first table overrides the package without notice. Deployment
+templates should not set them.
+
+## Why
+
+- One place to change the behaviour: a new version of the package.
+- Each default of the first table is tested with nothing set and with an override (sdk 1.18.0, auto-pdo 0.6.0,
+  PHP 8.2 and 8.4), all but the timeout in a real process in which only the endpoint and the autoload switch are
+  set. The package installed as a dependency was tested with the `tbachert/spi` plugin on and off: without it, the
+  redaction and the other defaults work, but a client span inside a client span is recorded as well.
+- A smaller queue size from the environment also limits the batch size: the SDK lowers it and logs a warning.
+
+Costs:
+
+- The resolver uses a class that the SDK marks as internal. The tests of the package fail if it changes.
+- `Configuration::has()` of the SDK reports these settings as set.
+- Code that reads the environment directly does not see the defaults.
+
+## Alternatives rejected
+
+- **Defaults in deployment templates:** every deployment has to carry them, and a change means a change of each.
+- **Settings per service:** the same, and each service can forget one.
+- **Writing the values into the environment while the package loads:** a value from a `.env` file would no longer
+  win, and child processes would inherit settings meant for this one.
+- **Calling the autoloader of the SDK a second time, to turn tracing on by installing the package:** a service
+  without a collector would start to export.
+
+## Date
+
+2026-11-30

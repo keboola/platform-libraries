@@ -1,4 +1,4 @@
-# 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, proven on a pilot first
+# 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, as package defaults
 
 ## Context
 
@@ -12,10 +12,13 @@ connections and does not answer then blocks the work.
   `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=2048`, `OTEL_BSP_MAX_QUEUE_SIZE=2048`, plus a flush per unit.
 - An OTLP transport with no retries and a 200 ms timeout when the environment sets none. The environment wins.
 - A circuit breaker pauses export for 30 s after a failure, then lets one export try.
-- The export settings are set per deployment for a pilot service. They become defaults only after the pilot
-  proves them on a development environment.
+- These are defaults of the package from the start. The environment overrides them
+  (record [0028](0028-package-owns-its-otel-defaults.md)).
 
 ## Why
+
+Only services that install the package get this behaviour, and the pilot service is the first of them. The package
+is the one place to change it later.
 
 Local tests: sdk 1.17.0, RoadRunner, one 60 s request with 1000 spans.
 
@@ -48,7 +51,8 @@ Costs:
 - **Default batches with a short timeout:** blocks inside long units and loses late errors.
 - **Default batches with the breaker:** less blocking, same loss of late errors.
 - **A 1 s timeout:** about four times the blocked time in the stall test.
-- **New defaults at once:** only local tests exist.
+- **Settings per deployment until the pilot has proven them:** every deployment would carry them, and a change
+  would mean a change of each (record [0028](0028-package-owns-its-otel-defaults.md)).
 
 ## Date
 

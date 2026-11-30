@@ -1,0 +1,118 @@
+# 0027. Secrets are removed from spans before export
+
+## Context
+
+Instrumentations record full URLs, full SQL statements and exception messages. These hold passwords, tokens and
+other values. The package cannot rely on each instrumentation, application or collector to remove them.
+
+## Decision
+
+The `otlp` span exporter of the package redacts every span before it is encoded. This is a permanent part of the
+package. A span that cannot be processed is dropped, and a text that cannot be processed is replaced by
+`[redacted]`.
+
+"Text" means the span name, the status description, event names, and the string values of span, event and link
+attributes, arrays included.
+
+### URLs and HTTP
+
+| Where | What | Rule |
+|---|---|---|
+| CLIENT spans | `url.full`, `http.url`, `url.original` | scheme, host and port only; a value that is not an absolute URL is replaced |
+| CLIENT spans | `url.path`, `url.query`, `url.fragment`, `http.target` | removed |
+| CLIENT spans, except database ones | `exception.message`, status description | replaced by `[redacted]`; `exception.type` stays |
+| CLIENT spans, except database ones | `exception.stacktrace` | class names and frames stay, every message is removed |
+| SERVER, INTERNAL and CONSUMER spans | `url.full`, `url.query`, `http.url`, `url.original`, `http.target` | the path stays; user info is removed; values of secret query keys are replaced; a URL inside a value is reduced |
+| All spans | any URL in a text | scheme, host and port only |
+| All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `token`, `secret`, `password`, `apikey` or `signature` (`-` and `_` ignored) | replaced |
+| All spans | Keboola tokens (`kbc_…`) in a text | replaced |
+| Resource | `process.command_args`, `process.command_line`; `process.command` outside the command line | removed |
+
+A secret query key contains `passw`, `secret`, `token`, `authorization`, `signature`, `verifier`, `credential` or
+`apikey`, or is one of `auth`, `code`, `devicecode`, `jwt`, `key`, `otp`, `pass`, `pwd`, `sig`, `state`,
+`usercode`. Case, `-` and `_` are ignored.
+
+### SQL and database errors
+
+A **database span** is a CLIENT span of the scope `io.opentelemetry.contrib.php.pdo` or with `db.system.name`.
+
+| Where | What | Rule |
+|---|---|---|
+| All spans | `db.query.text`, `db.statement` | every literal becomes `?`: strings with their prefixes, double quoted strings, dollar quoted strings, hex and binary numbers, numbers outside identifiers, `TRUE`, `FALSE` |
+| All spans | the same | the text of comments becomes `?`; `IN (?, ?, …)` becomes `IN (?)`; `VALUES (?, ?)` is not changed |
+| All spans | status description, `exception.message`, `exception.stacktrace` | `near '…' at line N`, `Duplicate entry '…' for key` and `Key (…)=(…)` lose the value; everything after a `, query was: ` suffix, as some database layers add, or after `with params ` becomes `?` |
+| Database spans | the same | every other quoted text becomes `'?'` |
+
+- Double quoted texts are kept as names, and `#` is not read as a comment, only for `postgresql`, `sqlite`, `mssql`,
+  `oracle` and `db2`.
+- When the system is missing or not listed, the statement may be MySQL, so both are treated as in MySQL. A statement
+  of such a system that holds a backslash is replaced whole, because there is no telling where its strings end.
+- The statement is read once, from left to right, so a quote inside a string, a comment or a name does not start
+  another string. An unterminated string or comment ends with the statement.
+- Database spans are exempt from the `[redacted]` rule of CLIENT spans, so the SQLSTATE, the error code and the text
+  of a deadlock or lock wait stay.
+
+## Why
+
+Local harnesses with auto-guzzle 1.5.x, auto-symfony 1.7.x, auto-pdo 0.6.0, sdk 1.17.0 and 1.18.0, MySQL 8.4:
+
+- Guzzle and Symfony HttpClient spans carried the paths and query strings of URLs, Guzzle spans also the user
+  info. Guzzle repeats the URL and an excerpt of the response body in its exception message, and the stack trace of
+  the SDK repeats the message, also of every previous exception.
+- The instrumentation passes the exception on, so the same text reaches the SERVER or CONSUMER span.
+- MySQL repeats bound values in its errors (`Duplicate entry`), and the statement after a syntax error (`near`).
+- Replacing only single quoted strings left double quoted strings, numbers, hex values and these echoes.
+- auto-pdo sets no `db.system.name` on the fetch span of a statement that `PDO::query()` returned, while it can copy
+  the SQL onto that span.
+- Spans recorded from MySQL with both database instrumentations held 15 planted secrets in 336 of 2210 spans. None
+  was left after these rules.
+- In a web request, the SDK reports `argv[0]` as `process.command`, which holds the query string when PHP has
+  `register_argc_argv` on (its default without a `php.ini`). Seen with the built-in web server.
+
+Costs:
+
+- A client span of an HTTP call has no error text: neither the exception message nor the status description, and the
+  stack trace keeps no message of any exception in the chain. A reason such as "timed out after N ms" of a previous
+  exception is lost. The exception type, the response status code and the frames stay.
+- Every CLIENT span that is not a database span is treated as HTTP. In the supported set, such spans come from
+  auto-guzzle (also under SDKs built on Guzzle, such as the AWS SDK) and from the HttpClient part of auto-symfony
+  (also under the Elasticsearch client). Messenger spans are PRODUCER and CONSUMER spans. The set has no gRPC,
+  Redis or queue client instrumentation. A CLIENT span of an application or of another instrumentation keeps its
+  attributes without URLs, but also loses the exception message and the status description.
+- A URL in a text loses its path, also a link to documentation.
+- SQL loses detail: column lengths and limits become `?`, comments are emptied, and an unknown system loses its
+  double quoted names.
+- Error texts of database spans lose table and key names.
+- After `near '` in a MySQL syntax error that is cut off, or after one of the two markers, the rest of the text is
+  lost, stack trace included.
+
+## What is not covered
+
+- Secrets in exception text that are not URLs, tokens or one of the echoes above. For example, the response body
+  excerpt of a Guzzle exception stays on SERVER, INTERNAL and CONSUMER spans.
+- Mail addresses in errors of mailers.
+- Other database echoes, such as MySQL `Incorrect … value: '…'` outside database spans, and the PostgreSQL `LINE n:`
+  excerpt, `Failing row contains (…)` and `invalid input syntax …: "…"`. The PostgreSQL rules were not tested
+  against a server.
+- Statements that are not SQL, such as those of Redis or MongoDB.
+- Relative and percent encoded URLs in a text, and a URL with white space in its user info.
+- Secrets in the path of a request that the service received, and under query keys not listed above.
+- Attribute keys, instrumentation scope attributes and other resource attributes.
+- Logs and metrics.
+- Exporters other than `otlp`.
+- `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN` and `OTEL_CONFIG_FILE` are **not supported**. The automatic root span makes
+  the SDK build its exporter before the package is loaded, so spans leave without redaction (tested). File based
+  configuration does not use the factory of the package (not tested). The package logs a warning for both.
+
+## Alternatives rejected
+
+- **Redaction in the collector only:** the secret has then already left the service.
+- **Redaction per service:** each service would have to find the same cases.
+- **One regular expression after the other over a statement:** a quote of one kind inside a string of another kind
+  moves the borders of the strings, and a literal stays.
+- **Keeping the paths of URLs in text:** some providers put secrets into the path.
+- **Readable messages on HTTP client spans:** they carry response bodies.
+
+## Date
+
+2026-11-30

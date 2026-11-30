@@ -42,12 +42,22 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
 
 - `composer ci` runs validate, phpcs, PHPStan (level max) and the `unit` test suite. It does **not** run the
   integration suite.
+- The services share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
+- The integration test of the installed package runs `composer install` and needs access to Packagist.
 - CI runs the unit job on PHP 8.2 and 8.4 with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8.
   Select a Symfony version locally with `-e SYMFONY_REQUIRE='6.4.*'`, then run `composer update`.
 - Symfony is selected with `^8.0`, not `8.0.*`: Composer blocks the 8.0 releases for security advisories.
 
 ## Gotchas
 
+- `register.php` runs in every PHP process that loads Composer, **PHPUnit included**: it registers the exporter
+  factory, the setting defaults, a shutdown function and, in the command line, the clock. A test that needs another
+  environment or an untouched SDK starts a new process (`tests/Support/PhpProcess.php`).
+- Inside this repository the package is the root package, whose `autoload.files` load last. What depends on the load
+  order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).
+- Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`). Do not write them to
+  the environment.
+- Redaction tests plant `SECRET-CANARY` values and check the whole exported payload. Add one for every new rule.
 - The `integration` image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`:
   a change there runs the tests of every library.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull

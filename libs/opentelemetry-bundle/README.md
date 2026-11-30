@@ -7,8 +7,10 @@ consumers, and cron or console commands.
 
 **0.x, in development. Do not use it in a service yet.**
 
-The package currently holds the bundle class, its configuration and the design decisions. It does not trace,
-export or log anything yet.
+- Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
+- Not built: the Symfony bundle part. The configuration below is validated, but has no effect.
+- **Not built: the flush after each request or message.** The package exports at the end of a unit of work, so
+  until then a long running process exports only after 2048 spans and when it ends.
 
 ## Design decisions
 
@@ -21,31 +23,102 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 - Monolog 3
 - The PHP extension `opentelemetry`. The package cannot be installed without it
   ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
+- A PSR-18 HTTP client that the SDK can configure, such as Guzzle or Symfony HttpClient. With another one, the
+  export timeout is not applied.
+- Recommended PHP extensions: `protobuf` (makes the export much cheaper), `apcu` (mod_php and FrankenPHP: shares the
+  pause of the export between requests), `pcntl` (commands).
 
-## Installation
+## Service setup
 
-```bash
-composer require keboola/opentelemetry-bundle
-```
+1. In the root `composer.json`, **allow the plugin `tbachert/spi`** and turn off `php-http/discovery`:
 
-Allow the Composer plugin `tbachert/spi` and turn off `php-http/discovery`:
-
-```json
-{
-    "config": {
-        "allow-plugins": {
-            "php-http/discovery": false,
-            "tbachert/spi": true
+    ```json
+    {
+        "config": {
+            "allow-plugins": {
+                "php-http/discovery": false,
+                "tbachert/spi": true
+            }
         }
     }
-}
-```
+    ```
 
-Register the bundle in `config/bundles.php`:
+    Without `tbachert/spi`, the `spankind` span suppression is **silently off**: one outgoing call can be recorded as
+    two client spans.
 
-```php
-Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::class => ['all' => true],
-```
+2. Require the package and the instrumentations that the service needs:
+
+    ```bash
+    composer require keboola/opentelemetry-bundle
+    composer require open-telemetry/opentelemetry-auto-guzzle:^1.5  # a service that uses Guzzle
+    composer require open-telemetry/opentelemetry-auto-pdo:^0.6     # a service with a database
+    ```
+
+3. Register the bundle in `config/bundles.php`:
+
+    ```php
+    Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::class => ['all' => true],
+    ```
+
+4. In the deployment, tell the SDK to run, where to send the data and who the service is:
+
+    ```
+    OTEL_PHP_AUTOLOAD_ENABLED=true
+    OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318
+    OTEL_SERVICE_NAME=my-app
+    ```
+
+    The package cannot have a default for these. It needs no other `OTEL_*` setting.
+
+## What it does
+
+When Composer loads the package, and unless `OTEL_SDK_DISABLED=true`, it:
+
+- replaces the `otlp` span exporter of the SDK with one that redacts secrets, makes one attempt of at most 200 ms,
+  and pauses for 30 s after a failed export;
+- ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
+- uses the wall clock for span times in command line processes;
+- changes the defaults below.
+
+### Defaults
+
+The environment and php.ini override each of them. **Leave them unset**, in deployment templates too: a value set
+there hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)).
+
+| Setting | Default of the package |
+|---|---|
+| `OTEL_PROPAGATORS` | `tracecontext` |
+| `OTEL_TRACES_SAMPLER` | `always_on` |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `spankind` |
+| `OTEL_BSP_SCHEDULE_DELAY` | `600000` |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | `2048` |
+| `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `2048` |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | `200` (milliseconds, traces) |
+| `OTEL_METRICS_EXPORTER` | `none` |
+| `OTEL_LOGS_EXPORTER` | `none` |
+| `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` |
+| `KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` | `true` |
+
+`KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans before
+export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
+
+**Not supported:** `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN` and `OTEL_CONFIG_FILE`. With them, spans can be exported
+**without redaction**.
+
+### Redaction
+
+[Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: URLs are reduced to their scheme,
+host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
+errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
+and Keboola tokens are replaced.
+
+**Not covered**, among others:
+
+- secrets in exception text that are not URLs or tokens, such as the response body excerpt of a Guzzle exception on
+  the span of the request that failed;
+- mail addresses in errors of mailers;
+- database errors other than those listed in the record, and statements that are not SQL;
+- logs, metrics, and exporters other than `otlp`.
 
 ## Configuration
 

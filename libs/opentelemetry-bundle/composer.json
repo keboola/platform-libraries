@@ -25,7 +25,6 @@
     },
     "require-dev": {
         "ext-pdo": "*",
-        "guzzlehttp/guzzle": "^7.9",
         "keboola/coding-standard": "^16.0",
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-phpunit": "^2.0",

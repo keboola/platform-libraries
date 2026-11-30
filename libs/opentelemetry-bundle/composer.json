@@ -21,16 +21,22 @@
         "symfony/config": "^6.4 || ^7.4 || ^8.0",
         "symfony/dependency-injection": "^6.4 || ^7.4 || ^8.0",
         "symfony/http-kernel": "^6.4 || ^7.4 || ^8.0",
-        "symfony/monolog-bundle": "^3.9 || ^4.0"
+        "symfony/monolog-bundle": "^3.9 || ^4.0",
+        "tbachert/spi": "^1.0.5"
     },
     "require-dev": {
         "ext-pdo": "*",
+        "ext-pdo_sqlite": "*",
+        "guzzlehttp/guzzle": "^7.8",
         "keboola/coding-standard": "^16.0",
+        "open-telemetry/opentelemetry-auto-guzzle": "^1.5",
+        "open-telemetry/opentelemetry-auto-pdo": "^0.6",
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-symfony": "^2.0",
         "phpunit/phpunit": "^11.5",
-        "symfony/filesystem": "^6.4 || ^7.4 || ^8.0"
+        "symfony/filesystem": "^6.4 || ^7.4 || ^8.0",
+        "symfony/http-client": "^6.4 || ^7.4 || ^8.0"
     },
     "conflict": {
         "open-telemetry/opentelemetry-auto-curl": "*",
@@ -44,7 +50,7 @@
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
         "nyholm/psr7": "RoadRunner Runner",
         "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",
-        "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO, Doctrine DBAL/ORM and ZF1 (^0.6)",
+        "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO and Doctrine DBAL/ORM (^0.6)",
         "spiral/roadrunner-http": "RoadRunner Runtime and Runner",
         "symfony/console": "Console tracer",
         "symfony/messenger": "Messenger flush and link",
@@ -54,7 +60,10 @@
     "autoload": {
         "psr-4": {
             "Keboola\\OpenTelemetryBundle\\": "src/"
-        }
+        },
+        "files": [
+            "register.php"
+        ]
     },
     "autoload-dev": {
         "psr-4": {
@@ -74,8 +83,8 @@
         "tests": "phpunit --testsuite unit",
         "tests-integration": "phpunit --testsuite integration",
         "phpstan": "phpstan analyse --no-progress",
-        "phpcs": "phpcs --extensions=php src tests",
-        "phpcbf": "phpcbf --extensions=php src tests",
+        "phpcs": "phpcs --extensions=php src tests register.php",
+        "phpcbf": "phpcbf --extensions=php src tests register.php",
         "build": [
             "@phpcs",
             "@phpstan",

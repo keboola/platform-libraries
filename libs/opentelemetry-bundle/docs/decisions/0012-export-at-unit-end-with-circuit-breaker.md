@@ -1,4 +1,4 @@
-# 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, proven on a pilot first
+# 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, as package defaults
 
 ## Context
 
@@ -12,10 +12,13 @@ connections and does not answer then blocks the work.
   `OTEL_BSP_MAX_EXPORT_BATCH_SIZE=2048`, `OTEL_BSP_MAX_QUEUE_SIZE=2048`, plus a flush per unit.
 - An OTLP transport with no retries and a 200 ms timeout when the environment sets none. The environment wins.
 - A circuit breaker pauses export for 30 s after a failure, then lets one export try.
-- The export settings are set per deployment for a pilot service. They become defaults only after the pilot
-  proves them on a development environment.
+- These are defaults of the package from the start. The environment overrides them
+  (record [0028](0028-package-owns-its-otel-defaults.md)).
 
 ## Why
+
+Only services that install the package get this behaviour, and the pilot service is the first of them. The package
+is the one place to change it later.
 
 Local tests: sdk 1.17.0, RoadRunner, one 60 s request with 1000 spans.
 
@@ -29,6 +32,9 @@ Local tests: sdk 1.17.0, RoadRunner, one 60 s request with 1000 spans.
 - With a percentage tail-sampling rule and a 10 s decision wait, a late error did not raise the keep rate in a
   replay: 4 of 40 traces with the error were kept, the same rate as traces without one. End to end, default batches
   kept 1 of 3 failing 60 s requests (a small sample), and export at unit end kept 3 of 3.
+- The breaker of the package was run in forked processes that share APCu, as the children of a web server do: after
+  one failed export (215 ms), four others skipped the export in 5 to 7 ms; after 30 s one of them tried again and
+  the rest still skipped it. Without APCu, each process waited once.
 - The flush per unit kept all finished units in every crash test.
 - Not tested: export at unit end together with the breaker. The runs with export at the end used a transport with a
   200 ms timeout and no breaker.
@@ -48,7 +54,8 @@ Costs:
 - **Default batches with a short timeout:** blocks inside long units and loses late errors.
 - **Default batches with the breaker:** less blocking, same loss of late errors.
 - **A 1 s timeout:** about four times the blocked time in the stall test.
-- **New defaults at once:** only local tests exist.
+- **Settings per deployment until the pilot has proven them:** every deployment would carry them, and a change
+  would mean a change of each (record [0028](0028-package-owns-its-otel-defaults.md)).
 
 ## Date
 

@@ -3,6 +3,7 @@ parameters:
     paths:
         - src
         - tests
+        - register.php
 
 includes:
     - vendor/phpstan/phpstan-phpunit/extension.neon

@@ -2,17 +2,20 @@
 
 ## Context
 
-Services reach their databases through Doctrine DBAL and ORM, and some code uses PDO directly, such as a Zend
-Framework 1 layer. Contrib has one instrumentation for PDO and one for Doctrine DBAL.
+Services reach their databases through Doctrine DBAL and ORM. Some code uses PDO directly, such as Symfony's
+`PdoSessionHandler` or a storage driver built on raw PDO. Contrib has one instrumentation for PDO and one for
+Doctrine DBAL.
 
 ## Decision
 
 - Database spans come from `opentelemetry-auto-pdo` (`^0.6`). It is a Composer suggestion; a service with a
   database requires it.
 - The package declares a Composer `conflict` with `open-telemetry/opentelemetry-auto-doctrine`, in every version.
-- Services set `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS=true`, so the span of the
-  execution carries the SQL.
-- Redaction of SQL text and of database error messages is mandatory.
+- The package turns on `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS`, so the span of the
+  execution carries the SQL; the environment can override it
+  (record [0028](0028-package-owns-its-otel-defaults.md)).
+- Redaction of SQL text and of database error messages is mandatory
+  (record [0027](0027-redaction-rules.md)).
 
 ## Why
 

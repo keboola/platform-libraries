@@ -7,7 +7,8 @@ external hosts.
 
 ## Decision
 
-Services run with `OTEL_PROPAGATORS=tracecontext`. The package does not add a propagator of its own.
+The package makes `tracecontext` the default of `OTEL_PROPAGATORS`; the environment can override it
+(record [0028](0028-package-owns-its-otel-defaults.md)). The package does not add a propagator of its own.
 
 ## Why
 

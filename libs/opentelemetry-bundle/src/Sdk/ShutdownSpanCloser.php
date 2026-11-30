@@ -45,8 +45,7 @@ class ShutdownSpanCloser
     }
 
     /**
-     * Makes the spans that are still in scope when the process ends have the status ERROR with this description.
-     * A fatal PHP error replaces it.
+     * Makes the spans that are still open at shutdown fail with this description, such as after a signal.
      */
     public static function failOpenSpans(string $description): void
     {
@@ -64,7 +63,7 @@ class ShutdownSpanCloser
     private static function closeSpans(?string $fatalError): void
     {
         try {
-            $failure = $fatalError === null ? self::$failure : 'PHP fatal error ' . $fatalError;
+            $failure = $fatalError !== null ? 'PHP fatal error ' . $fatalError : self::$failure;
 
             while (($scope = Context::storage()->scope()) !== null) {
                 $span = Span::fromContext($scope->context());

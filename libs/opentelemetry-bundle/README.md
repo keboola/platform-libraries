@@ -213,6 +213,51 @@ class MyFormatter extends JsonFormatter
 }
 ```
 
+## Apache and PHP-FPM
+
+Install the package as in [Service setup](#service-setup). There is nothing else to set up. Each request makes one
+export, at its end ([record 0029](docs/decisions/0029-web-server-processes.md)). A request that ends with a fatal
+error is exported with the status ERROR.
+
+In the image and the deployment:
+
+- Install the PHP extension `apcu`. With it, a collector that does not answer delays one request in 30 s by 200 ms.
+  Without it, it delays every request.
+- Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks. For them the SDK is not set up.
+- PHP-FPM: keep `clear_env = no`, as in the official image, or PHP does not see the `OTEL_*` variables. Set
+  `process_control_timeout`, which is 0 by default, or a graceful stop loses the requests in progress.
+
+The export runs after the application is done. Under PHP-FPM a Symfony response reaches the client before it. Under
+mod_php the client usually waits for it, which takes milliseconds while the collector answers. Under both, the PHP
+process takes its next request only after the export.
+
+## Command line scripts
+
+For a script without Symfony Console, or a job that runs in its own container:
+
+```php
+require __DIR__ . '/vendor/autoload.php';
+
+use Keboola\OpenTelemetryBundle\Process\ProcessSpan;
+use Keboola\OpenTelemetryBundle\Process\SignalExit;
+
+SignalExit::install();
+$span = ProcessSpan::start('import-data');
+```
+
+- `ProcessSpan::start()` starts the root span of the process. It continues the trace of the environment variables
+  `TRACEPARENT` and `TRACESTATE`, if whoever started the process set them. A second argument, such as
+  `['traceparent' => $traceParent]`, wins over them. You do not end the span.
+- `SignalExit::install()` is only for scripts that handle no signals. On `SIGTERM` or `SIGINT` the script ends with
+  the code 143 or 130, and its spans are exported with the status ERROR. `finally` blocks do not run. It needs the
+  PHP extension `pcntl`. Without it, it returns `false` and logs a warning, and a signal loses the spans. Do not use
+  it in Symfony Console commands or Messenger consumers.
+- A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
+  it on: set the status on `$span` before `exit()` where it matters.
+- Spans made in your shutdown functions belong to the process span.
+
+[Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
+
 ## Development
 
 The library has its own Docker images, because it needs the `opentelemetry` extension.
@@ -222,6 +267,7 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
 docker compose run --rm dev-opentelemetry-bundle-php84 bash -c 'composer install && composer ci'     # PHP 8.4
 docker compose run --rm dev-opentelemetry-bundle-integration \
     bash -c 'composer install && composer tests-integration'
+docker compose run --rm dev-opentelemetry-bundle-web bash -c 'composer install && composer tests-web'
 ```
 
 No environment variables are needed.

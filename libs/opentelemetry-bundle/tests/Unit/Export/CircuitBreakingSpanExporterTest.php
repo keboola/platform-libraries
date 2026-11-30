@@ -18,6 +18,18 @@ class CircuitBreakingSpanExporterTest extends TestCase
 
     private int $now = 0;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->clearSharedPause();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->clearSharedPause();
+        parent::tearDown();
+    }
+
     public function testExportsWhileTheExportsSucceed(): void
     {
         $inner = new ScriptedSpanExporter([true, true, true]);
@@ -83,6 +95,16 @@ class CircuitBreakingSpanExporterTest extends TestCase
         self::assertTrue($exporter->forceFlush());
         self::assertTrue($exporter->shutdown());
         self::assertSame(['forceFlush', 'shutdown'], $inner->delegated);
+    }
+
+    /**
+     * Where APCu is on, the pause one test leaves would be seen by the next one.
+     */
+    private function clearSharedPause(): void
+    {
+        if (function_exists('apcu_enabled') && apcu_enabled()) {
+            apcu_delete(CircuitBreakingSpanExporter::SHARED_STATE_KEY);
+        }
     }
 
     private function createBreaker(ScriptedSpanExporter $inner): CircuitBreakingSpanExporter

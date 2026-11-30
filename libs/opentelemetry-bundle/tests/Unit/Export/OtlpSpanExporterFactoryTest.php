@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
+use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
@@ -18,10 +19,24 @@ class OtlpSpanExporterFactoryTest extends TestCase
 {
     use SetsEnvironment;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->clearSharedPause();
+    }
+
     protected function tearDown(): void
     {
+        $this->clearSharedPause();
         Logging::reset();
         parent::tearDown();
+    }
+
+    private function clearSharedPause(): void
+    {
+        if (function_exists('apcu_enabled') && apcu_enabled()) {
+            apcu_delete(CircuitBreakingSpanExporter::SHARED_STATE_KEY);
+        }
     }
 
     public function testExportsFilteredAndRedactedSpans(): void

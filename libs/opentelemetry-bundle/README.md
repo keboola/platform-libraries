@@ -137,6 +137,9 @@ the request are exported ([record 0018](docs/decisions/0018-roadrunner-runtime-a
     composer require spiral/roadrunner-http:^4.0 nyholm/psr7 symfony/psr-http-message-bridge symfony/runtime
     ```
 
+    The runtime supports `spiral/roadrunner-http` 4.0 or newer; older majors are not tested. The higher minimum
+    versions in `require-dev` are for the tests of the package only, not requirements of a service.
+
 2. Select the runtime in `.rr.yaml`. The front controller of `symfony/runtime` stays as it is.
 
     ```yaml

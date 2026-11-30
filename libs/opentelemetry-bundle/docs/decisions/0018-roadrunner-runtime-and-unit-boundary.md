@@ -38,7 +38,8 @@ The server span of a request that the kernel answers ends in that hook, so the r
   a package cannot select its runtime that way.
 
 Tests: RoadRunner 3.2.0, one worker, PHP 8.4, sdk 1.18.0, auto-symfony 1.7.1, protobuf 5.36.2, a collector on the
-same host. Also with `symfony/runtime` 6.4 and `spiral/roadrunner-http` 4.0.0.
+same host. The same tests also pass with `symfony/runtime` 6.4.3 and `spiral/roadrunner-http` 4.2.0, and with
+`spiral/roadrunner-http` 4.0.0.
 
 | Case | Result |
 |---|---|

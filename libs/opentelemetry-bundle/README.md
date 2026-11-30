@@ -216,8 +216,8 @@ class MyFormatter extends JsonFormatter
 ## Apache and PHP-FPM
 
 Install the package as in [Service setup](#service-setup). There is nothing else to set up. Each request makes one
-export, at its end ([record 0029](docs/decisions/0029-web-server-processes.md)). A request that ends with a fatal
-error is exported with the status ERROR.
+export, at its end ([record 0029](docs/decisions/0029-web-server-processes.md)). Only a request with more than 2048
+spans also exports during its work. A request that ends with a fatal error is exported with the status ERROR.
 
 In the image and the deployment:
 
@@ -252,9 +252,15 @@ $span = ProcessSpan::start('import-data');
   the code 143 or 130, and its spans are exported with the status ERROR. `finally` blocks do not run. It needs the
   PHP extension `pcntl`. Without it, it returns `false` and logs a warning, and a signal loses the spans. Do not use
   it in Symfony Console commands or Messenger consumers.
+- `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
+  runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
+  `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
+  `STOPSIGNAL SIGTERM`. Otherwise a stopped job loses its spans, or ends as if it had succeeded.
+- A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
 - A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
   it on: set the status on `$span` before `exit()` where it matters.
-- Spans made in your shutdown functions belong to the process span.
+- Spans made in your shutdown functions belong to the process span. A shutdown function that throws, calls `exit()`
+  or ends in a fatal error stops the export: all spans of the process are lost.
 
 [Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
 

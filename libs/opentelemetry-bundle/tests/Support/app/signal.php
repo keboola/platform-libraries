@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 // A command line script that waits for a signal. Arguments: the autoloader. TEST_INSTALL=false leaves the signals
-// alone; TEST_WORK says how the script waits; TEST_SLOW_SHUTDOWN makes a shutdown function of the script last.
+// alone; TEST_WORK says how the script waits; TEST_SLOW_SHUTDOWN makes a shutdown function of the script last;
+// TEST_BEFORE says what the script did with the signals before.
 require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Process\ProcessSpan;
@@ -21,6 +22,24 @@ if (getenv('TEST_SLOW_SHUTDOWN') !== false) {
         }
         echo "shut down\n";
     });
+}
+
+switch (getenv('TEST_BEFORE')) {
+    case 'ignores SIGINT':
+        pcntl_signal(SIGINT, SIG_IGN);
+        break;
+    case 'ignores both':
+        pcntl_signal(SIGINT, SIG_IGN);
+        pcntl_signal(SIGTERM, SIG_IGN);
+        break;
+    case 'handles SIGTERM':
+        pcntl_signal(SIGTERM, static function (): void {
+            echo "the handler of the script\n";
+        });
+        break;
+    case 'installed':
+        SignalExit::install();
+        break;
 }
 
 $installed = getenv('TEST_INSTALL') === 'false' ? null : SignalExit::install();

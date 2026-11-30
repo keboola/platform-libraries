@@ -25,7 +25,9 @@ of a fatal error is read before those functions run.
 - handles `SIGTERM` and `SIGINT`: the spans in scope get ERROR `terminated by signal <number>`, and the script ends
   as with `exit(128 + <number>)`, so with 143 or 130;
 - ignores a signal that arrives once the process is ending, so the export is not cut short;
-- replaces the handlers that the script had for the two signals;
+- replaces a handler that the script has for one of the two signals, and logs a warning. A signal that the script
+  has set to be ignored with `pcntl_signal()` stays ignored. PHP does not report an ignored signal that the process
+  inherited, for example in a background job of a shell, so the package handles that one;
 - does nothing and returns `false` outside the command line, and without `ext-pcntl`, where it also logs a warning.
 
 `ShutdownSpanCloser::failOpenSpans($description)` stores the description for the spans that are open at the end. A
@@ -40,6 +42,10 @@ Tested with PHP 8.4, sdk 1.18.0 and 1.17.0, and PHP 8.2 for all but the signals.
   nothing, and a script in `sleep()` woke up early and ended with code 0, as if its work was done.
 - With `SignalExit`, both cases ended with 143 or 130 and exported once, also as the first process of a container.
   With a collector that does not answer, the end took 200 ms longer.
+- The stop signal of a container is the `STOPSIGNAL` of its image, `SIGTERM` when it sets none. The official
+  `php:*-apache` and `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`. A script with `SignalExit`, as the first
+  process of a container that is stopped with one of them, exported nothing and was killed; one in `sleep()` that got
+  `SIGQUIT` woke up and ended with code 0 and no status. A job in such an image needs `STOPSIGNAL SIGTERM`.
 - PHP does not tell a shutdown function the exit code. A script that ends with `exit(3)` keeps that code, and its
   span has no status. A script that wants ERROR sets it on the span.
 - The span is attached to the context storage and not with `activate()`. With `zend.assertions=1`, the scope of
@@ -48,12 +54,16 @@ Tested with PHP 8.4, sdk 1.18.0 and 1.17.0, and PHP 8.2 for all but the signals.
 Limits:
 
 - The script ends inside the signal handler: `finally` blocks do not run.
-- The handler runs between two steps of PHP, so a call that blocks can delay it. Not tested with blocking calls
-  other than `sleep()`.
+- The handler runs between two steps of PHP. `sleep()` and `stream_select()` are interrupted. A cURL request delays
+  the handler until the request ends, at the latest at its timeout. A script blocked in `fgets(STDIN)` did not run
+  the handler at all: it was killed and exported nothing.
 - A signal that arrives during an export in the middle of the work (after 2048 spans, or 10 minutes) loses what was
   not sent yet, the process span included: 2048 of 2050 spans arrived in a test.
 - With `zend.assertions=1`, as without a `php.ini`, a script that a signal ends prints a notice for each scope that
   it activated with `activate()`.
+- A shutdown function that throws, calls `exit()` or ends in a fatal error stops the shutdown functions that are
+  left, the export of the SDK among them: nothing is exported.
+- A shutdown function that another one registers runs after the export, so its spans are lost.
 - A shutdown function that shuts the tracer provider down loses the spans that are still open then (follows from the
   SDK, not tested).
 - Other signals, such as `SIGHUP` and `SIGQUIT`, act as without the package.

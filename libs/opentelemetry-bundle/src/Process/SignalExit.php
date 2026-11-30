@@ -19,13 +19,16 @@ class SignalExit
     /** The shell convention for the exit code of a process that a signal ended. */
     private const EXIT_CODE_BASE = 128;
 
+    private static bool $installed = false;
     private static bool $exiting = false;
 
     /**
      * On SIGTERM or SIGINT the script then ends as with `exit(128 + <signal>)`, and the open spans have the
-     * status ERROR. Replaces the handlers that the script has for these two signals.
+     * status ERROR. Replaces a handler that the script has for one of these signals, and logs a warning. A
+     * signal that the script has set to be ignored with pcntl_signal() stays ignored.
      *
-     * @return bool false when nothing was installed: outside the command line, or without ext-pcntl
+     * @return bool false when nothing was installed: outside the command line, without ext-pcntl, or with both
+     *     signals ignored
      */
     public static function install(): bool
     {
@@ -40,9 +43,26 @@ class SignalExit
             return false;
         }
 
-        pcntl_async_signals(true);
+        if (self::$installed) {
+            return true;
+        }
 
-        return pcntl_signal(SIGTERM, self::exit(...)) && pcntl_signal(SIGINT, self::exit(...));
+        pcntl_async_signals(true);
+        foreach ([SIGTERM, SIGINT] as $signal) {
+            // SIG_DFL also stands for what the process inherited: PHP does not report that
+            $handler = pcntl_signal_get_handler($signal);
+            if ($handler === SIG_IGN) {
+                continue;
+            }
+            if ($handler !== SIG_DFL) {
+                self::logWarning('SignalExit replaces the handler of signal ' . $signal);
+            }
+            if (pcntl_signal($signal, self::exit(...))) {
+                self::$installed = true;
+            }
+        }
+
+        return self::$installed;
     }
 
     private static function exit(int $signal): void

@@ -145,6 +145,62 @@ class SignalExitTest extends TestCase
         self::assertLessThan(1.5, $seconds);
     }
 
+    public function testLeavesASignalThatTheScriptIgnoresAsItIs(): void
+    {
+        $collector = new Collector();
+        $process = $this->startScript($collector->url(), ['TEST_BEFORE' => 'ignores SIGINT']);
+
+        $process->waitForLine('ready');
+        $process->signal(self::SIGINT);
+        $result = $process->wait();
+
+        self::assertSame(0, $result['exitCode'], $process->errorOutput());
+        self::assertSame("installed: true\nready\ndone\n", $result['output']);
+        self::assertSame('', $process->errorOutput());
+    }
+
+    public function testInstallsNothingWhenTheScriptIgnoresBothSignals(): void
+    {
+        $collector = new Collector();
+        $process = $this->startScript($collector->url(), ['TEST_BEFORE' => 'ignores both']);
+
+        $process->waitForLine('ready');
+        $process->signal(self::SIGTERM);
+
+        self::assertSame("installed: false\nready\ndone\n", $process->wait()['output']);
+    }
+
+    public function testWarnsWhenItReplacesAHandlerOfTheScript(): void
+    {
+        $collector = new Collector();
+        $process = $this->startScript($collector->url(), [
+            'TEST_BEFORE' => 'handles SIGTERM',
+            'TEST_WORK' => 'sleep',
+        ], iniSettings: ['log_errors=1', 'error_log=/dev/stderr']);
+
+        $process->waitForLine('ready');
+        $process->signal(self::SIGTERM);
+        $result = $process->wait();
+
+        self::assertSame(143, $result['exitCode'], $process->errorOutput());
+        self::assertSame("installed: true\nready\n", $result['output']);
+        self::assertSame(1, substr_count($process->errorOutput(), 'replaces the handler of signal 15'));
+    }
+
+    public function testASecondInstallChangesNothing(): void
+    {
+        $collector = new Collector();
+        $process = $this->startScript($collector->url(), ['TEST_BEFORE' => 'installed', 'TEST_WORK' => 'sleep']);
+
+        $process->waitForLine('ready');
+        $process->signal(self::SIGTERM);
+        $result = $process->wait();
+
+        self::assertSame(143, $result['exitCode'], $process->errorOutput());
+        self::assertSame("installed: true\nready\n", $result['output']);
+        self::assertSame('', $process->errorOutput());
+    }
+
     public function testExitsWithTheSameCodeWithTheSdkDisabled(): void
     {
         $collector = new Collector();
@@ -167,9 +223,14 @@ class SignalExitTest extends TestCase
 
     /**
      * @param array<string, string> $environment
+     * @param list<string> $iniSettings
      */
-    private function startScript(string $collectorUrl, array $environment, int $assertions = -1): SignalledProcess
-    {
+    private function startScript(
+        string $collectorUrl,
+        array $environment,
+        int $assertions = -1,
+        array $iniSettings = [],
+    ): SignalledProcess {
         return new SignalledProcess(
             'signal',
             $environment + [
@@ -182,6 +243,7 @@ class SignalExitTest extends TestCase
                 'zend.assertions=' . $assertions,
                 // the oldest versions of some packages raise deprecations on new versions of PHP
                 'error_reporting=' . (E_ALL & ~E_DEPRECATED),
+                ...$iniSettings,
             ],
         );
     }

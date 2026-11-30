@@ -10,6 +10,8 @@ use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Monolog\Level;
 use Monolog\LogRecord;
 use OpenTelemetry\API\Trace\TraceFlags;
+use OpenTelemetry\SDK\Trace\Sampler\AlwaysOffSampler;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +35,30 @@ class TraceContextProcessorTest extends TestCase
 
         self::assertSame(
             ['app' => 'my-app', 'trace_id' => self::TRACE_ID, 'span_id' => self::SPAN_ID],
+            $record->extra,
+        );
+    }
+
+    public function testAddsIdsOfAnSdkSpanDroppedBySampler(): void
+    {
+        $span = (new TracerProvider([], new AlwaysOffSampler()))->getTracer('test')->spanBuilder('dropped')
+            ->startSpan();
+        self::assertFalse($span->isRecording());
+
+        $scope = $span->activate();
+        try {
+            $record = (new TraceContextProcessor())($this->createRecord());
+        } finally {
+            $scope->detach();
+            $span->end();
+        }
+
+        self::assertSame(
+            [
+                'app' => 'my-app',
+                'trace_id' => $span->getContext()->getTraceId(),
+                'span_id' => $span->getContext()->getSpanId(),
+            ],
             $record->extra,
         );
     }

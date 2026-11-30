@@ -18,7 +18,7 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 
 - PHP 8.2 or newer
 - Symfony 6.4, 7.4 or 8
-- Monolog 3
+- Monolog 3.8 or newer
 - The PHP extension `opentelemetry`. The package cannot be installed without it
   ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
 
@@ -71,8 +71,9 @@ keboola_open_telemetry:
 A log record written inside a span gets the `trace_id` and `span_id` (hex) of that span, also when the span is not
 sampled. The package does this in two steps:
 
-1. A Monolog processor writes the ids into `extra` when the record is created. It runs on every logger, so no
-   setup is needed.
+1. A Monolog processor writes the ids into `extra` when the record is created. The package puts it on every logger
+   of MonologBundle, so the processor needs no setup. MonologBundle must be enabled, as in every Symfony
+   application that uses Monolog. Without it, no record gets the ids.
 2. The formatter moves them to the root of the JSON line. Set it on the handler that writes your JSON logs:
 
 ```yaml

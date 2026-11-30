@@ -25,10 +25,4 @@ trait MovesTraceContextToRoot
 
         return [...parent::normalizeRecord($record->with(extra: $extra)), ...$traceContext];
     }
-
-    // older Monolog 3 releases do not call normalizeRecord() for a JSON batch
-    protected function formatBatchJson(array $records): string
-    {
-        return $this->toJson(array_map($this->normalizeRecord(...), $records), true);
-    }
 }

@@ -6,12 +6,17 @@ Monolog 2 and 3 have different processor and formatter interfaces. A few service
 
 ## Decision
 
-The package requires `monolog/monolog: ^3.0`. Services on Monolog 2 upgrade before they adopt it.
+The package requires `monolog/monolog: ^3.8` and `symfony/monolog-bundle: ^3.9 || ^4.0`. Services on Monolog 2
+upgrade before they adopt it.
 
 ## Why
 
 - One code path for the processor and the formatter, tested once.
 - Only a few services use Monolog 2, and they have to upgrade anyway.
+- Before Monolog 3.8.0, `JsonFormatter` formats a JSON batch without `normalizeRecord()`, the method that moves
+  the trace ids to the root of the line ([record 0003](0003-replace-logging-bundle.md)).
+- With `symfony/monolog-bundle` 3.8.0 and the other dependencies at their lowest versions, the tests that boot the
+  bundle report deprecations and fail. With 3.9.0 they pass.
 
 Cost: the upgrade is a prerequisite of migration for those services.
 
@@ -19,6 +24,8 @@ Cost: the upgrade is a prerequisite of migration for those services.
 
 - **`^2.9 || ^3.0`:** two implementations or a compatibility layer, and a second test matrix, for a version that
   is on its way out.
+- **`^3.0` with an own `formatBatchJson()`:** before 3.8.0 such a batch still writes an empty `context` or `extra`
+  as `[]`, and a single record writes `{}`.
 
 ## Date
 

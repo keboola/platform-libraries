@@ -16,6 +16,7 @@ class LoggingTest extends TestCase
 
     private const OTHER_TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
     private const OTHER_SPAN_ID = '00f067aa0ba902b7';
+    private const CHANNELS = ['default channel' => 'app', 'listed channel' => 'audit', 'tagged channel' => 'tagged'];
 
     private string $workDir;
     private ?LoggingTestKernel $kernel = null;
@@ -39,53 +40,70 @@ class LoggingTest extends TestCase
         parent::tearDown();
     }
 
-    public static function channelProvider(): Generator
+    public static function fingersCrossedProvider(): Generator
     {
-        yield 'default channel' => ['monolog.logger'];
-        yield 'custom channel' => ['monolog.logger.audit'];
+        foreach (self::CHANNELS as $name => $channel) {
+            yield $name . ', flush outside any span' => [$channel, false];
+            yield $name . ', flush inside another span' => [$channel, true];
+        }
     }
 
-    #[DataProvider('channelProvider')]
-    public function testFingersCrossedHandlerWritesIdsFromLogTime(string $loggerId): void
+    #[DataProvider('fingersCrossedProvider')]
+    public function testFingersCrossedHandlerWritesIdsFromLogTime(string $channel, bool $flushInSpan): void
     {
-        $logger = $this->bootLogger($loggerId);
+        $logger = $this->bootLogger($channel);
 
         $this->inSpan(fn() => $logger->info('first'));
-        // the error flushes both records while another span is active
-        $this->inSpan(fn() => $logger->error('second'), self::OTHER_TRACE_ID, self::OTHER_SPAN_ID);
+        // the error flushes both records
+        $flush = fn() => $logger->error('second');
+        $flushInSpan ? $this->inSpan($flush, self::OTHER_TRACE_ID, self::OTHER_SPAN_ID) : $flush();
 
         self::assertSame(
             [
                 ['first', self::TRACE_ID, self::SPAN_ID],
-                ['second', self::OTHER_TRACE_ID, self::OTHER_SPAN_ID],
+                $flushInSpan ? ['second', self::OTHER_TRACE_ID, self::OTHER_SPAN_ID] : ['second', null, null],
             ],
             $this->readLines('fingers_crossed'),
         );
     }
 
-    #[DataProvider('channelProvider')]
-    public function testBufferHandlerWritesIdsFromLogTime(string $loggerId): void
+    public static function flushOnCloseProvider(): Generator
     {
-        $logger = $this->bootLogger($loggerId);
+        foreach (['buffer', 'deduplication'] as $handlerType) {
+            foreach (self::CHANNELS as $name => $channel) {
+                yield $handlerType . ', ' . $name . ', flush outside any span' => [$handlerType, $channel, false];
+                yield $handlerType . ', ' . $name . ', flush inside another span' => [$handlerType, $channel, true];
+            }
+        }
+    }
+
+    #[DataProvider('flushOnCloseProvider')]
+    public function testHandlerFlushedOnCloseWritesIdsFromLogTime(
+        string $handlerType,
+        string $channel,
+        bool $flushInSpan,
+    ): void {
+        $logger = $this->bootLogger($channel);
 
         $this->inSpan(fn() => $logger->info('in span'));
         $logger->info('outside span');
-        self::assertSame([], $this->readLines('buffer'));
+        self::assertSame([], $this->readLines($handlerType));
 
-        $this->inSpan(fn() => $logger->close(), self::OTHER_TRACE_ID, self::OTHER_SPAN_ID);
+        $flush = fn() => $logger->close();
+        $flushInSpan ? $this->inSpan($flush, self::OTHER_TRACE_ID, self::OTHER_SPAN_ID) : $flush();
 
         self::assertSame(
             [
                 ['in span', self::TRACE_ID, self::SPAN_ID],
                 ['outside span', null, null],
             ],
-            $this->readLines('buffer'),
+            $this->readLines($handlerType),
         );
     }
 
     public function testProcessorCanBeTurnedOff(): void
     {
-        $logger = $this->bootLogger('monolog.logger', ['logs' => ['processor' => false]]);
+        $logger = $this->bootLogger('app', ['logs' => ['processor' => false]]);
 
         $this->inSpan(function () use ($logger): void {
             $logger->info('in span');
@@ -98,13 +116,22 @@ class LoggingTest extends TestCase
     /**
      * @param array<string, mixed> $bundleConfig
      */
-    private function bootLogger(string $loggerId, array $bundleConfig = []): Logger
+    private function bootLogger(string $channel, array $bundleConfig = []): Logger
     {
         $this->kernel = new LoggingTestKernel(['app_name' => 'my-app'] + $bundleConfig, $this->workDir);
         $this->kernel->boot();
+        $container = $this->kernel->getContainer();
 
-        $logger = $this->kernel->getContainer()->get($loggerId);
+        if ($channel === 'tagged') {
+            $holder = $container->get(LoggerHolder::class);
+            self::assertInstanceOf(LoggerHolder::class, $holder);
+            $logger = $holder->logger;
+        } else {
+            $logger = $container->get($channel === 'app' ? 'monolog.logger' : 'monolog.logger.' . $channel);
+        }
+
         self::assertInstanceOf(Logger::class, $logger);
+        self::assertSame($channel, $logger->getName());
         $this->logger = $logger;
 
         return $logger;

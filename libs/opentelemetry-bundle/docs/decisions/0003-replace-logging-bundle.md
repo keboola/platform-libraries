@@ -30,9 +30,6 @@ nothing.
   processor is on the handler that writes.
 - `keboola/api-error-control` 5.0.0 requires `symfony/http-foundation` and `symfony/http-kernel` `^6.0|^7.0`.
   This package also supports Symfony 8.
-- In Monolog 3.0.0, `JsonFormatter` formats a JSON batch without `normalizeRecord()`; 3.13.0 calls it. The trait
-  overrides `formatBatchJson()`, so the ids are at the root in a batch too. CI installs only the newest version,
-  so it does not catch a regression here.
 - The id of an unsampled trace still joins the log lines of several services.
 - logging-bundle has no other behaviour that the package would have to take over.
 

@@ -8,8 +8,8 @@ other values. The package cannot rely on each instrumentation, application or co
 ## Decision
 
 The span exporters `otlp`, `console` and `otlp/stdout` of the package redact every span before it is encoded. This
-is a permanent part of the package. A span that cannot be processed is dropped, and a text that cannot be processed is replaced by
-`[redacted]`.
+is a permanent part of the package. A span that cannot be processed is dropped, and a text that cannot be processed
+is replaced by `[redacted]`.
 
 "Text" means the span name, the status description, event names, and the string values of span, event and link
 attributes, arrays included.
@@ -104,8 +104,8 @@ Costs:
 - Secrets in exception text that are not URLs, tokens or one of the echoes above. For example, the response body
   excerpt of a Guzzle exception stays on SERVER, INTERNAL and CONSUMER spans.
 - Mail addresses in errors of mailers.
-- Other database echoes, such as the PostgreSQL `LINE n:` excerpt, `Failing row contains (…)` and `invalid input syntax …: "…"`. The PostgreSQL rules were not tested
-  against a server.
+- Other database echoes, such as the PostgreSQL `LINE n:` excerpt, `Failing row contains (…)` and
+  `invalid input syntax …: "…"`. The PostgreSQL rules were not tested against a server.
 - Statements that are not SQL, such as those of Redis or MongoDB.
 - SQL modes of MySQL that change how a statement is read and are not visible in it. With `NO_BACKSLASH_ESCAPES`, a
   string that ends in a backslash is read as going on, and a later literal can stay. With `ANSI_QUOTES`, double

@@ -10,4 +10,9 @@ file_put_contents(
     sprintf('%s/%020d-%s', getenv('COLLECTOR_DIRECTORY'), hrtime(true), $path),
     file_get_contents('php://input'),
 );
-header('Content-Type: application/x-protobuf');
+if (str_starts_with($path, 'fail')) {
+    http_response_code(500);
+    echo 'response body SECRET-CANARY-body';
+} else {
+    header('Content-Type: application/x-protobuf');
+}

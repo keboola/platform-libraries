@@ -62,6 +62,8 @@ class Collector
     /**
      * @return list<array{
      *     name: string,
+     *     kind: string,
+     *     parent: string,
      *     scope: string,
      *     traceId: string,
      *     spanId: string,
@@ -69,7 +71,6 @@ class Collector
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
-     *     kind: string,
      * }>
      */
     public function spans(): array
@@ -130,6 +131,8 @@ class Collector
      * @param array<string, mixed> $span
      * @return array{
      *     name: string,
+     *     kind: string,
+     *     parent: string,
      *     scope: string,
      *     traceId: string,
      *     spanId: string,
@@ -137,14 +140,15 @@ class Collector
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
-     *     kind: string,
      * }
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, traceId: string, spanId: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, kind: string, traceId: string, spanId: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
+            'kind' => $span['kind'],
+            'parent' => $span['parentSpanId'] ?? '',
             'scope' => $scope,
             // base64, as protobuf renders bytes in JSON
             'traceId' => $span['traceId'],
@@ -156,16 +160,7 @@ class Collector
                 static fn(array $event): array => self::attributes($event['attributes'] ?? []),
                 $span['events'] ?? [],
             ),
-            'kind' => self::kind($span),
         ];
-    }
-
-    /**
-     * @param array<mixed> $span
-     */
-    private static function kind(array $span): string
-    {
-        return is_string($span['kind'] ?? null) ? $span['kind'] : '';
     }
 
     /**

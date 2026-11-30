@@ -28,6 +28,14 @@ class ShutdownSpanCloser
     private static bool $shuttingDown = false;
 
     /**
+     * Makes the spans that are still open at shutdown fail with this description, such as after a signal.
+     */
+    public static function failOpenSpans(string $description): void
+    {
+        self::$failure = $description;
+    }
+
+    /**
      * Must be called before the SDK builds its providers: shutdown functions run in the order of their
      * registration, and the SDK queues its export from its own.
      */
@@ -42,14 +50,6 @@ class ShutdownSpanCloser
             // before the SDK exports
             register_shutdown_function(self::closeSpans(...), $fatalError);
         });
-    }
-
-    /**
-     * Makes the spans that are still open at shutdown fail with this description, such as after a signal.
-     */
-    public static function failOpenSpans(string $description): void
-    {
-        self::$failure = $description;
     }
 
     /**

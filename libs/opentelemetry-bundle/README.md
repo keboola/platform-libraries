@@ -64,6 +64,7 @@ keboola_open_telemetry:
         propagation: true           # link consumer spans to the producer trace
     logs:
         processor: true             # trace ids in log records
+        swap_json_formatter: true   # trace ids at the root of the JSON line
 ```
 
 ## Logs
@@ -74,7 +75,36 @@ sampled. The package does this in two steps:
 1. A Monolog processor writes the ids into `extra` when the record is created. The package puts it on every logger
    of MonologBundle, so the processor needs no setup. MonologBundle must be enabled, as in every Symfony
    application that uses Monolog. Without it, no record gets the ids.
-2. The formatter moves them to the root of the JSON line. Set it on the handler that writes your JSON logs:
+2. A formatter moves them to the root of the JSON line. The package swaps it in for your JSON formatter, so you
+   change no configuration.
+
+### Which formatters the package swaps
+
+When the container is built, the package looks at every `setFormatter()` call that refers to a formatter service.
+This includes the `formatter` key of a MonologBundle handler. It swaps the formatter when the class of the service
+is exactly one of these:
+
+| Class of your formatter | Swapped for |
+|---|---|
+| `Monolog\Formatter\JsonFormatter`, for example `monolog.formatter.json` | `PlainTraceContextJsonFormatter` |
+| `Keboola\ErrorControl\Monolog\Formatter\JsonFormatter` | `TraceContextJsonFormatter` |
+
+The new formatter has the same constructor arguments, method calls and defaults. The JSON line is the same, only the
+ids move to the root.
+
+These stay as they are, and their ids stay under `extra`:
+
+- a subclass of one of the two classes;
+- any other formatter, also the default `LineFormatter` of a handler without a formatter;
+- a formatter that a factory builds;
+- a formatter that is not a service reference, for example one that a handler creates itself.
+
+`logs.swap_json_formatter: false` turns the swap off.
+
+### Other setups
+
+The service `keboola_open_telemetry.log_formatter` is a `TraceContextJsonFormatter`. Use it where the swap does not
+apply:
 
 ```yaml
 # config/packages/monolog.yaml
@@ -86,12 +116,8 @@ monolog:
             formatter: keboola_open_telemetry.log_formatter
 ```
 
-For a handler that you define as a service, call `setFormatter` with `@keboola_open_telemetry.log_formatter`.
-
-Without the formatter, the ids stay under `extra`.
-
-The formatter is Monolog's `JsonFormatter` with stack traces on. An exception has its trace as one string in
-`trace`, as with the `JsonFormatter` of `keboola/api-error-control`, so it can replace that formatter.
+It is Monolog's `JsonFormatter` with stack traces on. An exception has its trace as one string in `trace`, as with
+the `JsonFormatter` of `keboola/api-error-control`.
 
 To keep your own formatter, use the trait `Keboola\OpenTelemetryBundle\Log\MovesTraceContextToRoot` in a subclass
 of Monolog's `JsonFormatter`. If your class declares `normalizeRecord()` itself, that method replaces the one of the

@@ -29,8 +29,9 @@ The semantic conventions define `process.exit.code` but no attribute for the sig
 ([process registry](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/registry/attributes/process.md)).
 
 The shutdown step of the package is tested on PHP 8.2 and 8.4 in command line processes, with an uncaught
-exception and with an exhausted memory limit. Not tested: an execution time limit, a RoadRunner worker, a Messenger
-consumer.
+exception and with an exhausted memory limit. An independent run on PHP 8.4 got the same ERROR spans also after an
+undefined function, after an execution time limit (`set_time_limit(1)`) and after a fatal error in a web request
+(built-in web server). Not tested: a RoadRunner worker, a Messenger consumer.
 
 Limits:
 

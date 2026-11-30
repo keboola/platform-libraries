@@ -32,6 +32,9 @@ Local tests: sdk 1.17.0, RoadRunner, one 60 s request with 1000 spans.
 - With a percentage tail-sampling rule and a 10 s decision wait, a late error did not raise the keep rate in a
   replay: 4 of 40 traces with the error were kept, the same rate as traces without one. End to end, default batches
   kept 1 of 3 failing 60 s requests (a small sample), and export at unit end kept 3 of 3.
+- The breaker of the package was run in forked processes that share APCu, as the children of a web server do: after
+  one failed export (215 ms), four others skipped the export in 5 to 7 ms; after 30 s one of them tried again and
+  the rest still skipped it. Without APCu, each process waited once.
 - The flush per unit kept all finished units in every crash test.
 - Not tested: export at unit end together with the breaker. The runs with export at the end used a transport with a
   200 ms timeout and no breaker.

@@ -118,7 +118,7 @@ and Keboola tokens are replaced.
 **Not covered**, among others:
 
 - secrets in exception text that are not URLs or tokens, such as the response body excerpt of a Guzzle exception on
-  the span of the request that failed;
+  the server or consumer span that the exception reaches;
 - mail addresses in errors of mailers;
 - database errors other than those listed in the record, and statements that are not SQL;
 - logs, metrics, and span exporters other than `otlp`, `console` and `otlp/stdout`.

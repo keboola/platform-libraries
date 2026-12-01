@@ -616,17 +616,20 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 
 ## Development
 
-The library has its own Docker images, because it needs the `opentelemetry` extension.
+The library has its own Docker image, because it needs the `opentelemetry` extension. One Compose service runs every
+suite, with PHP 8.2 unless the `PHP_VERSION` variable names another version.
 
 ```bash
-docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer ci'           # PHP 8.2
-docker compose run --rm dev-opentelemetry-bundle-php84 bash -c 'composer install && composer ci'     # PHP 8.4
-docker compose run --rm dev-opentelemetry-bundle-integration \
-    bash -c 'composer install && composer tests-integration'
-docker compose run --rm dev-opentelemetry-bundle-web bash -c 'composer install && composer tests-web'
+docker compose build dev-opentelemetry-bundle
+docker compose run --rm --no-deps dev-opentelemetry-bundle bash -c 'composer install && composer ci'
+docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer tests-integration'
+docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer tests-web'
+
+PHP_VERSION=8.4 docker compose build dev-opentelemetry-bundle
+PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash -c 'composer update && composer ci'
 ```
 
-No environment variables are needed. The `integration` and `web` services start a MySQL server.
+No other environment variables are needed. The service starts a MySQL server, which `--no-deps` leaves out.
 
 ## License
 

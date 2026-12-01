@@ -9,7 +9,7 @@ use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * An Apache server for the scripts of tests/Support/web, with PHP in the server (mod_php) or in PHP-FPM behind it.
- * It needs the `web` image of the library.
+ * It needs the image of the library, which has Apache and PHP-FPM.
  */
 class ApacheServer
 {

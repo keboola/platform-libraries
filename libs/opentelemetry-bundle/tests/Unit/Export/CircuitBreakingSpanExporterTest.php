@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 use Closure;
 use Generator;
 use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
+use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
 use Keboola\OpenTelemetryBundle\Tests\Support\ScriptedSpanExporter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -85,6 +86,13 @@ class CircuitBreakingSpanExporterTest extends TestCase
         self::assertFalse($exporter->export([])->await());
         self::assertFalse($exporter->export([])->await());
         self::assertSame(1, $inner->calls);
+    }
+
+    public function testWithoutApcuAnExporterRemembersItsOwnPause(): void
+    {
+        $result = PhpProcess::run('breaker', iniSettings: ['apc.enable_cli=0'])->result();
+
+        self::assertSame(['apcu' => false, 'calls' => 1], $result);
     }
 
     public function testShutdownAndForceFlushAreDelegated(): void

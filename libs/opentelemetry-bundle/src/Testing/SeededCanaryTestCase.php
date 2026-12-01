@@ -73,6 +73,8 @@ abstract class SeededCanaryTestCase extends TestCase
             'OTEL_TRACES_SAMPLER' => 'always_on',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $url,
             'OTEL_PHP_LOG_DESTINATION' => 'stderr',
+            // Composer sets it for its scripts, such as `composer tests`, and the SDK does not start with it
+            'COMPOSER_DEV_MODE' => '0',
         ];
         // the settings of one signal win over the general ones
         foreach (['TRACES' => 'v1/traces', 'METRICS' => 'v1/metrics', 'LOGS' => 'v1/logs'] as $signal => $path) {
@@ -131,17 +133,32 @@ abstract class SeededCanaryTestCase extends TestCase
     }
 
     /**
-     * @return list<string> the names of the exported spans, in the order of their export
+     * What arrived for the traces so far, to check that the code recorded what the test expects.
+     *
+     * @return list<ExportTraceServiceRequest>
      */
-    final protected function exportedSpanNames(): array
+    final protected function exportedTraces(): array
     {
-        $names = [];
+        $traces = [];
         foreach ($this->receiver()->requests() as $request) {
             if ($request['path'] !== '/v1/traces') {
                 continue;
             }
             $export = new ExportTraceServiceRequest();
             $export->mergeFromString($request['body']);
+            $traces[] = $export;
+        }
+
+        return $traces;
+    }
+
+    /**
+     * @return list<string> the names of the exported spans, in the order of their export
+     */
+    final protected function exportedSpanNames(): array
+    {
+        $names = [];
+        foreach ($this->exportedTraces() as $export) {
             foreach ($export->getResourceSpans() as $resourceSpans) {
                 foreach ($resourceSpans->getScopeSpans() as $scopeSpans) {
                     foreach ($scopeSpans->getSpans() as $span) {

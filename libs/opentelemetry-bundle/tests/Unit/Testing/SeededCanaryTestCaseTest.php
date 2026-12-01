@@ -228,6 +228,20 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         self::assertSame(['probe span'], $this->exportedSpanNames());
     }
 
+    public function testTheProcessExportsWhenTheTestsRunAsAComposerScript(): void
+    {
+        // the SDK does not start in a process that has it: Composer sets it for its scripts, such as `composer tests`
+        $before = getenv('COMPOSER_DEV_MODE');
+        putenv('COMPOSER_DEV_MODE=1');
+        try {
+            $this->runPhp([dirname(__DIR__, 2) . '/Support/app/canary-probe.php'], ['PROBE_PLACE' => 'nothing']);
+        } finally {
+            putenv($before === false ? 'COMPOSER_DEV_MODE' : 'COMPOSER_DEV_MODE=' . $before);
+        }
+
+        self::assertSame(['probe span'], $this->exportedSpanNames());
+    }
+
     public function testRefusesALabelUsedTwiceAndAShortSecret(): void
     {
         $this->canary('value');

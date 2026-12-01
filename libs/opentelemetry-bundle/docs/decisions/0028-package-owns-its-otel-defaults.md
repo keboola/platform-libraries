@@ -32,7 +32,8 @@ each, as a way out for one service.
   three classes of the SDK for them itself, which changes nothing when the plugin did. A service does not have to
   allow the plugin. If the registration fails, the package logs a warning.
 - The package writes nothing to the environment.
-- With `OTEL_SDK_DISABLED=true` the package changes nothing.
+- With `OTEL_SDK_DISABLED=true` the package changes nothing, except that it still ends the units of work of a
+  RoadRunner worker (record [0018](0018-roadrunner-unit-per-request.md)).
 
 What the package cannot set, so the deployment or the service has to:
 

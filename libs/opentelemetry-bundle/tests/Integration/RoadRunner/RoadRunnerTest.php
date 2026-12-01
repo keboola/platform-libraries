@@ -11,8 +11,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * A real RoadRunner worker that serves several requests, with the settings of the package. The only settings of
- * the test are the endpoint, the switch that turns the SDK on and a generous export timeout.
+ * A real RoadRunner worker that serves several requests with a runner of the application, which knows nothing
+ * about the package. The only settings of the test are the endpoint, the switch that turns the SDK on and a
+ * generous export timeout.
  */
 class RoadRunnerTest extends TestCase
 {
@@ -211,9 +212,116 @@ class RoadRunnerTest extends TestCase
         self::assertSame(['work of first', 'GET first', 'GET slow'], $this->collector->spanNames());
     }
 
+    public static function runnerProvider(): Generator
+    {
+        yield 'on the PSR-7 worker' => ['psr7'];
+        yield 'on the HTTP worker' => ['http-worker'];
+    }
+
+    #[DataProvider('runnerProvider')]
+    public function testWorksWithAnyRunner(string $runner): void
+    {
+        $roadRunner = $this->roadRunner(['TEST_RUNNER' => $runner]);
+
+        $roadRunner->request('/first', [
+            'traceparent' => sprintf('00-%s-%s-01', self::SAMPLED_TRACE, self::CALLER_SPAN),
+        ]);
+        $this->waitForExports(1);
+        $roadRunner->request('/second');
+        $this->waitForExports(2);
+
+        $spans = $this->spansByName();
+        self::assertSame(self::base64(self::SAMPLED_TRACE), $spans['GET first']['traceId']);
+        $this->assertIsARoot($spans['GET second']);
+    }
+
+    public function testARunnerThatExportsItselfSendsEachRequestOnce(): void
+    {
+        $roadRunner = $this->roadRunner(['TEST_RUNNER' => 'flushing']);
+
+        $roadRunner->request('/first');
+        $roadRunner->request('/second');
+        $roadRunner->request('/third');
+        $this->waitForExports(3);
+        $roadRunner->stop();
+
+        self::assertCount(3, $this->collector->requestPaths());
+        self::assertCount(6, $this->collector->spans());
+    }
+
+    public static function switchedOffProvider(): Generator
+    {
+        yield 'the SDK is disabled' => [['OTEL_SDK_DISABLED' => 'true']];
+        yield 'the SDK is not turned on' => [['OTEL_PHP_AUTOLOAD_ENABLED' => 'false']];
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('switchedOffProvider')]
+    public function testScopesDoNotPileUpWithoutAnSdk(array $environment): void
+    {
+        $roadRunner = $this->roadRunner($environment);
+
+        $scopes = [];
+        for ($i = 0; $i < 4; $i++) {
+            $scopes[] = $roadRunner->request('/scopes')['body']['scopes'];
+        }
+        $roadRunner->stop();
+
+        // the one of the request itself
+        self::assertSame([1, 1, 1, 1], $scopes);
+        self::assertSame([], $this->collector->requestPaths());
+    }
+
+    public static function stopProvider(): Generator
+    {
+        $supervised = static fn(array $supervisor): array => [
+            'num_workers' => 1,
+            'supervisor' => $supervisor + ['watch_tick' => '1s'],
+        ];
+
+        yield 'max_jobs' => [['num_workers' => 1, 'max_jobs' => 1], null];
+        yield 'ttl' => [$supervised(['ttl' => '1s']), null];
+        yield 'idle_ttl' => [$supervised(['idle_ttl' => '1s']), null];
+        yield 'max_worker_memory' => [$supervised(['max_worker_memory' => 5]), null];
+        yield 'exec_ttl that passes after the response' => [$supervised(['exec_ttl' => '1s']), null];
+        yield 'SIGTERM during the work after the response' => [['num_workers' => 1], 0];
+        yield 'SIGTERM while the worker waits' => [['num_workers' => 1], 3];
+    }
+
+    /**
+     * @param array<string, mixed> $pool
+     * @param int|null $signalAfter seconds after the response, null leaves the stop to the pool
+     */
+    #[DataProvider('stopProvider')]
+    public function testExportsTheLastRequestOfAWorkerBeforeTheWorkerEnds(array $pool, ?int $signalAfter): void
+    {
+        $roadRunner = $this->roadRunner(pool: $pool);
+
+        // the work after the response takes 2 s
+        $response = $roadRunner->request('/slow-terminate');
+        if ($signalAfter !== null) {
+            sleep($signalAfter);
+            $roadRunner->terminate();
+        } else {
+            sleep(5);
+        }
+        $roadRunner->stop();
+
+        self::assertSame(200, $response['status']);
+        self::assertIsInt($response['body']['pid']);
+        $ended = $this->collector->directory() . '.ended-' . $response['body']['pid'];
+        self::assertFileExists($ended, $roadRunner->log());
+        self::assertSame(['work of slow-terminate', 'GET slow-terminate'], $this->collector->spanNames());
+        // the collector names a request after the time it received it
+        $received = (int) basename((string) (glob($this->collector->directory() . '/*') ?: [''])[0]);
+        self::assertLessThan((int) file_get_contents($ended), $received, 'Exported only when the worker ended');
+    }
+
     /**
      * @param array<string, string|null> $environment null removes a setting
-     * @param array<string, int> $pool
+     * @param array<string, mixed> $pool
      */
     private function roadRunner(array $environment = [], array $pool = ['num_workers' => 1]): RoadRunner
     {

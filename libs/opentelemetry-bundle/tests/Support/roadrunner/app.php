@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-// A Symfony application that RoadRunner serves, set up as a service is.
+// A Symfony application that RoadRunner serves, with a runtime and runner of its own, as a service has them.
 
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\Context\Context;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -19,6 +20,11 @@ use Symfony\Component\HttpKernel\KernelEvents;
 $_SERVER['APP_RUNTIME_OPTIONS'] = ['disable_dotenv' => true];
 
 require dirname(__DIR__, 3) . '/vendor/autoload_runtime.php';
+
+// tells a test when the worker ends: what is exported before this was not exported by the end of the process
+register_shutdown_function(static function (): void {
+    file_put_contents(getenv('COLLECTOR_DIRECTORY') . '.ended-' . getmypid(), (string) hrtime(true));
+});
 
 return static function (): HttpKernel {
     $span = static function (string $name): void {
@@ -39,6 +45,13 @@ return static function (): HttpKernel {
                 break;
             case 'slow':
                 sleep(1);
+                break;
+            case 'scopes':
+                // how many scopes are attached while the controller runs
+                $scope = Context::storage()->scope();
+                for ($result['scopes'] = 0; is_object($scope); $result['scopes']++) {
+                    $scope = (new ReflectionProperty($scope, 'previous'))->getValue($scope);
+                }
                 break;
             case 'long':
                 // longer than the batch delay of the SDK, with more spans than its batch
@@ -67,6 +80,10 @@ return static function (): HttpKernel {
         }
     });
     $dispatcher->addListener(KernelEvents::TERMINATE, static function (TerminateEvent $event): void {
+        if ($event->getRequest()->attributes->get('_route') === 'slow-terminate') {
+            // work after the response
+            sleep(2);
+        }
         if ($event->getRequest()->attributes->get('_route') === 'terminate-failure') {
             throw new RuntimeException('terminate listener failed');
         }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Support;
 
-use Keboola\OpenTelemetryBundle\RoadRunner\Runtime;
+use Keboola\OpenTelemetryBundle\Tests\Support\Service\Runtime;
 use RuntimeException;
 
 /**
@@ -20,10 +20,11 @@ class RoadRunner
     private string $address;
     private string $configFile;
     private ?int $exitCode = null;
+    private bool $terminated = false;
 
     /**
      * @param array<string, string> $environment
-     * @param array<string, int> $pool
+     * @param array<string, mixed> $pool
      */
     public function __construct(array $environment, array $pool = ['num_workers' => 1])
     {
@@ -123,6 +124,15 @@ class RoadRunner
     }
 
     /**
+     * Sends SIGTERM without waiting for the end of the server.
+     */
+    public function terminate(): void
+    {
+        $this->terminated = true;
+        proc_terminate($this->process, SIGTERM);
+    }
+
+    /**
      * Stops the server as the end of a pod does, with SIGTERM, and returns its exit code.
      */
     public function stop(): int
@@ -131,7 +141,10 @@ class RoadRunner
             return $this->exitCode;
         }
 
-        proc_terminate($this->process, SIGTERM);
+        // a second signal would make RoadRunner end without waiting for its workers
+        if (!$this->terminated) {
+            $this->terminate();
+        }
         for ($attempt = 0; $attempt < 4000; $attempt++) {
             $status = proc_get_status($this->process);
             if (!$status['running']) {

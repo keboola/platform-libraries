@@ -10,8 +10,8 @@ consumers, and cron or console commands.
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
 - Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
   helpers. The `messenger` settings below are validated, but have no effect.
-- Built: the [RoadRunner runtime](#roadrunner), which exports after each request, and the
-  [unit of work](#units-of-work) for your own worker loop.
+- Built: the export after each [RoadRunner](#roadrunner) request, and the [unit of work](#units-of-work) for your
+  own worker loop.
 - **Not built: the flush after each Symfony Messenger message.** The package exports at the end of a unit of work,
   so a consumer exports only after 2048 spans and when it ends.
 
@@ -77,7 +77,10 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 
 ## What it does
 
-When Composer loads the package, and unless `OTEL_SDK_DISABLED=true`, it:
+When Composer loads the package, it hooks the [RoadRunner worker](#roadrunner) to make each request one unit of
+work. This one happens also with `OTEL_SDK_DISABLED=true`.
+
+Unless `OTEL_SDK_DISABLED=true`, it also:
 
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
 - replaces the `otlp` span exporter of the SDK with one that redacts secrets, makes one attempt of at most 200 ms,
@@ -130,29 +133,30 @@ and Keboola tokens are replaced.
 
 ## RoadRunner
 
-The package has the Symfony runtime and runner for RoadRunner. It handles each request as one
-[unit of work](#units-of-work), which ends after `kernel.terminate`: the response is sent first, then the spans of
-the request are exported ([record 0018](docs/decisions/0018-roadrunner-runtime-and-unit-boundary.md)).
+There is nothing to set up, and you keep your runtime and runner. The package hooks the point where an HTTP worker
+of RoadRunner waits for a request, `HttpWorkerInterface::waitRequest()`, which `PSR7Worker` calls too. So each
+request is one [unit of work](#units-of-work): when the worker asks for the next request, the scopes that the last
+one left are detached and its spans are exported
+([record 0018](docs/decisions/0018-roadrunner-unit-per-request.md)). It detaches the scopes also when the SDK is
+disabled.
 
-1. Require what the runtime uses:
+Your runner:
 
-    ```bash
-    composer require spiral/roadrunner-http:^4.0 nyholm/psr7 symfony/psr-http-message-bridge symfony/runtime
-    ```
+- calls `$kernel->terminate()` before it asks for the next request, also when sending the response failed. The span
+  of a request ends there, and a span that is still open is not exported;
+- needs no export or scope reset of its own. One that calls `forceFlush()` does no harm: nothing is left to send
+  then.
 
-    The runtime supports `spiral/roadrunner-http` 4.0 or newer; older majors are not tested. The higher minimum
-    versions in `require-dev` are for the tests of the package only, not requirements of a service.
+If you replace your runtime with another one and delete yours, update the code that compares `APP_RUNTIME` with your
+class, for example to choose a log handler.
 
-2. Select the runtime in `.rr.yaml`. The front controller of `symfony/runtime` stays as it is.
+Tested with `spiral/roadrunner-http` 4.0.0, 4.2.0 and 4.2.1; older majors are not tested. The package cannot be
+installed with 5.0 or newer until that has been tested. The minimum versions in `require-dev` are for the tests of
+the package only, not requirements of a service.
 
-    ```yaml
-    server:
-        env:
-            - APP_RUNTIME: Keboola\OpenTelemetryBundle\RoadRunner\Runtime
-    ```
-
-3. Delete your own runtime and runner. If your code compares `APP_RUNTIME` with the class of your runtime, for
-   example to choose a log handler, compare it with the class above.
+Not covered: a worker class that implements only `PSR7WorkerInterface` and does not use the HTTP worker of
+RoadRunner, and workers of other RoadRunner plugins, such as jobs or gRPC. Use a [unit of work](#units-of-work)
+there.
 
 A request that ends with the process, for example by `SIGKILL`, by `exec_ttl` or after the grace period of a
 stopped server, loses its spans.
@@ -186,7 +190,8 @@ while ($job = $queue->next()) {
 - ends no span. End your spans before it: a span that is still open stays open;
 - never throws. A second call does nothing.
 
-End nested units in the reverse order of their start. The RoadRunner runtime does all this for requests.
+End nested units in the reverse order of their start. For the requests of a [RoadRunner](#roadrunner) HTTP worker
+the package does all this.
 
 ## Configuration
 

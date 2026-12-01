@@ -61,20 +61,17 @@
         "open-telemetry/opentelemetry-auto-curl": "*",
         "open-telemetry/opentelemetry-auto-doctrine": "*",
         "open-telemetry/opentelemetry-auto-psr18": "*",
-        "open-telemetry/symfony-sdk-bundle": "*"
+        "open-telemetry/symfony-sdk-bundle": "*",
+        "spiral/roadrunner-http": ">=5.0"
     },
     "suggest": {
         "ext-apcu": "Shares the breaker pause across mod_php / FrankenPHP requests",
         "ext-pcntl": "Signal status in the console tracer; SignalExit",
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
-        "nyholm/psr7": "RoadRunner Runner",
         "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",
         "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO and Doctrine DBAL/ORM (^0.6)",
-        "spiral/roadrunner-http": "RoadRunner Runtime and Runner",
         "symfony/console": "Console tracer",
-        "symfony/messenger": "Messenger flush and link",
-        "symfony/psr-http-message-bridge": "RoadRunner Runner",
-        "symfony/runtime": "RoadRunner Runtime"
+        "symfony/messenger": "Messenger flush and link"
     },
     "autoload": {
         "psr-4": {

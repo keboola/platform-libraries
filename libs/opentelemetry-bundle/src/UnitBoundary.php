@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle;
 
+use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
@@ -15,6 +16,8 @@ use Throwable;
  */
 final class UnitBoundary
 {
+    use LogsMessagesTrait;
+
     private bool $ended = false;
 
     private function __construct(private readonly ?ContextStorageScopeInterface $baseline)
@@ -39,6 +42,12 @@ final class UnitBoundary
         try {
             while (($scope = Context::storage()->scope()) !== null && $scope !== $this->baseline) {
                 $scope->detach();
+            }
+            if ($scope === null && $this->baseline !== null) {
+                self::logWarning(
+                    'The scope on which a unit of work began is gone, so all scopes are detached.'
+                    . ' End nested units in the reverse order of their start.',
+                );
             }
         } catch (Throwable) {
             // tracing is best effort

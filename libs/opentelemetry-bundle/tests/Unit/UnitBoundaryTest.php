@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit;
 
 use ArrayObject;
+use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\UnitBoundary;
+use OpenTelemetry\API\Behavior\Internal\Logging;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\Configurator;
@@ -55,6 +57,7 @@ class UnitBoundaryTest extends TestCase
         while (($scope = Context::storage()->scope()) !== null) {
             $scope->detach();
         }
+        Logging::reset();
         parent::tearDown();
     }
 
@@ -95,6 +98,38 @@ class UnitBoundaryTest extends TestCase
         $unit->end();
 
         self::assertSame($baseline, Context::storage()->scope());
+    }
+
+    public function testWarnsWhenTheScopeItBeganOnIsGone(): void
+    {
+        $log = new ArrayLogWriter();
+        Logging::setLogWriter($log);
+        Context::storage()->attach(Context::getCurrent());
+        $outer = UnitBoundary::begin();
+        Context::storage()->attach(Context::getCurrent());
+        $inner = UnitBoundary::begin();
+        $outer->end();
+
+        // out of order: the outer unit has detached the scope that the inner one began on
+        $inner->end();
+
+        self::assertCount(1, $log->records);
+        self::assertSame('warning', $log->records[0]['level']);
+        self::assertStringContainsString('reverse order', (string) json_encode($log->records[0]['message']));
+    }
+
+    public function testSaysNothingWhenUnitsEndInOrder(): void
+    {
+        $log = new ArrayLogWriter();
+        Logging::setLogWriter($log);
+        $outer = UnitBoundary::begin();
+        Context::storage()->attach(Context::getCurrent());
+        $inner = UnitBoundary::begin();
+        Context::storage()->attach(Context::getCurrent());
+        $inner->end();
+        $outer->end();
+
+        self::assertSame([], $log->records);
     }
 
     public function testDetachesEverythingWhenTheUnitBeganWithoutAScope(): void

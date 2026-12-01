@@ -235,6 +235,40 @@ class RoadRunnerTest extends TestCase
         $this->assertIsARoot($spans['GET second']);
     }
 
+    public function testAWorkerStartedAsAConsoleCommandHasASpanPerRequest(): void
+    {
+        $roadRunner = $this->roadRunner(worker: 'console');
+
+        for ($i = 1; $i <= 13; $i++) {
+            $roadRunner->request(
+                match ($i) {
+                    9 => '/handled-failure',
+                    11 => '/failure',
+                    default => '/request-' . $i,
+                },
+                match ($i) {
+                    4 => ['traceparent' => sprintf('00-%s-%s-00', self::UNSAMPLED_TRACE, self::CALLER_SPAN)],
+                    7 => ['traceparent' => sprintf('00-%s-%s-01', self::SAMPLED_TRACE, self::CALLER_SPAN)],
+                    default => [],
+                },
+            );
+        }
+        $this->waitForExports(13);
+        $roadRunner->stop();
+
+        $servers = array_values(array_filter(
+            $this->collector->spans(),
+            static fn(array $span): bool => $span['kind'] === 'SPAN_KIND_SERVER',
+        ));
+        self::assertCount(13, $servers, implode(', ', $this->collector->spanNames()));
+        self::assertNotContains('app:rr-worker', $this->collector->spanNames());
+        // no request is a child of anything but the caller it names
+        self::assertSame(
+            [4 => self::base64(self::CALLER_SPAN), 7 => self::base64(self::CALLER_SPAN)],
+            array_filter(array_combine(range(1, 13), array_column($servers, 'parentSpanId'))),
+        );
+    }
+
     public function testARunnerThatExportsItselfSendsEachRequestOnce(): void
     {
         $roadRunner = $this->roadRunner(['TEST_RUNNER' => 'flushing']);
@@ -322,9 +356,13 @@ class RoadRunnerTest extends TestCase
     /**
      * @param array<string, string|null> $environment null removes a setting
      * @param array<string, mixed> $pool
+     * @param 'app'|'console' $worker
      */
-    private function roadRunner(array $environment = [], array $pool = ['num_workers' => 1]): RoadRunner
-    {
+    private function roadRunner(
+        array $environment = [],
+        array $pool = ['num_workers' => 1],
+        string $worker = 'app',
+    ): RoadRunner {
         return new RoadRunner(
             array_filter(
                 $environment + [
@@ -337,6 +375,7 @@ class RoadRunnerTest extends TestCase
                 static fn(?string $value): bool => $value !== null,
             ),
             $pool,
+            $worker,
         );
     }
 

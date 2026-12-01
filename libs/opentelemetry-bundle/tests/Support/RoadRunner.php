@@ -25,8 +25,9 @@ class RoadRunner
     /**
      * @param array<string, string> $environment
      * @param array<string, mixed> $pool
+     * @param 'app'|'console' $worker the script of tests/Support/roadrunner that the workers run
      */
-    public function __construct(array $environment, array $pool = ['num_workers' => 1])
+    public function __construct(array $environment, array $pool = ['num_workers' => 1], string $worker = 'app')
     {
         $this->address = $this->findFreeAddress();
         $this->configFile = sys_get_temp_dir() . '/rr-' . bin2hex(random_bytes(6)) . '.yaml';
@@ -36,7 +37,7 @@ class RoadRunner
             'rpc' => ['listen' => 'tcp://' . $this->findFreeAddress()],
             'server' => [
                 // the standard output of a worker carries the protocol of RoadRunner
-                'command' => PHP_BINARY . ' -d display_errors=stderr ' . __DIR__ . '/roadrunner/app.php',
+                'command' => PHP_BINARY . ' -d display_errors=stderr ' . __DIR__ . '/roadrunner/' . $worker . '.php',
                 'env' => [['APP_RUNTIME' => Runtime::class]],
             ],
             'logs' => ['level' => 'info', 'mode' => 'production'],

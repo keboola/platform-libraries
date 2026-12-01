@@ -136,6 +136,9 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
         $clientWrapper = $this->initClient();
         $root = $this->temp->getTmpFolder();
         file_put_contents($root . '/upload', 'test');
+        $tag1 = sprintf('%s-tag-1', $this->testFileTag);
+        $tag2 = sprintf('%s-tag-2', $this->testFileTag);
+        $tag3 = sprintf('%s-tag-3', $this->testFileTag);
 
         $reader = new Reader(
             $clientWrapper,
@@ -144,13 +147,13 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
         );
 
         $file1 = new FileUploadOptions();
-        $file1->setTags(['tag-1']);
+        $file1->setTags([$this->testFileTag, $tag1]);
 
         $file2 = new FileUploadOptions();
-        $file2->setTags(['tag-1', 'tag-2']);
+        $file2->setTags([$this->testFileTag, $tag1, $tag2]);
 
         $file3 = new FileUploadOptions();
-        $file3->setTags(['tag-1', 'tag-2', 'tag-3']);
+        $file3->setTags([$this->testFileTag, $tag1, $tag2, $tag3]);
 
         $id1 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file1);
         $id2 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file2);
@@ -163,11 +166,11 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
                 'source' => [
                     'tags' => [
                         [
-                            'name' => 'tag-1',
+                            'name' => $tag1,
                             'match' => 'include',
                         ],
                         [
-                            'name' => 'tag-2',
+                            'name' => $tag2,
                             'match' => 'include',
                         ],
                     ],
@@ -191,6 +194,9 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
         $clientWrapper = $this->initClient();
         $root = $this->temp->getTmpFolder();
         file_put_contents($root . '/upload', 'test');
+        $tag1 = sprintf('%s-tag-1', $this->testFileTag);
+        $tag2 = sprintf('%s-tag-2', $this->testFileTag);
+        $tag3 = sprintf('%s-tag-3', $this->testFileTag);
 
         $reader = new Reader(
             $clientWrapper,
@@ -199,13 +205,13 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
         );
 
         $file1 = new FileUploadOptions();
-        $file1->setTags(['tag-1', 'tag-3']);
+        $file1->setTags([$this->testFileTag, $tag1, $tag3]);
 
         $file2 = new FileUploadOptions();
-        $file2->setTags(['tag-1', 'tag-3']);
+        $file2->setTags([$this->testFileTag, $tag1, $tag3]);
 
         $file3 = new FileUploadOptions();
-        $file3->setTags(['tag-1', 'tag-2', 'tag-3']);
+        $file3->setTags([$this->testFileTag, $tag1, $tag2, $tag3]);
 
         $id1 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file1);
         $id2 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file2);
@@ -218,15 +224,15 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
                 'source' => [
                     'tags' => [
                         [
-                            'name' => 'tag-1',
+                            'name' => $tag1,
                             'match' => 'include',
                         ],
                         [
-                            'name' => 'tag-3',
+                            'name' => $tag3,
                             'match' => 'include',
                         ],
                         [
-                            'name' => 'tag-2',
+                            'name' => $tag2,
                             'match' => 'exclude',
                         ],
                     ],
@@ -250,6 +256,8 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
         $clientWrapper = $this->initClient();
         $root = $this->temp->getTmpFolder();
         file_put_contents($root . '/upload', 'test');
+        $tag1 = sprintf('%s-tag-1', $this->testFileTag);
+        $tag2 = sprintf('%s-tag-2', $this->testFileTag);
 
         $reader = new Reader(
             $clientWrapper,
@@ -258,10 +266,10 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
         );
 
         $file1 = new FileUploadOptions();
-        $file1->setTags(['tag-1', 'tag-2']);
+        $file1->setTags([$this->testFileTag, $tag1, $tag2]);
 
         $file2 = new FileUploadOptions();
-        $file2->setTags(['tag-1', 'tag-2']);
+        $file2->setTags([$this->testFileTag, $tag1, $tag2]);
 
         $id1 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file1);
         $id2 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file2);
@@ -273,11 +281,11 @@ class DownloadFilesTest extends AbstractDownloadFilesTest
                 'source' => [
                     'tags' => [
                         [
-                            'name' => 'tag-1',
+                            'name' => $tag1,
                             'match' => 'include',
                         ],
                         [
-                            'name' => 'tag-2',
+                            'name' => $tag2,
                             'match' => 'include',
                         ],
                     ],

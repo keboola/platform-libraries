@@ -49,6 +49,9 @@ Tested with PHP 8.4, sdk 1.18.0 and 1.17.0, and PHP 8.2 for all but the signals.
   `SIGQUIT` woke up and ended with code 0 and no status. A job in such an image has to be stopped with `SIGTERM`:
   set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` of the pod where the cluster supports it (not
   tested).
+- Amendment (2026-12-01): for an image that also serves requests with Apache or PHP-FPM, set
+  `lifecycle.stopSignal: SIGTERM` on the command and job pods instead of `STOPSIGNAL` in the image. With `SIGTERM`,
+  these servers lose the requests in progress (record [0029](0029-web-server-processes.md)).
 - Symfony Console has the same exposure with its own signal handling: no version up to 8.2 handles `SIGWINCH`, and
   6.4 does not handle `SIGQUIT`.
 - PHP does not tell a shutdown function the exit code. A script that ends with `exit(3)` keeps that code, and its
@@ -88,4 +91,4 @@ Limits:
 
 ## Date
 
-2026-11-30
+2026-11-30, stop signal of an image that also serves requests added 2026-12-01

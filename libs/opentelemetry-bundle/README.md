@@ -1,22 +1,24 @@
 # Keboola OpenTelemetry Bundle
 
-One shared OpenTelemetry package for the PHP services of Keboola: Apache/mod_php, RoadRunner, Symfony Messenger
-consumers, and cron or console commands.
+One shared OpenTelemetry package for the PHP services of Keboola: web requests under Apache with mod_php, PHP-FPM,
+FrankenPHP (classic mode) and RoadRunner, Symfony Messenger consumers, console commands and command line scripts. See
+[Run modes](#run-modes).
 
 ## Status
 
 **0.x, in development. Do not use it in a service yet.**
 
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
-- Built: one export per request under [Apache and PHP-FPM](#apache-and-php-fpm), and a root span with signal handling
-  for [command line scripts](#command-line-scripts).
-- Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
-  helpers.
+- Built: one export per request under [Apache with mod_php](#apache-with-mod_php), [PHP-FPM](#php-fpm),
+  [FrankenPHP](#frankenphp) in classic mode and [RoadRunner](#roadrunner).
+- Built: the export after each [Symfony Messenger](#symfony-messenger) message, the link from the sender of a message
+  to its consumer, and the [unit of work](#units-of-work) for your own worker loop.
+- Built: a root span for [console commands](#console-commands), and one with signal handling for
+  [command line scripts](#command-line-scripts).
+- Built in the Symfony bundle: the trace ids in logs, the services and naming helpers.
 - Built: [spans for your methods](#method-tracing), with `Spans::traceMethod()` and `#[WithSpan]`.
 - Built: a [test case](#check-your-service-for-leaked-secrets) that proves which secrets a service exports.
-- Built: the export after each [RoadRunner](#roadrunner) request and after each
-  [Symfony Messenger](#symfony-messenger) message, the link from the sender of a message to its consumer, and the
-  [unit of work](#units-of-work) for your own worker loop.
+- Not supported yet: the worker mode of FrankenPHP.
 
 ## Design decisions
 
@@ -32,8 +34,8 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 - A PSR-18 HTTP client that the SDK can configure, such as Guzzle or Symfony HttpClient. With another one, the
   export timeout is not applied.
 - Recommended PHP extensions: `protobuf` (makes the export much cheaper, see
-  [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (mod_php and FrankenPHP: shares the
-  pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
+  [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (web servers except RoadRunner: shares
+  the pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
   lost).
 
 ## Service setup
@@ -152,14 +154,97 @@ responsibility.**
 
 [Check your service](#check-your-service-for-leaked-secrets) with secrets of its own.
 
-## RoadRunner
+## Run modes
 
-There is nothing to set up, and you keep your runtime and runner. The package hooks the point where an HTTP worker
-of RoadRunner waits for a request, `HttpWorkerInterface::waitRequest()`, which `PSR7Worker` calls too. So each
-request is one [unit of work](#units-of-work): when the worker asks for the next request, the scopes that the last
-one left are detached and its spans are exported
-([record 0018](docs/decisions/0018-roadrunner-unit-per-request.md)). It detaches the scopes also when the SDK is
-disabled.
+A unit of work is a request, a message or a process. The package exports at its end, with the same exporter, redaction
+and logs in every mode ([record 0002](docs/decisions/0002-one-package-for-every-run-mode.md),
+[record 0012](docs/decisions/0012-export-at-unit-end-with-circuit-breaker.md)). Every mode starts with the
+[service setup](#service-setup).
+
+| Mode | Unit of work | What the service adds |
+|---|---|---|
+| [Apache with mod_php](#apache-with-mod_php) | request | `apcu`, excluded URLs |
+| [PHP-FPM](#php-fpm) | request | `apcu`, excluded URLs, `process_control_timeout` |
+| [FrankenPHP](#frankenphp), classic mode | request | `apcu`, excluded URLs |
+| [RoadRunner](#roadrunner) | request | nothing |
+| [Symfony Messenger](#symfony-messenger) | message | nothing |
+| [Console commands](#console-commands) | command | the list of daemons, `SIGTERM` as stop signal |
+| [Command line scripts](#command-line-scripts) | process | two calls in the script, `SIGTERM` as stop signal |
+| A worker loop of your own | what you mark | [units of work](#units-of-work) |
+
+### Apache with mod_php
+
+**You set up** the [service setup](#service-setup), and in the image and the deployment:
+
+- Install the PHP extension `apcu`. With it, a collector that does not answer delays one request in 30 s by 200 ms.
+  Without it, it delays every request.
+- Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks. For them the SDK is not set up.
+
+**You get** one export for each request, at its end, in the process that served it
+([record 0029](docs/decisions/0029-web-server-processes.md)). Only a request with more than 2048 spans also exports
+during its work. A request that ends with a fatal error is exported with the status ERROR.
+
+The export runs after the application is done, and the client usually waits for it, which takes milliseconds while the
+collector answers. A Symfony response with a `Content-Length` header that `mod_deflate` does not compress reaches the
+client before the export. The process takes its next request only after the export.
+
+A graceful stop (`SIGWINCH`, the stop signal of the official image) finishes the requests in progress and exports
+them. `SIGTERM` loses them.
+
+### PHP-FPM
+
+**You set up** the [service setup](#service-setup), and in the image and the deployment:
+
+- Install the PHP extension `apcu`, as under [mod_php](#apache-with-mod_php).
+- Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks.
+- Keep `clear_env = no`, as in the official image, or PHP does not see the `OTEL_*` variables.
+- Set `process_control_timeout`, which is 0 by default, or a graceful stop loses the requests in progress.
+
+**You get** what [mod_php](#apache-with-mod_php) gives, with two differences
+([record 0029](docs/decisions/0029-web-server-processes.md)):
+
+- A Symfony response reaches the client before the export: `Response::send()` ends the request of the client first. A
+  script that only prints its response still waits. The process takes its next request only after the export.
+- A graceful stop is `SIGQUIT`, the stop signal of the official image.
+
+### FrankenPHP
+
+FrankenPHP in **classic mode** (`php_server` without a worker script) starts a new script for every request, in
+threads of one process.
+
+**You set up** the [service setup](#service-setup), and in the image and the deployment:
+
+- Install the PHP extensions in the FrankenPHP image, for example with its `install-php-extensions`. FrankenPHP uses
+  a thread-safe (ZTS) PHP: `opentelemetry` 1.5.0, `apcu` 5.1.28 and `protobuf` 5.36.2 build and work there.
+- Install `apcu`. All threads share the pause of the export through it: a collector that does not answer delays one
+  request in 30 s by 200 ms. Without it, it delays every request.
+- Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks.
+
+**You get** one export for each request, at its end, as under mod_php, and the status ERROR after a fatal error
+([record 0029](docs/decisions/0029-web-server-processes.md)). Differences from mod_php:
+
+- A Symfony response reaches the client before the export, compressed or not, because FrankenPHP provides
+  `fastcgi_finish_request()`, which Symfony calls. A script that only prints its response waits for the export.
+- A thread takes its next request only after the export. Count that time when you choose the number of threads.
+- `php_ini` of the Caddyfile counts as php.ini for the [`#[WithSpan]` settings](#withspan). There is no `php_value`.
+- `SIGTERM` and `SIGINT` finish the request in progress and export it. `SIGQUIT` loses it.
+
+**Not supported yet: worker mode.** The above relies on PHP ending the script after each request. A worker script
+serves many requests in one run of PHP, as a RoadRunner worker does, so it needs a hook that resets the scopes and
+exports after each request, as the package has for [RoadRunner](#roadrunner). The package has no such hook for
+FrankenPHP, and this mode is not tested.
+
+Commands of a FrankenPHP image run in its command line PHP, see [Console commands](#console-commands).
+
+### RoadRunner
+
+**You set up** nothing: you keep your runtime and runner.
+
+**You get** one [unit of work](#units-of-work) for each request. The package hooks the point where an HTTP worker of
+RoadRunner waits for a request, `HttpWorkerInterface::waitRequest()`, which `PSR7Worker` calls too: when the worker
+asks for the next request, the scopes that the last one left are detached and its spans are exported
+([record 0018](docs/decisions/0018-roadrunner-unit-per-request.md)). The package detaches the scopes also when the
+SDK is disabled.
 
 A worker that runs as a console command needs no setup either: it gets no
 [console root span](#console-commands).
@@ -191,6 +276,110 @@ stopped server, loses its spans.
 An export takes place between two requests of a worker, so the next request of that worker can wait for it. A
 request with more than 2048 spans exports during the request too. With a collector that does not answer, a worker
 waits 200 ms once in 30 s.
+
+### Symfony Messenger
+
+**You set up** nothing beyond the [service setup](#service-setup): you keep your transports and serializers.
+
+**You get** one [unit of work](#units-of-work) for each message. After each message of a `messenger:consume` worker,
+the scopes that the message left are detached and its spans are exported
+([record 0031](docs/decisions/0031-messenger-unit-per-message.md)). A worker loop of your own, without the Messenger
+worker, needs a [unit of work](#units-of-work).
+
+**The consumer continues the trace of the sender**
+([record 0019](docs/decisions/0019-messenger-trace-context-in-headers.md)):
+
+- The package wraps the serializer of every transport of `framework.messenger.transports`. It adds the W3C
+  `traceparent` and `tracestate` of the sender to the headers of the message.
+- On the consumer, the `CONSUME` span of the instrumentation is a child of the span of the sender. Retries and the
+  failure transport stay in the same trace.
+- A consumer without the package ignores the headers: deploy producers and consumers in any order, and roll back
+  without losing messages.
+- A message without the headers starts a new trace.
+- With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
+
+Check these before you use the package:
+
+- A transport that sends only the body of a message drops the headers: every message starts a new trace. Nothing
+  warns about it.
+- A serializer of your own is wrapped too. A result without a string `body`, or with `headers` that are no array, is
+  left alone.
+- **SQS FIFO queue with Symfony 6.4 or 7.4:** without a deduplication id of your own, the transport makes one from
+  the body and the headers, so with the headers of the package identical messages are no longer deduplicated. Add an
+  `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
+  all transports.
+- **SQS** allows 10 message attributes, and each header of a message is one.
+- **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
+  spans are not exported after each message. A warning of PHP about the OpenTelemetry context in a fiber was seen in
+  one setup, also without these two features. Its source was not traced.
+- **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
+  acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
+- While you move from dd-trace-php 1.5 or newer: the consumer also reads the context that a producer with that
+  tracer sends, until all producers are moved.
+
+### Console commands
+
+**You set up** the [service setup](#service-setup), the list of your daemons and the stop signal of the container,
+both below.
+
+**You get** a root span of kind `SERVER` for every console command, named after the command, with its exit code
+(`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
+([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
+ends are ERROR too.
+
+**A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
+`SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
+`SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
+The official FrankenPHP image names no stop signal, so its containers get `SIGTERM`.
+Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. With a
+signal that nothing handles, a command that is killed exports no spans.
+
+No root is started for:
+
+- long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
+  service there**, otherwise all its work ends up in one trace;
+- every command in a [RoadRunner](#roadrunner) worker, which RoadRunner marks with the environment variable
+  `RR_MODE`. A process that a worker starts inherits it, so its commands get no root either;
+- `cache:*` and `assets:*`;
+- a command that runs while a span is already active, such as a command run by a command, or a process that started
+  its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
+  instrumentation created that span.
+
+### Command line scripts
+
+**You set up** the [service setup](#service-setup) and the two calls below, in a script without Symfony Console or a
+job that runs in its own container. **You get** one root span for the process, exported when the process ends.
+
+```php
+require __DIR__ . '/vendor/autoload.php';
+
+use Keboola\OpenTelemetryBundle\Process\ProcessSpan;
+use Keboola\OpenTelemetryBundle\Process\SignalExit;
+
+SignalExit::install();
+$span = ProcessSpan::start('import-data');
+```
+
+- `ProcessSpan::start()` starts the root span of the process. It continues the trace of the environment variables
+  `TRACEPARENT` and `TRACESTATE`, if whoever started the process set them. A second argument, such as
+  `['traceparent' => $traceParent]`, wins over them. You do not end the span.
+- `SignalExit::install()` is only for scripts that handle no signals. On `SIGTERM` or `SIGINT` the script ends with
+  the code 143 or 130, and its spans are exported with the status ERROR. `finally` blocks do not run. It needs the
+  PHP extension `pcntl`. Without it, it returns `false` and logs a warning, and a signal loses the spans. Do not use
+  it in Symfony Console commands or Messenger consumers.
+- `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
+  runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
+  `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
+  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. Otherwise a stopped job
+  loses its spans, or ends as if it had succeeded. The same holds for Symfony Console commands, which handle no
+  `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
+- A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
+- A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
+  it on: set the status on `$span` before `exit()` where it matters.
+- Spans made in your shutdown functions belong to the process span. A shutdown function that throws, calls `exit()`
+  or ends in a fatal error stops the export: all spans of the process are lost.
+
+[Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
 
 ## Units of work
 
@@ -250,71 +439,6 @@ When the container is built, the package logs a warning if the PHP extension `pr
 `guzzlehttp/guzzle` is installed without `open-telemetry/opentelemetry-auto-guzzle`, and if php.ini turns off
 [`#[WithSpan]`](#withspan) while a service class uses it. The build reads the php.ini of the command line, which can
 differ from the one of the web server.
-
-## Console commands
-
-Every console command gets a root span of kind `SERVER`, named after the command, with its exit code
-(`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
-([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
-ends are ERROR too.
-
-**A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
-`SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
-`SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
-Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. With a
-signal that nothing handles, a command that is killed exports no spans.
-
-No root is started for:
-
-- long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
-  service there**, otherwise all its work ends up in one trace;
-- every command in a [RoadRunner](#roadrunner) worker, which RoadRunner marks with the environment variable
-  `RR_MODE`. A process that a worker starts inherits it, so its commands get no root either;
-- `cache:*` and `assets:*`;
-- a command that runs while a span is already active, such as a command run by a command, or a process that started
-  its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
-  instrumentation created that span.
-
-## Symfony Messenger
-
-Install the package as in [Service setup](#service-setup). There is nothing else to set up: you keep your
-transports and serializers.
-
-**Each message is one [unit of work](#units-of-work).** After each message of a `messenger:consume` worker, the
-scopes that the message left are detached and its spans are exported
-([record 0031](docs/decisions/0031-messenger-unit-per-message.md)). A worker loop of your own, without the Messenger
-worker, needs a [unit of work](#units-of-work).
-
-**The consumer continues the trace of the sender**
-([record 0019](docs/decisions/0019-messenger-trace-context-in-headers.md)):
-
-- The package wraps the serializer of every transport of `framework.messenger.transports`. It adds the W3C
-  `traceparent` and `tracestate` of the sender to the headers of the message.
-- On the consumer, the `CONSUME` span of the instrumentation is a child of the span of the sender. Retries and the
-  failure transport stay in the same trace.
-- A consumer without the package ignores the headers: deploy producers and consumers in any order, and roll back
-  without losing messages.
-- A message without the headers starts a new trace.
-- With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
-
-Check these before you use the package:
-
-- A transport that sends only the body of a message drops the headers: every message starts a new trace. Nothing
-  warns about it.
-- A serializer of your own is wrapped too. A result without a string `body`, or with `headers` that are no array, is
-  left alone.
-- **SQS FIFO queue with Symfony 6.4 or 7.4:** without a deduplication id of your own, the transport makes one from
-  the body and the headers, so with the headers of the package identical messages are no longer deduplicated. Add an
-  `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
-  all transports.
-- **SQS** allows 10 message attributes, and each header of a message is one.
-- **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
-  spans are not exported after each message. A warning of PHP about the OpenTelemetry context in a fiber was seen in
-  one setup, also without these two features. Its source was not traced.
-- **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
-  acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
-- While you move from dd-trace-php 1.5 or newer: the consumer also reads the context that a producer with that
-  tracer sends, until all producers are moved.
 
 ## Services
 
@@ -510,59 +634,6 @@ class MyFormatter extends JsonFormatter
     }
 }
 ```
-
-## Apache and PHP-FPM
-
-Install the package as in [Service setup](#service-setup). There is nothing else to set up. Each request makes one
-export, at its end ([record 0029](docs/decisions/0029-web-server-processes.md)). Only a request with more than 2048
-spans also exports during its work. A request that ends with a fatal error is exported with the status ERROR.
-
-In the image and the deployment:
-
-- Install the PHP extension `apcu`. With it, a collector that does not answer delays one request in 30 s by 200 ms.
-  Without it, it delays every request.
-- Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks. For them the SDK is not set up.
-- PHP-FPM: keep `clear_env = no`, as in the official image, or PHP does not see the `OTEL_*` variables. Set
-  `process_control_timeout`, which is 0 by default, or a graceful stop loses the requests in progress.
-
-The export runs after the application is done. Under PHP-FPM a Symfony response reaches the client before it. Under
-mod_php the client usually waits for it, which takes milliseconds while the collector answers. Under both, the PHP
-process takes its next request only after the export.
-
-## Command line scripts
-
-For a script without Symfony Console, or a job that runs in its own container:
-
-```php
-require __DIR__ . '/vendor/autoload.php';
-
-use Keboola\OpenTelemetryBundle\Process\ProcessSpan;
-use Keboola\OpenTelemetryBundle\Process\SignalExit;
-
-SignalExit::install();
-$span = ProcessSpan::start('import-data');
-```
-
-- `ProcessSpan::start()` starts the root span of the process. It continues the trace of the environment variables
-  `TRACEPARENT` and `TRACESTATE`, if whoever started the process set them. A second argument, such as
-  `['traceparent' => $traceParent]`, wins over them. You do not end the span.
-- `SignalExit::install()` is only for scripts that handle no signals. On `SIGTERM` or `SIGINT` the script ends with
-  the code 143 or 130, and its spans are exported with the status ERROR. `finally` blocks do not run. It needs the
-  PHP extension `pcntl`. Without it, it returns `false` and logs a warning, and a signal loses the spans. Do not use
-  it in Symfony Console commands or Messenger consumers.
-- `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
-  runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
-  `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
-  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. Otherwise a stopped job
-  loses its spans, or ends as if it had succeeded. The same holds for Symfony Console commands, which handle no
-  `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
-- A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
-- A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
-  it on: set the status on `$span` before `exit()` where it matters.
-- Spans made in your shutdown functions belong to the process span. A shutdown function that throws, calls `exit()`
-  or ends in a fatal error stops the export: all spans of the process are lost.
-
-[Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
 
 ## Check your service for leaked secrets
 

@@ -7,12 +7,14 @@ namespace Keboola\OpenTelemetryBundle\Tests\Web;
 use Generator;
 use Keboola\OpenTelemetryBundle\Tests\Support\ApacheServer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use Keboola\OpenTelemetryBundle\Tests\Support\FrankenPhpServer;
+use Keboola\OpenTelemetryBundle\Tests\Support\PhpWebServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * The settings of #[WithSpan] that a web server gives to PHP, which get_cfg_var() does not see (record 0011).
  */
-class WithSpanSettingsTest extends ApacheTestCase
+class WithSpanSettingsTest extends WebServerTestCase
 {
     private const ENABLED = 'opentelemetry.attr_hooks_enabled';
     private const PRE = 'opentelemetry.attr_pre_handler_function';
@@ -70,6 +72,45 @@ class WithSpanSettingsTest extends ApacheTestCase
         }
     }
 
+    public static function frankenPhpSettingProvider(): Generator
+    {
+        yield 'no setting' => [[], [], self::OWN_HANDLERS, self::PACKAGE_SCOPE];
+        yield 'php_ini of the Caddyfile Off wins' => [[[self::ENABLED, 'Off']], [], self::OWN_HANDLERS, null];
+        yield 'php_ini of the Caddyfile of a handler' => [
+            [[self::PRE, self::SDK_HANDLERS[0]]],
+            [],
+            self::SDK_HANDLERS,
+            self::SDK_SCOPE,
+        ];
+        yield 'an ini file Off wins' => [[], [self::ENABLED . '=Off'], self::OWN_HANDLERS, null];
+    }
+
+    /**
+     * Both ways to set PHP under FrankenPHP count as php.ini: the package keeps what they set, and warns of nothing.
+     *
+     * @param list<array{string, string}> $phpIni
+     * @param list<string> $iniSettings
+     * @param list<string> $handlers
+     * @param string|null $scope of the span of the marked method, null for none
+     */
+    #[DataProvider('frankenPhpSettingProvider')]
+    public function testKeepsTheSettingsOfFrankenPhp(
+        array $phpIni,
+        array $iniSettings,
+        array $handlers,
+        ?string $scope,
+    ): void {
+        $collector = new Collector();
+        $server = new FrankenPhpServer(
+            self::tracing($collector->url()),
+            $iniSettings,
+            threads: 1,
+            phpIni: $phpIni,
+        );
+
+        $this->assertWithSpanInTwoRequests($server, $collector, $handlers, $scope, false);
+    }
+
     /**
      * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
      * @param list<array{'php_value'|'php_admin_value', string, string}> $settings
@@ -92,6 +133,19 @@ class WithSpanSettingsTest extends ApacheTestCase
             phpSettings: $settings,
         );
 
+        $this->assertWithSpanInTwoRequests($server, $collector, $handlers, $scope, $warns);
+    }
+
+    /**
+     * @param list<string> $handlers
+     */
+    private function assertWithSpanInTwoRequests(
+        PhpWebServer $server,
+        Collector $collector,
+        array $handlers,
+        ?string $scope,
+        bool $warns,
+    ): void {
         // the second request of the process shows what the first one has left
         foreach ([1, 2] as $request) {
             $response = $this->get($server, '/with-span');

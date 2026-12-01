@@ -65,7 +65,7 @@ jobs:
         run: docker compose logs
 
   web:
-    name: Apache and PHP-FPM
+    name: Web servers
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

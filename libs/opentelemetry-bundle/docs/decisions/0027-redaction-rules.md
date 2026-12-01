@@ -85,7 +85,8 @@ Local harnesses with auto-guzzle 1.5.x, auto-symfony 1.7.x, auto-pdo 0.6.0, sdk 
 - The canary run of the library (record [0032](0032-seeded-canary-test-case.md)) plants secrets in every run mode, on
   MySQL 8.0, and lists each limit below that it plants as a known leak that must still happen.
 - In a web request, the SDK reports `argv[0]` as `process.command`, which holds the query string when PHP has
-  `register_argc_argv` on (its default without a `php.ini`). Seen with the built-in web server.
+  `register_argc_argv` on (its default without a `php.ini`). Seen with the built-in web server, mod_php and
+  FrankenPHP 1.14.0.
 
 Costs:
 

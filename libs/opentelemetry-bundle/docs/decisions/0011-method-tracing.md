@@ -86,6 +86,10 @@ default. It does not see the settings of a web server. Measured under mod_php an
 Without the last rule, one handler of the API and one of the package were in use, and every marked call left its span
 current.
 
+FrankenPHP 1.14.0 in classic mode has `php_ini` of the Caddyfile instead of these two, and it counts as php.ini: with
+the switch Off there, no span was made; with one handler named there, both handlers of the API stayed in use. No
+warning was logged. The switch Off in an ini file was kept too.
+
 **Off while tracing is off.** `OTEL_PHP_AUTOLOAD_ENABLED` is the switch of a deployment. With the attributes on and no
 SDK, each marked call still cost about 4 µs.
 

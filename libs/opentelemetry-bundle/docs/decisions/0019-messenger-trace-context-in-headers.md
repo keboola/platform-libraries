@@ -96,11 +96,11 @@ Limits:
   `symfony/amazon-sqs-messenger`
   [6.4.51, `Transport/Connection.php` line 383](https://github.com/symfony/amazon-sqs-messenger/blob/v6.4.51/Transport/Connection.php#L383),
   [7.4.24, line 440](https://github.com/symfony/amazon-sqs-messenger/blob/v7.4.24/Transport/Connection.php#L440).
-  Each send has another `traceparent`, so two identical messages are no longer deduplicated. Set an own
-  deduplication id with that stamp, or turn the propagation off. 8.2.0 makes a random id
+  Each send has another `traceparent`, so two identical messages are no longer deduplicated. The service sets its
+  own deduplication id with that stamp, or `messenger.propagation: false`, which turns the propagation off for all
+  its transports; there is no setting for one transport. 8.2.0 makes a random id
   ([line 550](https://github.com/symfony/amazon-sqs-messenger/blob/v8.2.0/Transport/Connection.php#L550)), so it
-  deduplicates no identical messages by itself. This was read in the code, not tested against a queue. There is no
-  setting that turns the propagation off for one transport only.
+  deduplicates no identical messages by itself. This was read in the code, not tested against a queue.
 - **Azure Service Bus** with the HTTP client of Symfony: the HttpClient instrumentation writes its own `traceparent`
   into the request, over the header of the package. The parent of `CONSUME` is then the HTTP span of the send, in the
   same trace (seen with the prototype).

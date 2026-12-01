@@ -57,6 +57,38 @@ class RequestTest extends ApacheTestCase
     }
 
     /**
+     * The package turns #[WithSpan] on while Composer loads it, which in a web server is in every request.
+     *
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     */
+    #[DataProvider('sapiProvider')]
+    public function testTracesAMarkedMethodInEveryRequestOfAProcess(string $sapi): void
+    {
+        $collector = new Collector();
+        $server = new ApacheServer($sapi, self::tracing($collector->url()), processes: 1);
+
+        foreach ([1, 2] as $request) {
+            $response = $this->get($server, '/with-span');
+            self::assertSame(200, $response['status'], $response['body'] . $server->log());
+            $this->waitForExports($collector, $request);
+        }
+
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['GET /with-span', 'attribute work', 'GET /with-span', 'attribute work'],
+            array_column($spans, 'name'),
+        );
+        foreach ($spans as $span) {
+            if ($span['name'] !== 'attribute work') {
+                continue;
+            }
+            self::assertSame('keboola.opentelemetry_bundle.with_span', $span['scope']);
+            self::assertSame('the work failed', $span['status']['message'] ?? null);
+        }
+        self::assertStringNotContainsString('OpenTelemetry', $server->log());
+    }
+
+    /**
      * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
      */
     #[DataProvider('sapiProvider')]

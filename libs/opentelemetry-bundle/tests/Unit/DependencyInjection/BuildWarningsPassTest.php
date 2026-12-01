@@ -7,6 +7,8 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\DependencyInjection;
 use Generator;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\BuildWarningsPass;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Import;
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Job as MarkedService;
 use Keboola\OpenTelemetryBundle\Tests\Unit\TestKernel;
 use OpenTelemetry\API\Behavior\Internal\Logging;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -68,6 +70,66 @@ class BuildWarningsPassTest extends TestCase
         self::assertSame(
             array_fill(0, count($expected), 'warning'),
             array_column($this->log->records, 'level'),
+        );
+    }
+
+    public static function attributeUseProvider(): Generator
+    {
+        yield 'a marked method' => [MarkedService::class, true];
+        yield 'a method marked on an interface' => [Import::class, true];
+        yield 'no marked method' => [ServiceConsumer::class, false];
+        yield 'a class from a parameter' => ['%marked_class%', true];
+        yield 'a class that does not exist' => ['App\Missing', false];
+    }
+
+    #[DataProvider('attributeUseProvider')]
+    public function testWarnsWhenAServiceUsesWithSpanAndPhpIniTurnsItOff(string $class, bool $warns): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('marked_class', MarkedService::class);
+        $container->register('first', $class);
+        $container->register('second', $class);
+
+        $this->pass(turnedOff: true)->process($container);
+
+        $messages = array_column($this->log->records, 'message');
+        self::assertCount($warns ? 1 : 0, $messages);
+        if ($warns) {
+            self::assertIsString($messages[0]);
+            self::assertStringStartsWith(
+                'php.ini turns opentelemetry.attr_hooks_enabled off: #[WithSpan] makes no spans, for example on ',
+                $messages[0],
+            );
+        }
+    }
+
+    public function testDoesNotWarnAboutWithSpanWhenItIsOn(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('marked', MarkedService::class);
+
+        $this->pass(turnedOff: false)->process($container);
+
+        self::assertSame([], $this->log->records);
+    }
+
+    public function testIgnoresAbstractAndClasslessDefinitions(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('abstract', MarkedService::class)->setAbstract(true);
+        $container->register('synthetic')->setSynthetic(true);
+
+        $this->pass(turnedOff: true)->process($container);
+
+        self::assertSame([], $this->log->records);
+    }
+
+    private function pass(bool $turnedOff): BuildWarningsPass
+    {
+        return new BuildWarningsPass(
+            static fn(): bool => true,
+            static fn(): bool => false,
+            static fn(): bool => $turnedOff,
         );
     }
 

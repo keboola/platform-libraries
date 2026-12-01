@@ -69,6 +69,38 @@ class RoadRunnerTest extends TestCase
         self::assertNotSame(self::base64(self::UNSAMPLED_TRACE), $next['traceId']);
     }
 
+    public function testTracesTheMethodsOfEveryRequestUnderItsOwnRoot(): void
+    {
+        $roadRunner = $this->roadRunner();
+
+        $statuses = [];
+        foreach (['/traced', '/traced-leak', '/traced'] as $index => $path) {
+            $statuses[] = $roadRunner->request($path)['status'];
+            $this->waitForExports($index + 1);
+        }
+        $roadRunner->stop();
+
+        self::assertSame([200, 500, 200], $statuses);
+        $spans = $this->collector->spans();
+        $servers = array_values(array_filter($spans, static fn(array $span): bool => $span['name'] === 'GET traced'));
+        $marked = array_values(array_filter($spans, static fn(array $span): bool => $span['name'] === 'marked step'));
+        $traced = array_values(array_filter($spans, static fn(array $span): bool => $span['name'] === 'traced step'));
+        self::assertCount(2, $servers, implode(', ', $this->collector->spanNames()));
+        self::assertCount(2, $marked);
+        self::assertCount(2, $traced);
+        // also the request after the one that left a scope
+        foreach ($servers as $i => $server) {
+            $this->assertIsARoot($server);
+            self::assertSame($server['spanId'], $marked[$i]['parentSpanId']);
+            self::assertSame('SPAN_KIND_PRODUCER', $marked[$i]['kind']);
+            self::assertSame($marked[$i]['spanId'], $traced[$i]['parentSpanId']);
+            self::assertSame('SPAN_KIND_INTERNAL', $traced[$i]['kind']);
+        }
+        self::assertNotSame($servers[0]['traceId'], $servers[1]['traceId']);
+        $failed = array_column($spans, null, 'name')['attribute work'];
+        self::assertSame('the work failed', $failed['status']['message'] ?? null);
+    }
+
     public static function failureProvider(): Generator
     {
         yield 'an exception that the application answers' => ['handled-failure'];

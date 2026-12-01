@@ -29,6 +29,10 @@ How the check reads the namespaces:
 
 The naming helpers `Attr::app()` and `SpanName::known()` follow rules 3 and 4.
 
+`app_name` is required, one line of the bundle configuration. The prefix belongs to the code, so it is not taken from
+`service.name`, as one codebase runs as several services, such as an API and a consumer, and not from
+`service.namespace`, which holds the Kubernetes namespace.
+
 ## Why
 
 - A renamed contrib span depends on the order of hooks and changes under dashboards without notice.
@@ -46,7 +50,11 @@ Limits:
 - 50 of the 83 namespaces, such as `app`, `cloud` and `k8s`, are only in `TraceAttributes` and `ResourceAttributes`.
   The package marks both as archived (schema 1.32.0). A release without them would shrink the check, and the tests
   of the library would fail.
-- The PHP package does not hold the whole attribute registry, so a namespace can be missing.
+- The PHP package does not hold the whole attribute registry, so a namespace can be missing. Against the model of
+  [semantic-conventions v1.45.0](https://github.com/open-telemetry/semantic-conventions/tree/v1.45.0/model),
+  deprecated files included, the check reads 83 of 93 namespaces. It misses `dotnet`, `hw`, `nfs`, `nodejs`,
+  `onc_rpc`, `openshift`, `pprof` and `profile`, and `mcp` and `openai`, which only deprecated files hold. No list of
+  them is kept by hand.
 - A new version of the package can add a namespace that an application already uses. Its next build then fails.
 
 ## Alternatives rejected

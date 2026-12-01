@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 // The kernel of the application that RoadRunner serves, as a factory.
 
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Command;
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Step;
+use Keboola\OpenTelemetryBundle\Tracing\Spans;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\Context\Context;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -18,6 +21,13 @@ use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 return static function (): HttpKernel {
+    // while the application starts, as a service registers it
+    Spans::traceMethod(
+        Step::class,
+        'traced',
+        static fn(): array => ['name' => 'traced step'],
+    );
+
     $span = static function (string $name): void {
         Globals::tracerProvider()->getTracer('test')->spanBuilder($name ?: 'unnamed')->startSpan()->end();
     };
@@ -36,6 +46,13 @@ return static function (): HttpKernel {
                 break;
             case 'slow':
                 sleep(1);
+                break;
+            case 'traced':
+                (new Step())->marked('request');
+                break;
+            case 'traced-leak':
+                // leaks a scope and throws
+                (new Command())->marked('leak and throw');
                 break;
             case 'scopes':
                 // how many scopes are attached while the controller runs

@@ -36,6 +36,25 @@ class ShutdownSpanCloser
     }
 
     /**
+     * The description given to failOpenSpans(), if any.
+     */
+    public static function pendingFailure(): ?string
+    {
+        return self::$failure;
+    }
+
+    /**
+     * "PHP fatal error <type>" when the last error of the process was a fatal one, null otherwise.
+     */
+    public static function fatalError(): ?string
+    {
+        // only the type: the message of the error can hold anything
+        $type = self::FATAL_ERRORS[error_get_last()['type'] ?? 0] ?? null;
+
+        return $type !== null ? 'PHP fatal error ' . $type : null;
+    }
+
+    /**
      * Must be called before the SDK builds its providers: shutdown functions run in the order of their
      * registration, and the SDK queues its export from its own.
      */
@@ -43,9 +62,8 @@ class ShutdownSpanCloser
     {
         register_shutdown_function(static function (): void {
             self::$shuttingDown = true;
-            // only the type: the message of the error can hold anything. Read now, because a shutdown function
-            // of the application can replace the last error.
-            $fatalError = self::FATAL_ERRORS[error_get_last()['type'] ?? 0] ?? null;
+            // read now, because a shutdown function of the application can replace the last error
+            $fatalError = self::fatalError();
             // queued again, to run after the shutdown functions that the application has registered, and still
             // before the SDK exports
             register_shutdown_function(self::closeSpans(...), $fatalError);
@@ -63,7 +81,7 @@ class ShutdownSpanCloser
     private static function closeSpans(?string $fatalError): void
     {
         try {
-            $failure = $fatalError !== null ? 'PHP fatal error ' . $fatalError : self::$failure;
+            $failure = $fatalError ?? self::$failure;
 
             while (($scope = Context::storage()->scope()) !== null) {
                 $span = Span::fromContext($scope->context());

@@ -60,6 +60,12 @@ Input/output mapping libraries use `staging-provider` to configure their strateg
 ```
 Dependencies between libraries use `"*@dev"` to always use the local version.
 
+## Configuration Schema Changes
+
+A new key in the `input-mapping` or `output-mapping` configuration tree gets no default in the schema: services
+still on an older library reject every job configuration that carries it. Read
+[`docs/job-configuration.md`](docs/job-configuration.md) before changing `libs/{input,output}-mapping/src/Configuration/`.
+
 ## Agent Guidance Files
 
 Each library has a `libs/<lib>/AGENTS.md` covering its architecture, commands and gotchas, plus a `libs/<lib>/CLAUDE.md` that only points at it. The tool-neutral `AGENTS.md` name is what Codex, Cursor, Gemini CLI and others look for; the `CLAUDE.md` files exist so Claude Code finds them too. This file is the root equivalent, and the root `CLAUDE.md` is its pointer.
@@ -223,7 +229,7 @@ CI runs on **GitHub Actions**: test the affected libraries on every push to any 
 
 ### Components
 
-- **Per-library test workflows** — `.github/workflows/lib-<lib>.yml` (`on: workflow_call`). Most run a single `composer ci` job in `dev-<lib>`. Special cases: `input-mapping`/`output-mapping` have multi-suite jobs (cs / AWS / Azure / BigQuery) + a `concurrency: { group: <lib>-lock, cancel-in-progress: false }` mutex against shared Storage projects; `k8s-client`/`messenger-bundle` provision Terraform; `logging-bundle` runs a Symfony 6.4/7.2 matrix on `dev81`/`dev83`; `opentelemetry-bundle` runs a PHP × Symfony unit matrix plus an integration job, on images built from its own `libs/opentelemetry-bundle/docker/Dockerfile`. All per-lib workflows carry the same `<lib>-lock` concurrency group; all steps and (for the multi-suite ones) jobs have human-readable names.
+- **Per-library test workflows** — `.github/workflows/lib-<lib>.yml` (`on: workflow_call`). Most run a single `composer ci` job in `dev-<lib>`. Special cases: `input-mapping`/`output-mapping` have multi-suite jobs (cs / AWS / Azure / BigQuery) + a `concurrency: { group: <lib>-lock, cancel-in-progress: false }` mutex against shared Storage projects; `k8s-client`/`messenger-bundle` provision Terraform; `logging-bundle` runs a Symfony 6.4/7.2 matrix on `dev81`/`dev83`; `opentelemetry-bundle` runs a PHP × Symfony unit matrix, an integration job and an Apache and PHP-FPM job, on images built from its own `libs/opentelemetry-bundle/docker/Dockerfile`. All per-lib workflows carry the same `<lib>-lock` concurrency group; all steps and (for the multi-suite ones) jobs have human-readable names.
 - **Tag releases** — `.github/workflows/release.yml` (`on: push: tags: ['*/*']`). **One job** that derives the library from the tag (`<lib>/<version>` → `<lib>`), skips cleanly if it is not a library dir, publishes via the same composite action, and then creates the GitHub release. **No tests run on a tag** (the code was already tested on the branch); tag → publish only. The `<lib>/` prefix is stripped, so `output-mapping/1.2.3` becomes `1.2.3` in the standalone repo.
 - **`split-library` composite action** — `.github/actions/split-library`. Takes a single `library` input, resolves the target repo name via `bin/target-repo.sh`, mints a short-lived GitHub App installation token scoped to that one repo via `actions/create-github-app-token`, and calls `bin/split-repo.sh`.
 - **`bin/target-repo.sh`** — maps a library dir to its standalone repo name. The **6 dir≠repo exceptions** live here and nowhere else: `apps-api-client→apps-api-php-client`, `git-service-api-client→git-service-php-api-client`, `key-generator→php-key-generator`, `query-service-api-client→query-service-api-php-client`, `sandboxes-service-api-client→sandboxes-service-api-php-client`, `vault-api-client→vault-api-php-client`; all others repo == dir. Both publishing actions call it.

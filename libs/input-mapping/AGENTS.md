@@ -24,6 +24,12 @@ into it on every green build and force-pushes the result, so any commit made the
 - Monorepo-wide conventions (Docker-based dev workflow, coding standards, CI layout) are in the monorepo's
   root `AGENTS.md`.
 
+## Configuration schema changes
+
+A new key under `src/Configuration/` gets no default in the schema (`defaultValue()`, `addDefaultsIfNotSet()`, a
+new `prototype()` list): services still on an older library reject every configuration that carries it. Rules:
+https://github.com/keboola/platform-libraries/blob/main/docs/job-configuration.md
+
 ## Commands
 
 Docker service `dev-input-mapping` (PHP 8.2). Beyond what the README lists:

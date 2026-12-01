@@ -31,6 +31,8 @@ class ApacheServer
      * @param int $processes the PHP processes that serve requests
      * @param bool $newProcessPerRequest each request gets a PHP process that has served none
      * @param int $fpmStopSeconds `process_control_timeout` of PHP-FPM, which is 0 by default
+     * @param list<array{'php_value'|'php_admin_value', string, string}> $phpSettings settings of the web server,
+     *     of the Apache configuration or of the FPM pool: directive, name and value
      */
     public function __construct(
         private readonly string $sapi,
@@ -40,6 +42,7 @@ class ApacheServer
         bool $newProcessPerRequest = false,
         bool $fpmClearsEnvironment = false,
         int $fpmStopSeconds = 0,
+        array $phpSettings = [],
     ) {
         $filesystem = new Filesystem();
         $this->directory = sys_get_temp_dir() . '/apache-' . bin2hex(random_bytes(6));
@@ -74,6 +77,10 @@ class ApacheServer
                 'clear_env = ' . ($fpmClearsEnvironment ? 'yes' : 'no'),
                 'catch_workers_output = yes',
                 'decorate_workers_output = no',
+                ...array_map(
+                    static fn(array $setting): string => sprintf('%s[%s] = %s', ...$setting),
+                    $phpSettings,
+                ),
             ]) . "\n");
             $this->start(
                 self::FPM,
@@ -100,6 +107,10 @@ class ApacheServer
                 '<FilesMatch "\.php$">',
                 'SetHandler application/x-httpd-php',
                 '</FilesMatch>',
+                ...array_map(
+                    static fn(array $setting): string => implode(' ', $setting),
+                    $phpSettings,
+                ),
             ];
         }
 

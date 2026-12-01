@@ -8,6 +8,7 @@ use Keboola\OpenTelemetryBundle\Export\ConsoleSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\RoadRunner\WorkerLoopHook;
+use Keboola\OpenTelemetryBundle\Tracing\WithSpanHooks;
 use Nevay\SPI\ServiceLoader;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Common\Time\Clock;
@@ -57,6 +58,7 @@ class Bootstrap
         Registry::registerSpanExporterFactory('console', ConsoleSpanExporterFactory::class, true);
         Registry::registerSpanExporterFactory('otlp/stdout', OtlpStdoutSpanExporterFactory::class, true);
         ShutdownSpanCloser::register();
+        WithSpanHooks::register();
 
         if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {
             Clock::setDefault(new WallClock());

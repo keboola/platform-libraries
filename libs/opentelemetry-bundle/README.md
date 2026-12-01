@@ -10,6 +10,7 @@ consumers, and cron or console commands.
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
 - Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
   helpers. The `messenger` settings below are validated, but have no effect.
+- Built: [spans for your methods](#method-tracing), with `Spans::traceMethod()` and `#[WithSpan]`.
 - Built: the export after each [RoadRunner](#roadrunner) request, and the [unit of work](#units-of-work) for your
   own worker loop.
 - **Not built: the flush after each Symfony Messenger message.** The package exports at the end of a unit of work,
@@ -88,6 +89,7 @@ Unless `OTEL_SDK_DISABLED=true`, it also:
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
 - uses the wall clock for span times in command line processes;
+- sets handlers of its own for `#[WithSpan]` and, with tracing on, turns it on ([method tracing](#method-tracing));
 - changes the defaults below.
 
 ### Defaults
@@ -222,8 +224,10 @@ keboola_open_telemetry:
         swap_json_formatter: true   # trace ids at the root of the JSON line
 ```
 
-When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, and if
-`guzzlehttp/guzzle` is installed without `open-telemetry/opentelemetry-auto-guzzle`.
+When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, if
+`guzzlehttp/guzzle` is installed without `open-telemetry/opentelemetry-auto-guzzle`, and if php.ini turns off
+[`#[WithSpan]`](#withspan) while a service class uses it. The build reads the php.ini of the command line, which can
+differ from the one of the web server.
 
 ## Console commands
 
@@ -273,7 +277,98 @@ $span->setAttribute(Attr::app('event'), $eventName);                            
 ```
 
 `Attr::app()` works after the kernel has booted. `app_name` holds lowercase letters, digits, `_`, `.` and `-`, starts
-with a letter, and must not start with a semantic-convention namespace, such as `http`, `app` or `service`.
+with a letter, and must not start with a semantic-convention namespace, such as `http`, `app` or `service`. The prefix
+belongs to the code: it is not `service.name`, as one codebase can run as several services, and not
+`service.namespace`, the Kubernetes namespace.
+
+## Method tracing
+
+Trace a unit of work or a step that matters, not a small method in a loop: a span costs about 10 µs plus its export.
+Both ways make a child of the current span, record an exception with the status ERROR and let it continue, and need no
+setting of the service ([record 0011](docs/decisions/0011-method-tracing.md)).
+
+### `#[WithSpan]`
+
+For code that you own:
+
+```php
+use OpenTelemetry\API\Instrumentation\SpanAttribute;
+use OpenTelemetry\API\Instrumentation\WithSpan;
+use OpenTelemetry\API\Trace\SpanKind;
+
+class Importer
+{
+    #[WithSpan]                                                   // "App\Importer::import", INTERNAL
+    public function import(#[SpanAttribute('my-app.job_id')] string $jobId): void
+    {
+    }
+
+    #[WithSpan('send report', SpanKind::KIND_PRODUCER, ['my-app.target' => 'mail'])]
+    public function send(): void
+    {
+    }
+}
+```
+
+- Start the keys with your app name. A bare `#[SpanAttribute]` uses the name of the parameter.
+- **Do not mark a parameter that holds a secret.** [Redaction](#redaction) finds URLs and Keboola tokens under any
+  key, SQL only under `db.query.text` and `db.statement`, and no password. Only strings, numbers, booleans and arrays
+  are recorded, and only for arguments that the call passes. A variadic method records no argument at all, unless an
+  interface declares it.
+- While `OTEL_PHP_AUTOLOAD_ENABLED` is on, the package turns `opentelemetry.attr_hooks_enabled` on. A service that
+  sets up its own tracer provider without that variable turns the switch on in php.ini.
+- To turn the attributes off, set the switch to `Off` in php.ini or with `php_admin_value` (Apache, or an FPM pool).
+  **A `php_value` of `Off` is overridden.**
+- The package sets its own handlers. When php.ini names one of the two, or `php_admin_value` sets one, it sets
+  neither, and logs a warning in the second case. Do not name the handlers of the OpenTelemetry API: on PHP 8.4 with
+  opcache off, the CLI default, the first marked call that throws or exits can leave its span open.
+
+**No span** is made for:
+
+- a method or function that already has a hook, also through its class or interface: one of an instrumentation, such
+  as `request()` of an HTTP client with `opentelemetry-auto-symfony`, or one of `traceMethod()`;
+- an override without the attribute of a marked method of a parent class (a marked interface method covers its
+  implementations);
+- a closure.
+
+With either way, a generator gets one span for each time it runs up to a `yield` or its end.
+
+### `Spans::traceMethod()`
+
+For code that you cannot mark, such as a method of a library, or for a name that depends on the call:
+
+```php
+use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Keboola\OpenTelemetryBundle\Tracing\Spans;
+
+// in boot() of your bundle or kernel
+Spans::traceMethod(
+    EventProcessor::class,
+    'processEvent',
+    // the name holds the event only once the registry knows it; null means no span
+    onStart: static fn (EventProcessor $processor, array $args): ?array => $registry->has($args[0]->getName())
+        ? [
+            'name' => 'process ' . $args[0]->getName(),
+            'attributes' => [Attr::app('event') => $args[0]->getName()],
+        ]
+        : null,
+);
+```
+
+| Argument | What it does |
+|---|---|
+| `onStart($object, $args)` | returns `name`, and optionally `kind` and `attributes`, or null for no span. `$object` is the class name for a static call |
+| `onEnd($span, $object, $args, $returnValue, $exception)` | adds to the span before it ends |
+| `flushOnEnd` | exports when the span has ended, for a unit of work of a loop |
+| `isError($exception)` | false leaves the status unset; the exception is still recorded |
+
+- The class can be an interface or a parent class, and the method can be private.
+- Register while the application starts. After the first call of the method, a registration has no effect.
+- Only the first registration for a class and method counts.
+- A hook on a class runs around one on its interface, so on a method that an instrumentation hooks through an
+  interface, your span on the class is the parent. On the same class or interface as the instrumentation, your span
+  is its child.
+- A callback that throws does not disturb the method. The package logs one warning per method.
 
 ## Logs
 

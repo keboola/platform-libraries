@@ -62,6 +62,10 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).
 - Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`). Do not write them to
   the environment.
+- The handlers of `#[WithSpan]` have to stay functions with `void` returns, and the post hooks keep `$result`,
+  `$returnValue` and `$exception` without a type (`src/Tracing/with-span-handlers.php`, record `0011`). PHPUnit starts
+  with tracing off, so a test of `#[WithSpan]` in its process turns `opentelemetry.attr_hooks_enabled` on itself. A hook stays for the life of a process, so a test of
+  `Spans::traceMethod()` needs a method of its own, and a test that depends on which call came first needs a new process.
 - Redaction tests plant `SECRET-CANARY` values and check the whole exported payload. Add one for every new rule.
 - The package ships no RoadRunner runtime: it hooks the worker (`src/RoadRunner/WorkerLoopHook.php`, record `0018`).
   The integration tests start `rr` with `tests/Support/roadrunner/app.php` and the runners of

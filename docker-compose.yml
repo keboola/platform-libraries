@@ -152,7 +152,7 @@ services:
       target: integration
       args:
         PHP_VERSION: "8.4"
-    environment:
+    environment: &dev-opentelemetry-bundle-database
       TEST_DATABASE_HOST: mysql
       TEST_DATABASE_USER: root
       TEST_DATABASE_PASSWORD: root
@@ -170,6 +170,10 @@ services:
       target: web
       args:
         PHP_VERSION: "8.4"
+    environment: *dev-opentelemetry-bundle-database
+    depends_on:
+      mysql:
+        condition: service_healthy
 
   dev-output-mapping:
     <<: *dev82

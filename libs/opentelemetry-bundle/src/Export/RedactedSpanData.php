@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Export;
 
 use Keboola\OpenTelemetryBundle\Redaction\ResourceRedactor;
 use Keboola\OpenTelemetryBundle\Redaction\SpanRedactor;
+use Keboola\OpenTelemetryBundle\Redaction\TraceStateRedactor;
 use OpenTelemetry\API\Trace\SpanContextInterface;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
@@ -21,7 +22,8 @@ use OpenTelemetry\SDK\Trace\StatusData;
 use OpenTelemetry\SDK\Trace\StatusDataInterface;
 
 /**
- * A copy of a finished span without secrets in its name, status, attributes, events, links and resource.
+ * A copy of a finished span without secrets in its name, status, attributes, events, links, trace states and
+ * resource.
  *
  * Everything that is redacted is computed in the constructor, so a failure happens there and not while the
  * span is being serialized.
@@ -31,6 +33,8 @@ class RedactedSpanData implements SpanDataInterface
     private readonly string $name;
     private readonly ResourceInfo $resource;
     private readonly StatusDataInterface $status;
+    private readonly SpanContextInterface $context;
+    private readonly SpanContextInterface $parentContext;
     // @phpstan-ignore missingType.iterableValue (the SDK interface declares no value type)
     private readonly AttributesInterface $attributes;
     /** @var list<EventInterface> */
@@ -47,6 +51,8 @@ class RedactedSpanData implements SpanDataInterface
         $redactor = SpanRedactor::forSpan($span);
 
         $this->name = $redactor->name($span->getName());
+        $this->context = TraceStateRedactor::redact($span->getContext());
+        $this->parentContext = TraceStateRedactor::redact($span->getParentContext());
 
         /** @var StatusCode::STATUS_* $statusCode */
         $statusCode = $span->getStatus()->getCode();
@@ -69,7 +75,10 @@ class RedactedSpanData implements SpanDataInterface
 
         $links = [];
         foreach ($span->getLinks() as $link) {
-            $links[] = new Link($link->getSpanContext(), $this->redact($redactor, $link->getAttributes()));
+            $links[] = new Link(
+                TraceStateRedactor::redact($link->getSpanContext()),
+                $this->redact($redactor, $link->getAttributes()),
+            );
         }
         $this->links = $links;
     }
@@ -86,12 +95,12 @@ class RedactedSpanData implements SpanDataInterface
 
     public function getContext(): SpanContextInterface
     {
-        return $this->span->getContext();
+        return $this->context;
     }
 
     public function getParentContext(): SpanContextInterface
     {
-        return $this->span->getParentContext();
+        return $this->parentContext;
     }
 
     public function getTraceId(): string

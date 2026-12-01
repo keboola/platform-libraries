@@ -45,7 +45,9 @@ The package ships two ways to trace a method. Both detach their own scope only. 
   the spans.
 - The attribute keys of `#[SpanAttribute]` and of `#[WithSpan]` are used as written. The application adds its prefix
   (record 0006). Their values pass the redaction of record [0027](0027-redaction-rules.md), which does **not** find
-  a secret that is neither in a URL nor a Keboola token: do not mark such a parameter.
+  a secret that is neither in a URL nor a Keboola token: do not mark such a parameter. The same holds for the names
+  and attributes that `Spans::traceMethod()` records, and for every attribute that the application sets: what a
+  service puts into a span is its responsibility.
 - The container build warns when php.ini turns the switch off and a service class uses `#[WithSpan]`.
 
 ### What `#[WithSpan]` does not trace

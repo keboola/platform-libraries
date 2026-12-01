@@ -33,7 +33,7 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
     ];
 
     private const URL_CANARIES = [
-        'out', 'wrapped', 'client', 'unreachable', 'attribute', 'name', 'traced', 'exception',
+        'out', 'wrapped', 'client', 'unreachable', 'attribute', 'name', 'traced', 'exception', 'event', 'link',
     ];
 
     private const SINGLE_CANARIES = [
@@ -45,7 +45,7 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         'echo.syntax', 'echo.integer', 'echo.truncated',
         'attribute.sql', 'attribute.token', 'attribute.plain', 'name.token', 'name.plain',
         'traced.token', 'traced.sql', 'traced.plain', 'exception.token', 'exception.plain',
-        'log.message', 'log.context', 'resource.token', 'resource.plain',
+        'log.message', 'log.context', 'resource.token', 'resource.plain', 'client.body', 'event.token',
     ];
 
     /** @var array<string, string> */
@@ -143,6 +143,8 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
      *     resource: array<string, mixed>,
+     *     eventNames: list<string>,
+     *     links: list<array<string, mixed>>,
      * }>
      */
     final protected function spans(): array
@@ -171,7 +173,13 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         // outgoing HTTP: the URL of every call is reduced to its origin, and secret headers are replaced
         $calls = array_filter($spans, static fn(array $span): bool => ($span['attributes']['url.full'] ?? null)
             === $origin && $span['kind'] === 'SPAN_KIND_CLIENT');
-        self::assertCount(3 * $runs, $calls, $names);
+        self::assertCount(4 * $runs, $calls, $names);
+        // the two calls of Guzzle that failed: their exceptions are recorded, without their messages
+        $messages = array_merge([], ...array_map(
+            static fn(array $span): array => array_column($span['events'], 'exception.message'),
+            array_values($calls),
+        ));
+        self::assertSame(array_fill(0, 2 * $runs, '[redacted]'), $messages);
         $headers = array_values($calls)[0]['attributes'];
         foreach ([
             'http.request.header.authorization',
@@ -209,6 +217,12 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
 
         // the methods of the application
         $byName = array_column($spans, null, 'name');
+        $recorded = $byName['event and link'] ?? null;
+        self::assertNotNull($recorded, $names);
+        self::assertSame(
+            [["sent $origin [redacted]"], [['my-app.url' => $origin]]],
+            [$recorded['eventNames'], $recorded['links']],
+        );
         $report = $byName['job report']['attributes'] ?? [];
         self::assertSame(
             [$origin, 'SELECT ?', '[redacted]', $this->planted('attribute.plain')],

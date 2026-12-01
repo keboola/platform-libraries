@@ -409,12 +409,17 @@ Spans::traceMethod(
     EventProcessor::class,
     'processEvent',
     // the name holds the event only once the registry knows it; null means no span
-    onStart: static fn (EventProcessor $processor, array $args): ?array => $registry->has($args[0]->getName())
-        ? [
-            'name' => 'process ' . $args[0]->getName(),
-            'attributes' => [Attr::app('event') => $args[0]->getName()],
-        ]
-        : null,
+    onStart: static function ($processor, array $args) use ($registry): ?array {
+        $event = $args[0];
+        if (!$event instanceof Event || !$registry->has($event->getName())) {
+            return null;
+        }
+
+        return [
+            'name' => 'process ' . $event->getName(),
+            'attributes' => [Attr::app('event') => $event->getName()],
+        ];
+    },
 );
 ```
 
@@ -593,19 +598,20 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 |---|---|
 | `canary($label)` | a new secret, of lower case letters and digits |
 | `watchSecret($label, $secret)` | watches for a secret of your own, also URL encoded and JSON escaped |
-| `runPhp($arguments, $environment)` | runs `php` and waits for its end; returns the exit code and the output |
+| `runPhp($arguments, $environment)` | runs `php` and waits for its end; the process gets no `OTEL_*` variable of the test, so pass those that it needs; returns the exit code and the output |
 | `telemetryEnvironment()` | the environment for a process that you start yourself, such as a server |
 | `exportedSpanNames()`, `exportedTraces()` | what arrived, to check that your code was traced |
-| `assertNoCanaryExported($knownLeaks)` | fails when a canary is in a span, resource, metric or log record that was exported, and when no span arrived |
+| `assertNoCanaryExported($knownLeaks)` | fails when a canary is in a span or resource that was exported, or in a metric or log record when the process exports them; also when no span arrived, and when a process logged an error of OpenTelemetry |
 | `collectLog($log)`, `assertNoCanaryInLogs($knownLeaks)` | the same for the output of the processes and for logs that you add; the package does not redact logs |
 
 - `$knownLeaks` maps the label of a canary to the reason why it may leave, such as a limit of
   [record 0027](docs/decisions/0027-redaction-rules.md). Such a canary **must** be found, so the list stays true.
 - Put canaries where your service has secrets: URLs and headers of the calls that it makes and receives, SQL, error
   messages, messages of queues. Make the code fail too, because errors repeat what they got.
-- Stop a server, or wait for its export, before you assert.
+- Always assert the exit code and the names of the spans that you expect: a killed process can export only a part.
+- Stop a server, or wait for its export, before you assert. Do not give it other `OTEL_*` settings.
 - The secret is not found when it is encoded another way, such as base64, or cut short.
-- Your test suite needs PHPUnit, and the process the extension `opentelemetry`. Tested with PHPUnit 11.5.
+- Your test suite needs PHPUnit, and the process the extension `opentelemetry`. Tested with PHPUnit 10.5, 11.5 and 12.5.
 
 ## Development
 

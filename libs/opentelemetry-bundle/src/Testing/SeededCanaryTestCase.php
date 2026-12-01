@@ -20,6 +20,8 @@ use RuntimeException;
 abstract class SeededCanaryTestCase extends TestCase
 {
     private const MINIMUM_SECRET_LENGTH = 8;
+    /** How the OpenTelemetry SDK starts the line of an error in its log. */
+    private const SDK_ERROR = 'OpenTelemetry: [error]';
 
     private ?OtlpReceiver $receiver = null;
     /** @var array<string, string> the secrets by their labels */
@@ -88,8 +90,8 @@ abstract class SeededCanaryTestCase extends TestCase
     }
 
     /**
-     * Runs PHP in a new process and waits for its end. The process gets the environment of this one, then
-     * telemetryEnvironment(), then $environment. Its output counts as logs.
+     * Runs PHP in a new process and waits for its end. The process gets the environment of this one without its
+     * `OTEL_*` variables, then telemetryEnvironment(), then $environment. Its output counts as logs.
      *
      * @param list<string> $arguments of the `php` command, such as `['bin/console', 'app:import']`
      * @param array<string, string> $environment
@@ -105,7 +107,7 @@ abstract class SeededCanaryTestCase extends TestCase
             [1 => ['pipe', 'w'], 2 => $errorFile],
             $pipes,
             null,
-            $environment + $this->telemetryEnvironment() + getenv(),
+            $environment + $this->telemetryEnvironment() + self::environmentWithoutOtelSettings(),
         );
         if ($process === false) {
             throw new RuntimeException('Cannot start PHP');
@@ -173,7 +175,8 @@ abstract class SeededCanaryTestCase extends TestCase
 
     /**
      * Fails when a canary is in anything that was exported: spans with their resources and scopes, metrics and
-     * log records. It also fails when no span arrived, as such a test proves nothing.
+     * log records. It also fails when no span arrived, and when a collected log has an error of OpenTelemetry,
+     * such as a failed export, as such a test proves nothing.
      *
      * Call it after the processes have ended, or have exported what they hold.
      *
@@ -188,6 +191,18 @@ abstract class SeededCanaryTestCase extends TestCase
             'No span was exported, so this test proves nothing. Is the process still running, or did its export '
             . 'fail? Its logs say.',
         );
+
+        foreach ($this->logs as $log) {
+            // an assertion on the text would print the log, which can hold a canary
+            self::assertFalse(
+                str_contains($log, self::SDK_ERROR),
+                sprintf(
+                    'A process logged an error, so telemetry may be missing and this test proves nothing: look for '
+                    . '"%s" in its logs',
+                    self::SDK_ERROR,
+                ),
+            );
+        }
 
         $texts = [];
         foreach ($this->receiver()->requests() as $request) {
@@ -267,6 +282,19 @@ abstract class SeededCanaryTestCase extends TestCase
         }
 
         self::assertSame([], $failures, implode("\n", $failures));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function environmentWithoutOtelSettings(): array
+    {
+        // one of them, such as a limit on the length of values, could hide a leak
+        return array_filter(
+            getenv(),
+            static fn(string $name): bool => !str_starts_with($name, 'OTEL_'),
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     private static function holds(string $text, string $secret): bool

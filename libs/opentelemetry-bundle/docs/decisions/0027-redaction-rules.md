@@ -28,7 +28,7 @@ there, not all of them.
 | CLIENT spans, except database ones | `exception.stacktrace` | class names and frames stay, every message is removed |
 | SERVER, INTERNAL and CONSUMER spans | `url.full`, `url.query`, `http.url`, `url.original`, `http.target` | the path stays; user info is removed; values of secret query keys are replaced; a URL inside a value is reduced |
 | All spans | any URL in a text | scheme, host and port only |
-| All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `token`, `secret`, `password`, `apikey` or `signature`, or names a key or a session (`-` and `_` ignored) | replaced |
+| All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `credential`, `jwt`, `passw`, `pwd`, `token`, `secret`, `apikey` or `signature`, or names a key or a session (`-` and `_` ignored) | replaced |
 | All spans | Keboola tokens (`kbc_…`) in a text | replaced |
 | Resource | `process.command_args`, `process.command_line`; `process.command` outside the command line | removed |
 | Resource | Keboola tokens in a text | replaced |

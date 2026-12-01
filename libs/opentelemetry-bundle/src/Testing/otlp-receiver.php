@@ -2,10 +2,16 @@
 
 declare(strict_types=1);
 
-// The router of the PHP built-in web server that OtlpReceiver starts: it stores the body of every request.
+// The router of the PHP built-in web server that OtlpReceiver starts: it stores the body of every request. It
+// answers GET /name with the name of its directory, which tells the receiver that this is its own server.
 $directory = (string) getenv('KEBOOLA_OTLP_RECEIVER_DIRECTORY');
 /** @var string $uri */
 $uri = $_SERVER['REQUEST_URI'];
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $uri === '/name') {
+    echo basename($directory);
+
+    return;
+}
 
 $body = (string) file_get_contents('php://input');
 if (($_SERVER['HTTP_CONTENT_ENCODING'] ?? '') === 'gzip') {

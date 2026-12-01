@@ -12,7 +12,11 @@ header('X-Auth-Token: ' . Canaries::get('response.header.token'));
 header('X-Note: ' . Canaries::get('response.header.plain'));
 /** @var string $uri */
 $uri = $_SERVER['REQUEST_URI'];
-if (str_starts_with($uri, '/fail/')) {
+if (str_starts_with($uri, '/fail-client/')) {
+    // the exception of this answer stays on the client span
+    http_response_code(500);
+    echo Canaries::get('client.body') . ' is what the target says';
+} elseif (str_starts_with($uri, '/fail/')) {
     http_response_code(500);
     echo Canaries::get('response.body') . ' is what the target says';
 } else {

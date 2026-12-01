@@ -242,6 +242,47 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         self::assertSame(['probe span'], $this->exportedSpanNames());
     }
 
+    public function testTheProcessGetsNoOtelSettingOfTheEnvironmentOfTheTest(): void
+    {
+        // each of them would hide a leak: one cuts the canary, one leaves out the spans of the instrumentations
+        $settings = ['OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT' => '4', 'OTEL_PHP_DISABLED_INSTRUMENTATIONS' => 'all'];
+        $before = array_map(getenv(...), array_combine(array_keys($settings), array_keys($settings)));
+        foreach ($settings as $name => $value) {
+            putenv($name . '=' . $value);
+        }
+        try {
+            $this->probe('attribute', $this->canary('value'));
+            $run = $this->runPhp(['-r', 'echo json_encode(getenv());']);
+        } finally {
+            foreach ($before as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
+
+        self::assertStringContainsString(
+            '"value" was exported',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+        $environment = json_decode($run->output, true);
+        self::assertIsArray($environment);
+        self::assertSame([], array_intersect_key($environment, $settings));
+    }
+
+    public function testFailsWhenAProcessReportsAnErrorOfOpenTelemetry(): void
+    {
+        // the spans arrive, the metrics do not: nobody listens on port 1
+        $this->probe('metric', $this->canary('value'), [
+            'OTEL_METRICS_EXPORTER' => 'otlp',
+            'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT' => 'http://127.0.0.1:1/v1/metrics',
+        ]);
+        self::assertContains('probe span', $this->exportedSpanNames());
+
+        self::assertStringContainsString(
+            'OpenTelemetry: [error]',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+    }
+
     public function testRefusesALabelUsedTwiceAndAShortSecret(): void
     {
         $this->canary('value');

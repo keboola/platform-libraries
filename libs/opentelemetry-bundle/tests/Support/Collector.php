@@ -73,6 +73,8 @@ class Collector
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
      *     resource: array<string, mixed>,
+     *     eventNames: list<string>,
+     *     links: list<array<string, mixed>>,
      * }>
      */
     public function spans(): array
@@ -104,6 +106,8 @@ class Collector
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
      *     resource: array<string, mixed>,
+     *     eventNames: list<string>,
+     *     links: list<array<string, mixed>>,
      * }>
      */
     public static function decode(ExportTraceServiceRequest $request): array
@@ -119,7 +123,19 @@ class Collector
             $resource = self::attributes($resourceSpans['resource']['attributes'] ?? []);
             foreach ($resourceSpans['scopeSpans'] as $scopeSpans) {
                 foreach ($scopeSpans['spans'] as $span) {
-                    $spans[] = self::normalize($scopeSpans['scope']['name'], $span) + ['resource' => $resource];
+                    /** @var array{
+                     *     events?: list<array{name: string}>,
+                     *     links?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>,
+                     * } $span
+                     */
+                    $spans[] = self::normalize($scopeSpans['scope']['name'], $span) + [
+                        'resource' => $resource,
+                        'eventNames' => array_column($span['events'] ?? [], 'name'),
+                        'links' => array_map(
+                            static fn(array $link): array => self::attributes($link['attributes'] ?? []),
+                            $span['links'] ?? [],
+                        ),
+                    ];
                 }
             }
         }

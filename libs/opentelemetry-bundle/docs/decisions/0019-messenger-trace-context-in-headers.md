@@ -56,7 +56,8 @@ What the traces look like, with the defaults of the package:
   dispatched, so they have a `SEND` span, a child of the span of the message that failed.
 - A message without a context gets no parent from the package. In a `messenger:consume` worker it starts a new
   trace. In a command with a root span (record [0017](0017-console-root-spans.md)) it is a child of that span, while
-  a message with a context continues the trace of its sender, not that of the command.
+  a message with a context continues the trace of its sender, not that of the command (checked once with
+  `messenger:failed:retry --force`, not in the tests).
 
 Tests of the package: Symfony Messenger 6.4.3, 6.4.51, 7.4.24 and 8.2.0, PHP 8.2 and 8.4, extension 1.5.0,
 sdk 1.18.0, auto-symfony 1.7.1.

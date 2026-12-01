@@ -9,6 +9,8 @@ use Doctrine\DBAL\DriverManager;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use Keboola\OpenTelemetryBundle\Tracing\Spans;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanContext;
 use PDO;
 use PDOException;
 use Psr\Log\LoggerInterface;
@@ -53,6 +55,7 @@ class Scenario
         $this->callHttp($job);
         $this->useDatabase($job);
         $this->traceMethods($job);
+        $this->recordEventAndLink();
         $this->fail();
     }
 
@@ -80,6 +83,9 @@ class Scenario
         $this->catch(fn() => $job->call(function (): void {
             HttpClient::create()->request('GET', $this->url('fail', 'client'))->getContent();
         }));
+
+        // nothing passes this exception on, so only the rules for client spans apply to it
+        $this->catch(fn() => $guzzle->get($this->url('fail-client', 'out')));
 
         // nothing listens on port 1
         $this->catch(static fn() => $guzzle->get(sprintf(
@@ -170,6 +176,23 @@ class Scenario
                 'my-app.note' => Canaries::get('traced.plain'),
             ],
         );
+    }
+
+    /**
+     * The name of an event and the attributes of a link, which no instrumentation of the scenario records.
+     */
+    private function recordEventAndLink(): void
+    {
+        $linked = SpanContext::create(bin2hex(random_bytes(16)), bin2hex(random_bytes(8)));
+        $span = Globals::tracerProvider()->getTracer('test')->spanBuilder('event and link')
+            ->addLink($linked, ['my-app.url' => $this->url('link', 'link')])
+            ->startSpan();
+        $span->addEvent(sprintf(
+            'sent %s kbc_sapi_%s',
+            $this->url('event', 'event'),
+            Canaries::get('event.token'),
+        ));
+        $span->end();
     }
 
     private function fail(): never

@@ -20,7 +20,7 @@ class SpanRedactor
     private const ERROR_ATTRIBUTES = ['exception.message', 'exception.stacktrace'];
     private const HEADER_PREFIXES = ['http.request.header.', 'http.response.header.'];
     private const SECRET_HEADER_FRAGMENTS = [
-        'apikey', 'auth', 'cookie', 'password', 'secret', 'signature', 'token',
+        'apikey', 'auth', 'cookie', 'credential', 'jwt', 'passw', 'pwd', 'secret', 'signature', 'token',
     ];
 
     private function __construct(

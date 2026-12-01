@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\StagingProvider\Tests\Workspace;
 
+use Generator;
 use Keboola\CommonExceptions\UserExceptionInterface;
 use Keboola\KeyGenerator\PemKeyCertificatePair;
 use Keboola\StagingProvider\Exception\ReadOnlyStorageAccessRefusedException;
@@ -464,7 +465,7 @@ class WorkspaceProviderTest extends TestCase
         $workspaceProvider->createNewWorkspace($storageApiToken, $config);
     }
 
-    public static function provideReadOnlyStorageRefusal(): iterable
+    public static function provideReadOnlyStorageRefusal(): Generator
     {
         yield 'configuration workspace' => ['test-config'];
         yield 'workspace without configuration' => [null];
@@ -508,7 +509,7 @@ class WorkspaceProviderTest extends TestCase
         }
     }
 
-    public static function provideOtherCreateErrors(): iterable
+    public static function provideOtherCreateErrors(): Generator
     {
         yield 'reach refusal of another rule' => [self::createReachRefusal('workspace.login')];
         yield '403 without a code' => [new ClientException('Forbidden', 403)];

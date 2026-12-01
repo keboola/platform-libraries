@@ -56,8 +56,7 @@ What the traces look like, with the defaults of the package:
   dispatched, so they have a `SEND` span, a child of the span of the message that failed.
 - A message without a context gets no parent from the package. In a `messenger:consume` worker it starts a new
   trace. In a command with a root span (record [0017](0017-console-root-spans.md)) it is a child of that span, while
-  a message with a context continues the trace of its sender, not that of the command (not tested with
-  `messenger:failed:retry`).
+  a message with a context continues the trace of its sender, not that of the command.
 
 Tests of the package: Symfony Messenger 6.4.3, 6.4.51, 7.4.24 and 8.2.0, PHP 8.2 and 8.4, extension 1.5.0,
 sdk 1.18.0, auto-symfony 1.7.1.
@@ -84,11 +83,13 @@ Limits:
 - **A serializer whose result has another shape** is left alone, with the same effect.
 - **`messenger:consume --concurrency` above 1** (Messenger 8.2) runs the handlers in child processes, which get no
   context: tested once with 8.2.0, amphp/parallel 2.4.0, concurrency 2 and the Doctrine transport on SQLite. All 4
-  messages were handled, none of the 4 `CONSUME` spans had a parent. PHP warned about "Access to not initialized
-  OpenTelemetry context in fiber", also with `messenger.enabled` and `messenger.propagation` off.
+  messages were handled, none of the 4 `CONSUME` spans had a parent. The warning of PHP "Access to not initialized
+  OpenTelemetry context in fiber" was seen in one setup, also with `messenger.enabled` and `messenger.propagation`
+  off. Its source was not traced.
 - **Batch handlers:** the spans of the work on a batch belong to the trace that is current when the batch is
   flushed: that of the message that filled it, or none when an idle or stopping worker flushes it. They are not
-  linked to the other messages of the batch.
+  linked to the other messages of the batch. The acknowledgements of the messages of a full batch are in the trace of
+  the message that filled it too, not each in its own (seen with the Doctrine transport and Messenger 7.4).
 - **SQS** allows 10 message attributes. The headers are attributes, so a serializer that already uses 9 or 10 can no
   longer send.
 - **SQS FIFO queues with Messenger 6.4 or 7.4:** when the message has no `AmazonSqsFifoStamp` with a deduplication

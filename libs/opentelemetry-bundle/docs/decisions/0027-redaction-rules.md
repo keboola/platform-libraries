@@ -14,6 +14,10 @@ is replaced by `[redacted]`.
 "Text" means the span name, the status description, event names, and the string values of span, event and link
 attributes, arrays included.
 
+What a service writes into a span itself, such as its span names and attributes, and the headers that it tells an
+instrumentation to record by their names, are **the responsibility of the service**. The rules below find some secrets
+there, not all of them.
+
 ### URLs and HTTP
 
 | Where | What | Rule |
@@ -28,6 +32,11 @@ attributes, arrays included.
 | All spans | Keboola tokens (`kbc_…`) in a text | replaced |
 | Resource | `process.command_args`, `process.command_line`; `process.command` outside the command line | removed |
 | Resource | Keboola tokens in a text | replaced |
+| The trace state of a span, of its parent and of its links | Keboola tokens and URLs in the value of a member | the rules for a text; a member with a token in its key is removed |
+
+The trace state comes from outside: a caller, a message or an environment variable writes it. Only the exported copy
+changes. What the process sends on stays as it came. When a changed member is no longer valid, the SDK drops the
+whole exported trace state.
 
 A secret query key contains `passw`, `secret`, `token`, `authorization`, `signature`, `verifier`, `credential` or
 `apikey`, or is one of `auth`, `code`, `devicecode`, `jwt`, `otp`, `pass`, `pwd`, `sig`, `state`, `usercode`, or
@@ -73,6 +82,8 @@ Local harnesses with auto-guzzle 1.5.x, auto-symfony 1.7.x, auto-pdo 0.6.0, sdk 
   the SQL onto that span.
 - Spans recorded from MySQL with both database instrumentations held 15 planted secrets in 336 of 2210 spans. None
   was left after these rules.
+- The canary run of the library (record [0032](0032-seeded-canary-test-case.md)) plants secrets in every run mode, on
+  MySQL 8.0, and lists each limit below that it plants as a known leak that must still happen.
 - In a web request, the SDK reports `argv[0]` as `process.command`, which holds the query string when PHP has
   `register_argc_argv` on (its default without a `php.ini`). Seen with the built-in web server.
 
@@ -105,6 +116,12 @@ Costs:
 
 - Secrets in exception text that are not URLs, tokens or one of the echoes above. For example, the response body
   excerpt of a Guzzle exception stays on SERVER, INTERNAL and CONSUMER spans.
+- Secrets that are neither URLs nor tokens in span names, and in the attributes that an application sets, also with
+  `Spans::traceMethod()` and `#[SpanAttribute]` (record [0011](0011-method-tracing.md)).
+- The values of headers that a service tells an instrumentation to record, when their names are not listed above.
+- `user_agent.original`, the `User-Agent` header, which the HTTP instrumentations record for received and for sent
+  requests.
+- Other secrets in the values of the trace state.
 - Mail addresses in errors of mailers.
 - Other database echoes, such as the PostgreSQL `LINE n:` excerpt, `Failing row contains (…)` and
   `invalid input syntax …: "…"`. The PostgreSQL rules were not tested against a server.

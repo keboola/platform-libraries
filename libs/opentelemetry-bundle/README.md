@@ -11,6 +11,7 @@ consumers, and cron or console commands.
 - Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
   helpers.
 - Built: [spans for your methods](#method-tracing), with `Spans::traceMethod()` and `#[WithSpan]`.
+- Built: a [test case](#check-your-service-for-leaked-secrets) that proves which secrets a service exports.
 - Built: the export after each [RoadRunner](#roadrunner) request and after each
   [Symfony Messenger](#symfony-messenger) message, the link from the sender of a message to its consumer, and the
   [unit of work](#units-of-work) for your own worker loop.
@@ -132,15 +133,22 @@ export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
 [Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: URLs are reduced to their scheme,
 host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
 errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
-and Keboola tokens are replaced.
+and Keboola tokens are replaced. Tokens and URLs in the trace state that a caller sends are redacted in the export.
+
+**What your code puts into a span, and the headers that you tell an instrumentation to record, are your
+responsibility.**
 
 **Not covered**, among others:
 
 - secrets in exception text that are not URLs or tokens, such as the response body excerpt of a Guzzle exception on
   the server or consumer span that the exception reaches;
+- secrets that are not URLs or tokens in span names, span attributes of your code, the values of other recorded
+  headers, the `User-Agent` header and the trace state;
 - mail addresses in errors of mailers;
 - database errors other than those listed in the record, and statements that are not SQL;
 - logs, metrics, and span exporters other than `otlp`, `console` and `otlp/stdout`.
+
+[Check your service](#check-your-service-for-leaked-secrets) with secrets of its own.
 
 ## RoadRunner
 
@@ -299,10 +307,10 @@ Check these before you use the package:
   all transports.
 - **SQS** allows 10 message attributes, and each header of a message is one.
 - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
-  spans are not exported after each message. PHP warns about the OpenTelemetry context in a fiber, with or without
-  these two features.
-- **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch belong to one trace
-  at most, that of the message that filled the batch.
+  spans are not exported after each message. A warning of PHP about the OpenTelemetry context in a fiber was seen in
+  one setup, also without these two features. Its source was not traced.
+- **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
+  acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
 - While you move from dd-trace-php 1.5 or newer: the consumer also reads the context that a producer with that
   tracer sends, until all producers are moved.
 
@@ -549,6 +557,54 @@ $span = ProcessSpan::start('import-data');
 
 [Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
 
+## Check your service for leaked secrets
+
+`Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase` is a PHPUnit test case for your test suite
+([record 0032](docs/decisions/0032-seeded-canary-test-case.md)). Plant secrets, run your code, and the test fails when
+one of them is exported:
+
+```php
+use Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase;
+
+class TelemetrySecretsTest extends SeededCanaryTestCase
+{
+    public function testImportExportsNoSecret(): void
+    {
+        $password = $this->canary('database password');
+        $webhook = $this->canary('webhook secret');
+
+        // a new PHP process, whose telemetry goes to a receiver of this test
+        $run = $this->runPhp(
+            ['bin/console', 'app:import', '--webhook=https://example.com/hooks/' . $webhook],
+            ['DATABASE_PASSWORD' => $password, 'APP_ENV' => 'test'],
+        );
+
+        self::assertSame(1, $run->exitCode, $run->errorOutput);
+        // the code was traced: without its spans, a canary is absent for no good reason
+        self::assertContains('app:import', $this->exportedSpanNames());
+        $this->assertNoCanaryExported();
+    }
+}
+```
+
+| Method | What it does |
+|---|---|
+| `canary($label)` | a new secret, of lower case letters and digits |
+| `watchSecret($label, $secret)` | watches for a secret of your own, also URL encoded and JSON escaped |
+| `runPhp($arguments, $environment)` | runs `php` and waits for its end; returns the exit code and the output |
+| `telemetryEnvironment()` | the environment for a process that you start yourself, such as a server |
+| `exportedSpanNames()`, `exportedTraces()` | what arrived, to check that your code was traced |
+| `assertNoCanaryExported($knownLeaks)` | fails when a canary is in a span, resource, metric or log record that was exported, and when no span arrived |
+| `collectLog($log)`, `assertNoCanaryInLogs($knownLeaks)` | the same for the output of the processes and for logs that you add; the package does not redact logs |
+
+- `$knownLeaks` maps the label of a canary to the reason why it may leave, such as a limit of
+  [record 0027](docs/decisions/0027-redaction-rules.md). Such a canary **must** be found, so the list stays true.
+- Put canaries where your service has secrets: URLs and headers of the calls that it makes and receives, SQL, error
+  messages, messages of queues. Make the code fail too, because errors repeat what they got.
+- Stop a server, or wait for its export, before you assert.
+- The secret is not found when it is encoded another way, such as base64, or cut short.
+- Your test suite needs PHPUnit, and the process the extension `opentelemetry`. Tested with PHPUnit 11.5.
+
 ## Development
 
 The library has its own Docker images, because it needs the `opentelemetry` extension.
@@ -561,7 +617,7 @@ docker compose run --rm dev-opentelemetry-bundle-integration \
 docker compose run --rm dev-opentelemetry-bundle-web bash -c 'composer install && composer tests-web'
 ```
 
-No environment variables are needed.
+No environment variables are needed. The `integration` and `web` services start a MySQL server.
 
 ## License
 

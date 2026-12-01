@@ -34,7 +34,7 @@ its own `docker/Dockerfile` with the stages `unit`, `integration` and `web`.
 | `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
 | `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
 | `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
-| `dev-opentelemetry-bundle-web` | 8.4 | `opentelemetry`, `protobuf`, `apcu`, `sockets`; Apache and PHP-FPM | `composer tests-web` |
+| `dev-opentelemetry-bundle-web` | 8.4 | `opentelemetry`, `protobuf`, `apcu`, `sockets`, `pdo_mysql`; Apache and PHP-FPM; MySQL | `composer tests-web` |
 
 ```bash
 docker compose build dev-opentelemetry-bundle
@@ -68,6 +68,11 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   with tracing off, so a test of `#[WithSpan]` in its process turns `opentelemetry.attr_hooks_enabled` on itself. A hook stays for the life of a process, so a test of
   `Spans::traceMethod()` needs a method of its own, and a test that depends on which call came first needs a new process.
 - Redaction tests plant `SECRET-CANARY` values and check the whole exported payload. Add one for every new rule.
+- The canary run covers every run mode on MySQL (`tests/Integration/Canary`, `tests/Web/CanaryTest.php`, the shared
+  work in `tests/Support/Canary`). Plant a canary there for every new rule and every new place that records text. A
+  new limit goes into record 0027 and into the known leaks of the run.
+- `src/Testing` is public API for the test suites of services (record 0032). It must work without the `require-dev`
+  packages of the library, except PHPUnit.
 - The package ships no RoadRunner runtime: it hooks the worker (`src/RoadRunner/WorkerLoopHook.php`, record `0018`).
   The integration tests start `rr` with `tests/Support/roadrunner/app.php` and the runners of
   `tests/Support/Service/`, which know nothing about the package. A worker must write nothing to its standard output,

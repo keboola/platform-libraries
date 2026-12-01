@@ -581,6 +581,23 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame($state, (string) $caller->getTraceState());
     }
 
+    public function testDropsATraceStateWithAMemberThatRedactionMakesTooLong(): void
+    {
+        // 256 characters are the most a value can have, and the placeholder is longer than this token
+        $caller = SpanContext::createFromRemoteParent(
+            '0af7651916cd43dd8448eb211c80319c',
+            'b7ad6b7169203331',
+            TraceFlags::SAMPLED,
+            new TraceState('long=' . str_repeat('x', 247) . ' kbc_a_b,plain=value'),
+        );
+        $this->recorder->span('work')
+            ->setParent(Span::wrap($caller)->storeInContext(Context::getRoot()))
+            ->startSpan()
+            ->end();
+
+        self::assertSame('', (string) $this->redact()[0]->getContext()->getTraceState());
+    }
+
     public function testReplacesWholeValuesWhenARegularExpressionFails(): void
     {
         $exception = $this->guzzleServerError('');

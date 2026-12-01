@@ -37,6 +37,9 @@ Costs:
   not answer, a worker waits 200 ms once in 30 s (record [0012](0012-export-at-unit-end-with-circuit-breaker.md)).
 - An instrumentation that traces how a transport polls, such as PDO for the Doctrine transport (seen in the tests),
   makes spans in every run of an idle worker, each a trace of its own, and they are now exported after each run.
+- With Messenger 8.2, a worker with a batch handler that holds an unfinished batch asks it to flush in each idle
+  run. The instrumentation traces that as a root `CONSUME` span without work, so each idle run exports one small
+  trace until the batch is handled. 6.4 and 7.4 do not do this.
 - A consumer that is killed loses the spans of the current message.
 - A message with more than 2048 spans exports during its work too.
 - A handler that leaves a scope attached also leaves the `CONSUME` span open, because the instrumentation ends the

@@ -1,0 +1,268 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Unit\Testing;
+
+use Closure;
+use Generator;
+use InvalidArgumentException;
+use Keboola\OpenTelemetryBundle\Testing\PhpRun;
+use Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase;
+use LogicException;
+use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * The canary helper, used on a script that puts a secret where the test says.
+ */
+class SeededCanaryTestCaseTest extends SeededCanaryTestCase
+{
+    public function testEveryCanaryIsItsOwnAndSafeInUrlsSqlAndJson(): void
+    {
+        $first = $this->canary('first');
+        $second = $this->canary('second');
+
+        self::assertMatchesRegularExpression('~^cnry[0-9a-f]{24}$~D', $first);
+        self::assertNotSame($first, $second);
+    }
+
+    public function testPassesWhenTheSecretIsRedactedBeforeTheExport(): void
+    {
+        $run = $this->probe('url', $this->canary('webhook'));
+
+        self::assertSame(0, $run->exitCode, $run->errorOutput);
+        self::assertSame('done', $run->output);
+        self::assertSame(['probe span'], $this->exportedSpanNames());
+        $this->assertNoCanaryExported();
+    }
+
+    public static function exportedPlaceProvider(): Generator
+    {
+        yield 'a span attribute' => ['attribute', '/v1/traces'];
+        yield 'an event attribute' => ['event', '/v1/traces'];
+        yield 'in upper case' => ['upper case', '/v1/traces'];
+    }
+
+    #[DataProvider('exportedPlaceProvider')]
+    public function testFailsAndNamesTheCanaryThatWasExported(string $place, string $path): void
+    {
+        $secret = $this->canary('api-password');
+        $this->canary('another');
+
+        $this->probe($place, $secret);
+
+        $message = $this->failureOf(fn() => $this->assertNoCanaryExported());
+        self::assertStringContainsString('"api-password" was exported to ' . $path, $message);
+        self::assertStringNotContainsString('"another"', $message);
+        // a test report is a log too
+        self::assertStringNotContainsStringIgnoringCase($secret, $message);
+    }
+
+    public static function exportedSignalProvider(): Generator
+    {
+        yield 'metrics' => ['metric', ['OTEL_METRICS_EXPORTER' => 'otlp'], '/v1/metrics'];
+        yield 'logs' => ['log record', ['OTEL_LOGS_EXPORTER' => 'otlp'], '/v1/logs'];
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('exportedSignalProvider')]
+    public function testSearchesEverySignalThatTheCodeExports(string $place, array $environment, string $path): void
+    {
+        $this->probe($place, $this->canary('value'), $environment);
+
+        self::assertStringContainsString(
+            '"value" was exported to ' . $path,
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+    }
+
+    public function testSearchesTheResourceAndACompressedExport(): void
+    {
+        $secret = $this->canary('resource');
+
+        $this->probe('nothing', $secret, [
+            'OTEL_RESOURCE_ATTRIBUTES' => 'my-app.value=' . $secret,
+            'OTEL_EXPORTER_OTLP_COMPRESSION' => 'gzip',
+        ]);
+
+        self::assertSame(['probe span'], $this->exportedSpanNames());
+        self::assertStringContainsString(
+            '"resource" was exported to /v1/traces',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+    }
+
+    public static function encodingProvider(): Generator
+    {
+        yield 'percent encoded' => ['url encoded'];
+        yield 'form encoded' => ['form encoded'];
+        yield 'JSON escaped' => ['json'];
+    }
+
+    #[DataProvider('encodingProvider')]
+    public function testFindsASecretOfTheServiceAlsoEncoded(string $place): void
+    {
+        $secret = $this->watchSecret('connection-string', 'pass word/with:"signs"@é');
+
+        $this->probe($place, $secret);
+
+        self::assertStringContainsString(
+            '"connection-string" was exported',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+    }
+
+    public function testFailsWhenNothingWasExported(): void
+    {
+        $this->probe('no span', $this->canary('value'));
+
+        self::assertStringContainsString(
+            'No span was exported',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+    }
+
+    public function testFailsWhenNoCanaryWasPlanted(): void
+    {
+        $this->probe('nothing', 'harmless value');
+
+        self::assertStringContainsString(
+            'No canary was planted',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
+    }
+
+    public function testAKnownLeakIsAllowedAndMustStillHappen(): void
+    {
+        $this->probe('attribute', $this->canary('known'));
+        $this->canary('fixed');
+
+        $this->assertNoCanaryExported(['known' => 'a plain attribute is not redacted']);
+
+        self::assertStringContainsString(
+            '"fixed" is listed as a known leak (an old limit) and was not exported',
+            $this->failureOf(fn() => $this->assertNoCanaryExported([
+                'known' => 'a plain attribute is not redacted',
+                'fixed' => 'an old limit',
+            ])),
+        );
+    }
+
+    public function testRefusesAKnownLeakThatIsNoCanary(): void
+    {
+        $this->probe('nothing', $this->canary('value'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('"vlaue" is listed as a known leak and is no canary of this test');
+
+        $this->assertNoCanaryExported(['vlaue' => 'a typo']);
+    }
+
+    public static function outputProvider(): Generator
+    {
+        yield 'the standard output' => ['stdout'];
+        yield 'the error output' => ['stderr'];
+    }
+
+    #[DataProvider('outputProvider')]
+    public function testSearchesTheOutputOfTheProcessAsItsLogs(string $place): void
+    {
+        $this->probe($place, $this->canary('value'));
+
+        $this->assertNoCanaryExported();
+        self::assertStringContainsString(
+            '"value" is in the logs',
+            $this->failureOf(fn() => $this->assertNoCanaryInLogs()),
+        );
+        $this->assertNoCanaryInLogs(['value' => 'the application writes it']);
+    }
+
+    public function testSearchesTheLogsThatTheTestCollects(): void
+    {
+        $secret = $this->canary('value');
+        $this->probe('nothing', $secret);
+        $this->assertNoCanaryInLogs();
+
+        $this->collectLog('{"message":"failed with ' . $secret . '"}');
+
+        self::assertStringContainsString(
+            '"value" is in the logs',
+            $this->failureOf(fn() => $this->assertNoCanaryInLogs()),
+        );
+    }
+
+    public function testFailsWhenThereIsNoLogToSearch(): void
+    {
+        $this->canary('value');
+
+        self::assertStringContainsString(
+            'No log was collected',
+            $this->failureOf(fn() => $this->assertNoCanaryInLogs()),
+        );
+    }
+
+    public function testReturnsHowTheProcessEnded(): void
+    {
+        $run = $this->probe('failure', $this->canary('value'));
+
+        self::assertSame(3, $run->exitCode);
+    }
+
+    public function testTheProcessGetsTheEnvironmentOfTheTestWithoutItsOtelEndpoints(): void
+    {
+        // what a deployment or a developer's shell may hold
+        putenv('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://collector.invalid:4318/v1/traces');
+        putenv('OTEL_SDK_DISABLED=true');
+        putenv('PROBE_PLACE=nothing');
+        try {
+            $this->runPhp([dirname(__DIR__, 2) . '/Support/app/canary-probe.php']);
+        } finally {
+            putenv('OTEL_EXPORTER_OTLP_TRACES_ENDPOINT');
+            putenv('OTEL_SDK_DISABLED');
+            putenv('PROBE_PLACE');
+        }
+
+        self::assertSame(['probe span'], $this->exportedSpanNames());
+    }
+
+    public function testRefusesALabelUsedTwiceAndAShortSecret(): void
+    {
+        $this->canary('value');
+        try {
+            $this->canary('value');
+            self::fail('The label was taken twice');
+        } catch (LogicException $e) {
+            self::assertStringContainsString('"value"', $e->getMessage());
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->watchSecret('pin', '1234567');
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    private function probe(string $place, string $secret, array $environment = []): PhpRun
+    {
+        return $this->runPhp(
+            [dirname(__DIR__, 2) . '/Support/app/canary-probe.php'],
+            ['PROBE_PLACE' => $place, 'PROBE_SECRET' => $secret] + $environment,
+        );
+    }
+
+    /**
+     * @param Closure(): void $assertion
+     */
+    private function failureOf(Closure $assertion): string
+    {
+        try {
+            $assertion();
+        } catch (AssertionFailedError $e) {
+            return $e->getMessage();
+        }
+        self::fail('The assertion passed');
+    }
+}

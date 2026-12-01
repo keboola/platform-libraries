@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\StagingProvider\Workspace;
 
+use Keboola\StagingProvider\Exception\ReadOnlyStorageAccessRefusedException;
 use Keboola\StagingProvider\Exception\StagingNotSupportedByProjectException;
 use Keboola\StagingProvider\Exception\StagingProviderException;
 use Keboola\StagingProvider\Staging\StagingClass;
@@ -33,17 +34,24 @@ class WorkspaceProvider
         $this->validateStagingSupport($stagingType, $storageApiToken);
         [$options, $privateKey] = $this->prepareNewWorkspaceOptions($stagingType, $config);
 
-        if ($config->configId !== null) {
-            // workspace tied to a component and configuration
-            $workspaceData = $this->componentsApiClient->createConfigurationWorkspace(
-                $config->componentId,
-                $config->configId,
-                $options,
-                true,
-            );
-        } else {
-            // workspace without associated configuration (workspace result is same, it's just different API call)
-            $workspaceData = $this->workspacesApiClient->createWorkspace($options, true);
+        try {
+            if ($config->configId !== null) {
+                // workspace tied to a component and configuration
+                $workspaceData = $this->componentsApiClient->createConfigurationWorkspace(
+                    $config->componentId,
+                    $config->configId,
+                    $options,
+                    true,
+                );
+            } else {
+                // workspace without associated configuration (workspace result is same, it's just different API call)
+                $workspaceData = $this->workspacesApiClient->createWorkspace($options, true);
+            }
+        } catch (ClientException $e) {
+            if (ReadOnlyStorageAccessRefusedException::isRefusal($e)) {
+                throw new ReadOnlyStorageAccessRefusedException($e);
+            }
+            throw $e;
         }
 
         if ($privateKey !== null) {

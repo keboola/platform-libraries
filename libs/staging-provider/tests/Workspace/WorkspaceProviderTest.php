@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Keboola\StagingProvider\Tests\Workspace;
 
+use Keboola\CommonExceptions\UserExceptionInterface;
 use Keboola\KeyGenerator\PemKeyCertificatePair;
+use Keboola\StagingProvider\Exception\ReadOnlyStorageAccessRefusedException;
 use Keboola\StagingProvider\Exception\StagingNotSupportedByProjectException;
 use Keboola\StagingProvider\Exception\StagingProviderException;
 use Keboola\StagingProvider\Staging\StagingType;
@@ -460,6 +462,123 @@ class WorkspaceProviderTest extends TestCase
         $this->expectExceptionMessage('The project does not support "workspace-snowflake" staging.');
 
         $workspaceProvider->createNewWorkspace($storageApiToken, $config);
+    }
+
+    public static function provideReadOnlyStorageRefusal(): iterable
+    {
+        yield 'configuration workspace' => ['test-config'];
+        yield 'workspace without configuration' => [null];
+    }
+
+    /**
+     * @dataProvider provideReadOnlyStorageRefusal
+     */
+    public function testCreateNewWorkspaceRefusedReadOnlyStorageIsUserError(?string $configId): void
+    {
+        $refusal = self::createReachRefusal('workspace.readOnlyStorage');
+
+        $componentsApiClient = $this->createMock(Components::class);
+        $workspacesApiClient = $this->createMock(Workspaces::class);
+        if ($configId !== null) {
+            $componentsApiClient->method('createConfigurationWorkspace')->willThrowException($refusal);
+        } else {
+            $workspacesApiClient->method('createWorkspace')->willThrowException($refusal);
+        }
+
+        $workspaceProvider = new WorkspaceProvider(
+            $workspacesApiClient,
+            $componentsApiClient,
+            $this->createMock(SnowflakeKeypairGenerator::class),
+        );
+
+        try {
+            $workspaceProvider->createNewWorkspace(
+                $this->createBigQueryToken(),
+                self::createReadOnlyBigQueryConfig($configId),
+            );
+            self::fail('Expected exception was not thrown.');
+        } catch (ReadOnlyStorageAccessRefusedException $e) {
+            self::assertInstanceOf(UserExceptionInterface::class, $e);
+            self::assertSame(
+                'Limited tokens cannot use read-only storage access. Set "read_only_storage_access" to false to '
+                . 'use copy input mapping, or use a token with "canManageBuckets".',
+                $e->getMessage(),
+            );
+            self::assertSame($refusal, $e->getPrevious());
+        }
+    }
+
+    public static function provideOtherCreateErrors(): iterable
+    {
+        yield 'reach refusal of another rule' => [self::createReachRefusal('workspace.login')];
+        yield '403 without a code' => [new ClientException('Forbidden', 403)];
+        yield 'same code with another status' => [
+            new ClientException('Bad request', 400, null, 'storage.tokens.customRoleReachRefused', [
+                'params' => ['rule' => 'workspace.readOnlyStorage'],
+            ]),
+        ];
+        yield 'server error' => [new ClientException('Application error.', 500)];
+    }
+
+    /**
+     * @dataProvider provideOtherCreateErrors
+     */
+    public function testCreateNewWorkspaceKeepsOtherErrors(ClientException $error): void
+    {
+        $workspacesApiClient = $this->createMock(Workspaces::class);
+        $workspacesApiClient->method('createWorkspace')->willThrowException($error);
+
+        $workspaceProvider = new WorkspaceProvider(
+            $workspacesApiClient,
+            $this->createMock(Components::class),
+            $this->createMock(SnowflakeKeypairGenerator::class),
+        );
+
+        try {
+            $workspaceProvider->createNewWorkspace(
+                $this->createBigQueryToken(),
+                self::createReadOnlyBigQueryConfig(null),
+            );
+            self::fail('Expected exception was not thrown.');
+        } catch (ClientException $e) {
+            self::assertSame($error, $e);
+        }
+    }
+
+    private static function createReachRefusal(string $rule): ClientException
+    {
+        return new ClientException(
+            sprintf('The reach rule "%s" refuses this operation to a limited token.', $rule),
+            403,
+            null,
+            'storage.tokens.customRoleReachRefused',
+            [
+                'error' => sprintf('The reach rule "%s" refuses this operation to a limited token.', $rule),
+                'code' => 'storage.tokens.customRoleReachRefused',
+                'params' => ['rule' => $rule],
+            ],
+        );
+    }
+
+    private function createBigQueryToken(): StorageApiToken
+    {
+        $storageApiToken = $this->createMock(StorageApiToken::class);
+        $storageApiToken->method('getTokenInfo')->willReturn(['owner' => ['hasBigquery' => true]]);
+
+        return $storageApiToken;
+    }
+
+    private static function createReadOnlyBigQueryConfig(?string $configId): NewWorkspaceConfig
+    {
+        return new NewWorkspaceConfig(
+            StagingType::WorkspaceBigquery,
+            'test-component',
+            $configId,
+            null,
+            true,
+            NetworkPolicy::SYSTEM,
+            null,
+        );
     }
 
     public function testGetExistingWorkspace(): void

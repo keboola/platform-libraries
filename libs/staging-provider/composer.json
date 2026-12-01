@@ -29,6 +29,7 @@
     "require": {
         "php": ">=8.2",
         "ext-json": "*",
+        "keboola/common-exceptions": "^1.2",
         "keboola/key-generator": "*@dev",
         "keboola/storage-api-client": "^18.1",
         "keboola/storage-api-php-client-branch-wrapper": "^7.0"

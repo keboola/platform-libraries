@@ -129,6 +129,10 @@ Notes:
 * `createNewWorkspace()` first checks the project actually supports the backend (`hasSnowflake` /
   `hasBigquery` on the token owner) and throws `Exception\StagingNotSupportedByProjectException` if not.
   A non-workspace staging type throws `Exception\StagingProviderException`.
+* Connection refuses `useReadonlyRole: true` to a limited token (no admin, no `canManageBuckets`) with 403
+  and the reach rule `workspace.readOnlyStorage`. `createNewWorkspace()` turns that response into
+  `Exception\ReadOnlyStorageAccessRefusedException`, a user exception; every other API error propagates
+  unchanged.
 * Passing a `configId` routes through `Components::createConfigurationWorkspace()` so the workspace is tied
   to a component configuration; without it a standalone workspace is created. The resulting workspace is
   the same either way.

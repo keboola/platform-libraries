@@ -72,9 +72,12 @@ switch in php.ini.
 **Handlers have to be functions, and the ones of the API do not work on PHP 8.4.** On PHP 8.4 the extension cannot
 call a handler given as `Class::method` while the traced function throws or calls `exit()`. It warns
 `Failed to initialize post hook callable`, the span never ends, and it stays current, so later spans become its
-children. PHP 8.2 and 8.3 are not affected. A handler given as a function name worked in all cases. To reproduce,
-with `opentelemetry.attr_hooks_enabled=On`, `OTEL_PHP_AUTOLOAD_ENABLED=true`, `OTEL_TRACES_EXPORTER=console`,
-`OTEL_METRICS_EXPORTER=none`, `OTEL_LOGS_EXPORTER=none`, and without this package:
+children. PHP 8.2 and 8.3 are not affected. A handler given as a function name worked in all cases.
+
+To reproduce without this package (fails on PHP 8.4.28, passes on 8.2.36 and 8.3.37):
+`composer require open-telemetry/api:^1.13 open-telemetry/sdk:^1.18`, set `OTEL_PHP_AUTOLOAD_ENABLED=true`,
+`OTEL_TRACES_EXPORTER=console`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none`, and run
+`php -d opentelemetry.attr_hooks_enabled=On` on:
 
 ```php
 <?php
@@ -107,7 +110,8 @@ exception aside. It was not built or run. No upstream report was found.
 
 **The extension 1.5.0 can record an argument that no one has marked.** For a parameter without its own
 `#[SpanAttribute]`, it searches the interfaces of the class at the position of the interface in the list of
-interfaces instead of the position of the parameter. With the same environment as above, this records `password`:
+interfaces instead of the position of the parameter. With the same setup as above, this records `password` on PHP
+8.2.36, 8.3.37 and 8.4.28:
 
 ```php
 <?php

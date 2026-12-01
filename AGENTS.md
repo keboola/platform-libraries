@@ -60,6 +60,12 @@ Input/output mapping libraries use `staging-provider` to configure their strateg
 ```
 Dependencies between libraries use `"*@dev"` to always use the local version.
 
+## Configuration Schema Changes
+
+A new key in the `input-mapping` or `output-mapping` configuration tree gets no default in the schema: services
+still on an older library reject every job configuration that carries it. Read
+[`docs/job-configuration.md`](docs/job-configuration.md) before changing `libs/{input,output}-mapping/src/Configuration/`.
+
 ## Agent Guidance Files
 
 Each library has a `libs/<lib>/AGENTS.md` covering its architecture, commands and gotchas, plus a `libs/<lib>/CLAUDE.md` that only points at it. The tool-neutral `AGENTS.md` name is what Codex, Cursor, Gemini CLI and others look for; the `CLAUDE.md` files exist so Claude Code finds them too. This file is the root equivalent, and the root `CLAUDE.md` is its pointer.

@@ -96,6 +96,7 @@
     "scripts": {
         "tests": "phpunit --testsuite unit",
         "tests-integration": "phpunit --testsuite integration",
+        "tests-web": "phpunit --testsuite web",
         "phpstan": "phpstan analyse --no-progress",
         "phpcs": "phpcs --extensions=php src tests register.php",
         "phpcbf": "phpcbf --extensions=php src tests register.php",

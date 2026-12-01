@@ -69,3 +69,6 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   request as the code. This directory is published to a public repository: no private information.
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose
   (records 0008, 0009, 0022 and 0010).
+- `tests/Web` runs Apache with mod_php and PHP-FPM. It has its own Compose service, `dev-opentelemetry-bundle-web`
+  (the `web` stage of the Dockerfile), and its own command, `composer tests-web`. It waits 30 s once, for the pause
+  of the export to end.

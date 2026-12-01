@@ -162,6 +162,15 @@ services:
       mysql:
         condition: service_healthy
 
+  dev-opentelemetry-bundle-web:
+    <<: *dev-opentelemetry-bundle
+    image: keboola/opentelemetry-bundle:web
+    build:
+      context: libs/opentelemetry-bundle/docker
+      target: web
+      args:
+        PHP_VERSION: "8.4"
+
   dev-output-mapping:
     <<: *dev82
     image: keboola/output-mapping

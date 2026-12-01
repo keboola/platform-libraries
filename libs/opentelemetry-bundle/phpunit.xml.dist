@@ -19,6 +19,9 @@
         <testsuite name="integration">
             <directory>tests/Integration</directory>
         </testsuite>
+        <testsuite name="web">
+            <directory>tests/Web</directory>
+        </testsuite>
     </testsuites>
     <source ignoreSuppressionOfDeprecations="true">
         <include>

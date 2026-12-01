@@ -8,6 +8,7 @@ so it is not exported, or it is exported without a status and the failed work lo
 ## Decision
 
 - At shutdown, the package ends every span that is still in scope, before the SDK exports.
+- When it does so, and the signals of plain scripts: record [0030](0030-command-line-process-span-and-signals.md).
 - After a fatal PHP error it first sets the status to ERROR, with the description `PHP fatal error <type>`, such as
   `PHP fatal error E_ERROR`.
 - A command stopped by a signal gets ERROR with the description `terminated by signal <number>`. The console tracer
@@ -38,6 +39,8 @@ undefined function, after an execution time limit (`set_time_limit(1)`) and afte
 Limits:
 
 - Only spans in scope are ended. A span that was started and never activated is lost.
+- A shutdown function of the application that throws, calls `exit()` or ends in a fatal error stops the export:
+  nothing is exported.
 - The message of the error is left out, because it can hold secrets. A description that a span already had is
   replaced.
 - The type comes from `error_get_last()`. A shutdown function registered before the package that raises a warning

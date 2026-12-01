@@ -67,6 +67,11 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   The integration tests start `rr` with `tests/Support/roadrunner/app.php` and the runners of
   `tests/Support/Service/`, which know nothing about the package. A worker must write nothing to its standard output,
   which carries the protocol of RoadRunner.
+- The Messenger tests run an application in a new process (`tests/Support/app/messenger.php`). Its in-memory
+  workers run with `--no-reset`: a reset of the services empties the queues of that transport. Messenger 6.4, 7.4 and
+  8 differ in when they flush a batch handler and in how listeners declare priorities: run all three.
+- The transport packages in `require-dev` (SQS, Pub/Sub, Azure Service Bus) are only for the test that sends the
+  headers through their code (record 0019).
 - The `integration` image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`:
   a change there runs the tests of every library.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull

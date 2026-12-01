@@ -8,14 +8,43 @@ use Generator;
 use GuzzleHttp\Client;
 use Keboola\OpenTelemetryBundle\Tests\Support\ApacheServer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use Keboola\OpenTelemetryBundle\Tests\Support\FrankenPhpServer;
+use Keboola\OpenTelemetryBundle\Tests\Support\PhpWebServer;
 use PHPUnit\Framework\TestCase;
 
-abstract class ApacheTestCase extends TestCase
+abstract class WebServerTestCase extends TestCase
 {
     public static function sapiProvider(): Generator
     {
+        yield from self::apacheProvider();
+        yield 'FrankenPHP' => [FrankenPhpServer::SAPI];
+    }
+
+    public static function apacheProvider(): Generator
+    {
         yield 'mod_php' => [ApacheServer::MOD_PHP];
         yield 'PHP-FPM' => [ApacheServer::FPM];
+    }
+
+    /**
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
+     * @param array<string, string> $environment
+     * @param list<string> $iniSettings `name=value`
+     * @param int $processes the PHP processes, or threads of FrankenPHP, that serve requests
+     * @param string $script the script of tests/Support/web that gets the requests for paths that are no file
+     */
+    protected static function server(
+        string $sapi,
+        array $environment,
+        array $iniSettings = [],
+        int $processes = 2,
+        string $script = 'app.php',
+    ): PhpWebServer {
+        if ($sapi === FrankenPhpServer::SAPI) {
+            return new FrankenPhpServer($environment, $iniSettings, threads: $processes, script: $script);
+        }
+
+        return new ApacheServer($sapi, $environment, $iniSettings, processes: $processes, script: $script);
     }
 
     /**
@@ -33,7 +62,7 @@ abstract class ApacheTestCase extends TestCase
      * @param array<string, string> $headers
      * @return array{status: int, body: string, json: array<mixed>, seconds: float}
      */
-    protected function get(ApacheServer $server, string $path, array $headers = []): array
+    protected function get(PhpWebServer $server, string $path, array $headers = []): array
     {
         $start = hrtime(true);
         $response = (new Client(['http_errors' => false, 'timeout' => 20]))

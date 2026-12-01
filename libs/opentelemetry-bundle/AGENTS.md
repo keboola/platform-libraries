@@ -26,11 +26,11 @@ into it on every green build and force-pushes the result, so any commit made the
 
 ## Commands
 
-The library does **not** use the shared `dev82`/`dev84` images: it needs the `opentelemetry` extension, so it has
-its own `docker/Dockerfile`. One Compose service, `dev-opentelemetry-bundle`, runs every suite. Its image is the
-`php:*-apache` one with PHP-FPM, RoadRunner (`rr`) and the extensions `opentelemetry`, `protobuf`, `apcu` (on in
-the command line too), `pcntl`, `sockets` and `pdo_mysql`. The `PHP_VERSION` variable of the shell selects the PHP
-version, 8.2 by default, and each version has its own image tag.
+The library does **not** use the shared `dev82`/`dev84` images: it needs the `opentelemetry` extension, so it has its
+own `docker/Dockerfile`. One Compose service, `dev-opentelemetry-bundle`, runs every suite. Its image is the
+`php:*-apache` one with PHP-FPM, FrankenPHP, RoadRunner (`rr`) and the extensions `opentelemetry`, `protobuf`, `apcu`
+(on in the command line too), `pcntl`, `sockets` and `pdo_mysql`. The `PHP_VERSION` variable of the shell selects the
+PHP version, 8.2 by default, and each version has its own image tag.
 
 ```bash
 docker compose build dev-opentelemetry-bundle
@@ -48,7 +48,7 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
   integration suite.
 - The PHP versions share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
 - The integration test of the installed package runs `composer install` and needs access to Packagist.
-- CI runs the integration job and the Apache and PHP-FPM job on PHP 8.4. It runs the unit job on PHP 8.2 and 8.4
+- CI runs the integration job and the web server job on PHP 8.4. It runs the unit job on PHP 8.2 and 8.4
   with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP 8.4 with the lowest versions
   (`composer update --prefer-lowest`). That run sets `COMPOSER_NO_SECURITY_BLOCKING=1`: without it Composer skips
   versions with security advisories and installs newer ones than the declared floors. Locally, pass it the same way,
@@ -95,5 +95,32 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose
   (records 0008, 0009, 0022 and 0010). So is `spiral/roadrunner-http` 5 and newer: raise that limit only with the
   RoadRunner tests run on the new major (record 0018).
-- `tests/Web` runs Apache with mod_php and PHP-FPM, with its own command, `composer tests-web`. It waits 30 s once,
-  for the pause of the export to end.
+- `tests/Web` runs Apache with mod_php, PHP-FPM and FrankenPHP in classic mode, with its own command,
+  `composer tests-web`. It waits 30 s twice, for the pause of the export to end.
+
+## FrankenPHP in the image
+
+FrankenPHP needs a thread-safe (ZTS) PHP, which the PHP of the image is not, and one Compose service runs every
+suite. So the `frankenphp` stage of the Dockerfile starts from the official
+`dunglas/frankenphp:<FRANKENPHP_VERSION>-php<PHP_VERSION>-bookworm`, installs the same `PHP_EXTENSIONS`, and the
+image copies these files from it:
+
+| File | What it is |
+|---|---|
+| `/usr/local/bin/frankenphp` | the server |
+| `/usr/local/lib/libphp.so` | the thread-safe PHP. The `libphp.so` of mod_php is in `/usr/lib/apache2/modules` |
+| `/usr/local/lib/libwatcher-c.so*` | a library of FrankenPHP that the PHP images do not have |
+| `/usr/local/lib/libbrotli*.so*` | brotli, newer than the one of Debian in the PHP image. The copies take precedence for every program of the image |
+| `/usr/local/lib/php/extensions/no-debug-zts-*` | the extensions built for the thread-safe PHP |
+
+- Both PHP builds read `/usr/local/etc/php/conf.d`, each loading the extensions of its own directory, so an ini file
+  there applies to both.
+- The environment of the official image is not copied. `tests/Support/FrankenPhpServer.php` sets `GODEBUG`,
+  `XDG_CONFIG_HOME` and `XDG_DATA_HOME` for its server.
+- The image has no `php` binary of the thread-safe build.
+- When you raise `FRANKENPHP_VERSION`: the build fails if the official image lacks a file of the table, if the
+  extensions of the thread-safe PHP are not copied, or if a copied file needs a library that the image does not have.
+  It does not fail when brotli is not copied: the one of Debian takes its place. `composer tests-integration` runs
+  `frankenphp version`; `composer tests-web` checks that a FrankenPHP server loads every extension. Compare the
+  libraries that `ldd` names in the official image with the table.
+

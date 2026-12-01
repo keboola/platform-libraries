@@ -6,14 +6,16 @@ namespace Keboola\OpenTelemetryBundle\Tests\Web;
 
 use Keboola\OpenTelemetryBundle\Tests\Support\ApacheServer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use Keboola\OpenTelemetryBundle\Tests\Support\FrankenPhpServer;
+use Keboola\OpenTelemetryBundle\Tests\Support\PhpWebServer;
 use Keboola\OpenTelemetryBundle\Tests\Support\StalledServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * The requests run a script without a framework: its response ends only after the export, under both SAPIs, so
+ * The requests run a script without a framework: its response ends only after the export, under every server, so
  * the time of a request shows whether it waited for the collector.
  */
-class CollectorOutageTest extends ApacheTestCase
+class CollectorOutageTest extends WebServerTestCase
 {
     /** The export timeout, and far less than the 10 s that the SDK would wait. */
     private const TIMEOUT_SECONDS = 0.2;
@@ -22,7 +24,7 @@ class CollectorOutageTest extends ApacheTestCase
     /**
      * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
      */
-    #[DataProvider('sapiProvider')]
+    #[DataProvider('apacheProvider')]
     public function testWithApcuOneRequestWaitsForAStalledCollectorAndTheOtherProcessesSkipIt(string $sapi): void
     {
         $collector = new StalledServer();
@@ -61,14 +63,14 @@ class CollectorOutageTest extends ApacheTestCase
     }
 
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testWithoutApcuEveryRequestWaitsForAStalledCollectorUpToTheTimeout(string $sapi): void
     {
         $collector = new StalledServer();
         // one process, which does not remember the failure of its previous request either
-        $server = new ApacheServer($sapi, self::tracing($collector->url()), ['apc.enabled=0'], processes: 1);
+        $server = self::server($sapi, self::tracing($collector->url()), ['apc.enabled=0'], processes: 1);
 
         for ($i = 0; $i < 3; $i++) {
             $response = $this->get($server, '/plain.php');
@@ -83,7 +85,7 @@ class CollectorOutageTest extends ApacheTestCase
     }
 
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testASlowCollectorIsGivenUpOnAndPausedLikeAStalledOne(string $sapi): void
@@ -106,10 +108,16 @@ class CollectorOutageTest extends ApacheTestCase
     }
 
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * FrankenPHP has no process per request. Every request of its threads starts a new script all the same.
+     *
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
-    private function serverWithANewProcessPerRequest(string $sapi, string $collectorUrl): ApacheServer
+    private function serverWithANewProcessPerRequest(string $sapi, string $collectorUrl): PhpWebServer
     {
+        if ($sapi === FrankenPhpServer::SAPI) {
+            return new FrankenPhpServer(self::tracing($collectorUrl), threads: 10);
+        }
+
         // enough of them that no request waits for Apache to start one
         return new ApacheServer($sapi, self::tracing($collectorUrl), processes: 10, newProcessPerRequest: true);
     }

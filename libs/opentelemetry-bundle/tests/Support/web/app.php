@@ -39,6 +39,7 @@ $request->attributes->set('_controller', static function (Request $request) use 
     $tracer = Globals::tracerProvider()->getTracer('test');
     $result = [
         'pid' => getmypid(),
+        'thread' => (int) basename((string) readlink('/proc/thread-self')),
         'sapi' => PHP_SAPI,
         'apcu' => function_exists('apcu_enabled') && apcu_enabled(),
     ];

@@ -6,25 +6,31 @@ namespace Keboola\OpenTelemetryBundle\Tests\Web;
 
 use Keboola\OpenTelemetryBundle\Tests\Support\ApacheServer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
+use Keboola\OpenTelemetryBundle\Tests\Support\FrankenPhpServer;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-class RequestTest extends ApacheTestCase
+class RequestTest extends WebServerTestCase
 {
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testExportsOnceAndOnlyAfterTheWorkOfTheRequest(string $sapi): void
     {
         $collector = new Collector();
-        $server = new ApacheServer($sapi, self::tracing($collector->url()) + [
+        $server = self::server($sapi, self::tracing($collector->url()) + [
             'COLLECTOR_DIRECTORY' => $collector->directory(),
         ]);
 
         $response = $this->get($server, '/many');
 
         self::assertSame(200, $response['status'], $response['body'] . $server->log());
-        self::assertSame($sapi === ApacheServer::FPM ? 'fpm-fcgi' : 'apache2handler', $response['json']['sapi']);
+        $names = [
+            ApacheServer::MOD_PHP => 'apache2handler',
+            ApacheServer::FPM => 'fpm-fcgi',
+            FrankenPhpServer::SAPI => 'frankenphp',
+        ];
+        self::assertSame($names[$sapi], $response['json']['sapi']);
         self::assertSame(0, $response['json']['requestsDuringWork']);
         $this->waitForExports($collector, 1);
         self::assertCount(601, $collector->spans());
@@ -34,13 +40,13 @@ class RequestTest extends ApacheTestCase
     }
 
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testMarksTheSpansOfARequestThatEndsWithAFatalError(string $sapi): void
     {
         $collector = new Collector();
-        $server = new ApacheServer($sapi, self::tracing($collector->url()), processes: 1);
+        $server = self::server($sapi, self::tracing($collector->url()), processes: 1);
 
         $response = $this->get($server, '/fatal');
 
@@ -59,13 +65,13 @@ class RequestTest extends ApacheTestCase
     /**
      * The package turns #[WithSpan] on while Composer loads it, which in a web server is in every request.
      *
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testTracesAMarkedMethodInEveryRequestOfAProcess(string $sapi): void
     {
         $collector = new Collector();
-        $server = new ApacheServer($sapi, self::tracing($collector->url()), processes: 1);
+        $server = self::server($sapi, self::tracing($collector->url()), processes: 1);
 
         foreach ([1, 2] as $request) {
             $response = $this->get($server, '/with-span');
@@ -89,13 +95,13 @@ class RequestTest extends ApacheTestCase
     }
 
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testSetsUpNoSdkForAnExcludedUrl(string $sapi): void
     {
         $collector = new Collector();
-        $server = new ApacheServer($sapi, self::tracing($collector->url()) + [
+        $server = self::server($sapi, self::tracing($collector->url()) + [
             'OTEL_PHP_EXCLUDED_URLS' => 'health-check',
         ]);
 
@@ -113,14 +119,14 @@ class RequestTest extends ApacheTestCase
     }
 
     /**
-     * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
+     * @param ApacheServer::MOD_PHP|ApacheServer::FPM|FrankenPhpServer::SAPI $sapi
      */
     #[DataProvider('sapiProvider')]
     public function testTheNextRequestOfAProcessStartsClean(string $sapi): void
     {
         $collector = new Collector();
         // without assertions, as in production: they would report the leaked scope in the response
-        $server = new ApacheServer($sapi, self::tracing($collector->url()), ['zend.assertions=-1'], processes: 1);
+        $server = self::server($sapi, self::tracing($collector->url()), ['zend.assertions=-1'], processes: 1);
 
         $first = $this->get($server, '/leak', [
             'traceparent' => '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00',
@@ -130,6 +136,7 @@ class RequestTest extends ApacheTestCase
         $this->waitForExports($collector, 2);
 
         self::assertSame($first['json']['pid'], $second['json']['pid']);
+        self::assertSame($first['json']['thread'], $second['json']['thread']);
         $root = array_column($collector->spans(), null, 'name')['GET /ok'];
         self::assertSame('', $root['parentSpanId']);
         self::assertNotSame(

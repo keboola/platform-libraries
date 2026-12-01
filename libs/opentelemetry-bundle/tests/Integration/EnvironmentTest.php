@@ -43,6 +43,7 @@ class EnvironmentTest extends TestCase
     {
         yield 'Apache' => ['apache2 -v'];
         yield 'PHP-FPM' => ['php-fpm -v'];
+        yield 'FrankenPHP' => ['frankenphp version'];
     }
 
     #[DataProvider('serverCommandProvider')]

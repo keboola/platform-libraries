@@ -12,7 +12,7 @@ use OpenTelemetry\API\Trace\TracerInterface;
 use stdClass;
 
 /**
- * Not run: PHPStan analyses the examples of README.md here, so that a service passes it with the same code.
+ * Not run: PHPStan analyses here how README.md uses the naming helpers, so that a service can write the same.
  */
 class ReadmeNames
 {

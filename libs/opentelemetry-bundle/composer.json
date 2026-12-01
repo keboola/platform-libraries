@@ -83,7 +83,7 @@
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
         "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",
         "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO and Doctrine DBAL/ORM (^0.6)",
-        "phpunit/phpunit": "Testing\\SeededCanaryTestCase",
+        "phpunit/phpunit": "Testing\\SeededCanaryTestCase (PHPUnit 10 or newer)",
         "symfony/console": "Console tracer",
         "symfony/messenger": "Messenger flush and link"
     },

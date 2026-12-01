@@ -176,7 +176,8 @@ class ConsoleTracer implements EventSubscriberInterface
     private function start(Command $command): TracedCommand
     {
         $name = $command->getName() ?: 'console command';
-        $isLongRunning = $this->matches($name, $this->longRunningCommands);
+        // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
+        $isLongRunning = getenv('RR_MODE') !== false || $this->matches($name, $this->longRunningCommands);
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {

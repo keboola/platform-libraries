@@ -31,8 +31,8 @@ its own `docker/Dockerfile` with the stages `unit` and `integration`.
 
 | Compose service | PHP | Extensions and tools | Runs |
 |---|---|---|---|
-| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl` | `composer ci` |
-| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl` | `composer ci` |
+| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
+| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
 | `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
 
 ```bash
@@ -63,12 +63,17 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
 - Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`). Do not write them to
   the environment.
 - Redaction tests plant `SECRET-CANARY` values and check the whole exported payload. Add one for every new rule.
+- The package ships no RoadRunner runtime: it hooks the worker (`src/RoadRunner/WorkerLoopHook.php`, record `0018`).
+  The integration tests start `rr` with `tests/Support/roadrunner/app.php` and the runners of
+  `tests/Support/Service/`, which know nothing about the package. A worker must write nothing to its standard output,
+  which carries the protocol of RoadRunner.
 - The `integration` image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`:
   a change there runs the tests of every library.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull
   request as the code. This directory is published to a public repository: no private information.
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose
-  (records 0008, 0009, 0022 and 0010).
+  (records 0008, 0009, 0022 and 0010). So is `spiral/roadrunner-http` 5 and newer: raise that limit only with the
+  RoadRunner tests run on the new major (record 0018).
 - `tests/Web` runs Apache with mod_php and PHP-FPM. It has its own Compose service, `dev-opentelemetry-bundle-web`
   (the `web` stage of the Dockerfile), and its own command, `composer tests-web`. It waits 30 s once, for the pause
   of the export to end.

@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Console;
 use Closure;
 use Generator;
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
+use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanContext;
@@ -29,6 +30,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 
 class ConsoleTracerTest extends TestCase
 {
+    use SetsEnvironment;
+
     private const SCOPE = 'keboola.opentelemetry_bundle.console';
     private const CONTRIB_CONSOLE_SCOPE = 'io.opentelemetry.contrib.php.symfony_console';
 
@@ -213,6 +216,21 @@ class ConsoleTracerTest extends TestCase
         self::assertSame('app:outer', $root->getName());
         self::assertSame(0, $root->getAttributes()->get('process.exit.code'));
         self::assertSame(StatusCode::STATUS_UNSET, $root->getStatus()->getCode());
+    }
+
+    public function testTracesNoRootForAWorkerOfRoadRunner(): void
+    {
+        // RoadRunner sets it for every worker it starts
+        $this->setEnvironment('RR_MODE', 'http');
+        $this->addCommand('app:rr-worker', function (): int {
+            $this->recorder->span('request')->startSpan()->end();
+
+            return 0;
+        });
+
+        $this->runCommand('app:rr-worker');
+
+        self::assertSame(['request'], $this->spanNames());
     }
 
     public function testTracesEachCommandThatADaemonRunsAsItsOwnRoot(): void

@@ -49,12 +49,6 @@ class LoggingTestKernel extends TestKernel implements CompilerPassInterface
         });
     }
 
-    // the compiled container holds the output paths, and PHP cannot redeclare its class for another work directory
-    protected function getContainerClass(): string
-    {
-        return parent::getContainerClass() . md5($this->getProjectDir());
-    }
-
     public function getOutputPath(string $handlerType): string
     {
         return $this->getLogDir() . '/' . $handlerType . '.log';

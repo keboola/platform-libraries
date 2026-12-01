@@ -17,6 +17,7 @@ class EnvironmentTest extends TestCase
         yield 'protobuf' => ['protobuf'];
         yield 'apcu' => ['apcu'];
         yield 'pcntl' => ['pcntl'];
+        yield 'sockets' => ['sockets'];
         yield 'pdo_mysql' => ['pdo_mysql'];
     }
 
@@ -34,6 +35,20 @@ class EnvironmentTest extends TestCase
     public function testRoadRunnerIsAvailable(): void
     {
         exec('rr --version 2>&1', $output, $exitCode);
+
+        self::assertSame(0, $exitCode, implode("\n", $output));
+    }
+
+    public static function serverCommandProvider(): Generator
+    {
+        yield 'Apache' => ['apache2 -v'];
+        yield 'PHP-FPM' => ['php-fpm -v'];
+    }
+
+    #[DataProvider('serverCommandProvider')]
+    public function testWebServerIsAvailable(string $command): void
+    {
+        exec($command . ' 2>&1', $output, $exitCode);
 
         self::assertSame(0, $exitCode, implode("\n", $output));
     }

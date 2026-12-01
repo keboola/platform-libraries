@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Sdk;
 use Keboola\OpenTelemetryBundle\Export\ConsoleSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
+use Keboola\OpenTelemetryBundle\RoadRunner\WorkerLoopHook;
 use Keboola\OpenTelemetryBundle\Tracing\WithSpanHooks;
 use Nevay\SPI\ServiceLoader;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
@@ -43,6 +44,9 @@ class Bootstrap
 
     public static function register(): void
     {
+        // also without an SDK: the instrumentations attach scopes then too
+        WorkerLoopHook::register();
+
         if (Sdk::isDisabled()) {
             return;
         }

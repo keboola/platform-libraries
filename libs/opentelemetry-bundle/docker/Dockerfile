@@ -19,7 +19,7 @@ RUN apt update -q \
 
 COPY --from=php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
 
-RUN install-php-extensions @composer-2 opentelemetry-1.5.0 pcntl
+RUN install-php-extensions @composer-2 opentelemetry-1.5.0 pcntl sockets
 
 RUN echo 'memory_limit = -1' > /usr/local/etc/php/conf.d/memory-limit.ini
 

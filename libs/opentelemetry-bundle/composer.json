@@ -32,6 +32,7 @@
         "guzzlehttp/promises": "^2.0.3",
         "guzzlehttp/psr7": "^2.6.3",
         "keboola/coding-standard": "^16.0",
+        "nyholm/psr7": "^1.8.2",
         "open-telemetry/opentelemetry-auto-guzzle": "^1.5",
         "open-telemetry/opentelemetry-auto-pdo": "^0.6",
         "php-http/discovery": "^1.19.4",
@@ -40,6 +41,7 @@
         "phpstan/phpstan-symfony": "^2.0",
         "phpunit/phpunit": "^11.5",
         "psr/http-factory": "^1.1",
+        "spiral/roadrunner-http": "^4.2",
         "symfony/console": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/error-handler": "^6.4.10 || ^7.4 || ^8.0",
         "symfony/event-dispatcher": "^6.4.3 || ^7.4 || ^8.0",
@@ -47,8 +49,11 @@
         "symfony/filesystem": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/http-client": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/http-client-contracts": "^3.4.2",
+        "symfony/http-foundation": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/messenger": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/polyfill-php83": "^1.30",
+        "symfony/psr-http-message-bridge": "^6.4.3 || ^7.4 || ^8.0",
+        "symfony/runtime": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/string": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/var-dumper": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/var-exporter": "^6.4.3 || ^7.4 || ^8.0"
@@ -57,20 +62,17 @@
         "open-telemetry/opentelemetry-auto-curl": "*",
         "open-telemetry/opentelemetry-auto-doctrine": "*",
         "open-telemetry/opentelemetry-auto-psr18": "*",
-        "open-telemetry/symfony-sdk-bundle": "*"
+        "open-telemetry/symfony-sdk-bundle": "*",
+        "spiral/roadrunner-http": ">=5.0"
     },
     "suggest": {
         "ext-apcu": "Shares the breaker pause across mod_php / FrankenPHP requests",
         "ext-pcntl": "Signal status in the console tracer; SignalExit",
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
-        "nyholm/psr7": "RoadRunner Runner",
         "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",
         "open-telemetry/opentelemetry-auto-pdo": "DB spans for PDO and Doctrine DBAL/ORM (^0.6)",
-        "spiral/roadrunner-http": "RoadRunner Runtime and Runner",
         "symfony/console": "Console tracer",
-        "symfony/messenger": "Messenger flush and link",
-        "symfony/psr-http-message-bridge": "RoadRunner Runner",
-        "symfony/runtime": "RoadRunner Runtime"
+        "symfony/messenger": "Messenger flush and link"
     },
     "autoload": {
         "psr-4": {
@@ -89,6 +91,7 @@
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true,
             "php-http/discovery": false,
+            "symfony/runtime": true,
             "tbachert/spi": true
         },
         "lock": false,

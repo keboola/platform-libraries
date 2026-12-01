@@ -21,6 +21,9 @@ class Attr
         self::$appName = $appName;
     }
 
+    /**
+     * @return non-empty-string
+     */
     public static function app(string $name): string
     {
         if (self::$appName === null) {

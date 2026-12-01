@@ -11,6 +11,7 @@ class SpanName
      * must have few distinct values, so pass the list that the code selects its path from (record 0006).
      *
      * @param list<string> $known
+     * @return ($prefix is non-empty-string ? non-empty-string : string)
      */
     public static function known(string $prefix, string $value, array $known): string
     {

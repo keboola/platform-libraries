@@ -31,9 +31,9 @@ its own `docker/Dockerfile` with the stages `unit` and `integration`.
 
 | Compose service | PHP | Extensions and tools | Runs |
 |---|---|---|---|
-| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry` | `composer ci` |
-| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry` | `composer ci` |
-| `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pcntl`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
+| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
+| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
+| `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
 
 ```bash
 docker compose build dev-opentelemetry-bundle
@@ -44,7 +44,12 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   integration suite.
 - The services share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
 - The integration test of the installed package runs `composer install` and needs access to Packagist.
-- CI runs the unit job on PHP 8.2 and 8.4 with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8.
+- CI runs the unit job on PHP 8.2 and 8.4 with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP
+  8.4 with the lowest versions (`composer update --prefer-lowest`). That run sets
+  `COMPOSER_NO_SECURITY_BLOCKING=1`: without it Composer skips versions with security advisories and installs newer
+  ones than the declared floors. Locally, pass it the same way, with `-e`. Several `require-dev` entries are only
+  floors for that run: they keep out old versions of indirect dependencies that report deprecations on PHP 8.4, or
+  that the tests cannot use.
   Select a Symfony version locally with `-e SYMFONY_REQUIRE='6.4.*'`, then run `composer update`.
 - Symfony is selected with `^8.0`, not `8.0.*`: Composer blocks the 8.0 releases for security advisories.
 
@@ -66,3 +71,6 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   request as the code. This directory is published to a public repository: no private information.
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose
   (records 0008, 0009, 0022 and 0010).
+- `tests/Web` runs Apache with mod_php and PHP-FPM. It has its own Compose service, `dev-opentelemetry-bundle-web`
+  (the `web` stage of the Dockerfile), and its own command, `composer tests-web`. It waits 30 s once, for the pause
+  of the export to end.

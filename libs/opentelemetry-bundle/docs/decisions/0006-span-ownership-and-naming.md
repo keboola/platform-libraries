@@ -14,6 +14,21 @@ a field.
 4. Custom attributes use the application name (`app_name`) as the prefix, never a semantic-convention namespace.
    The container build checks `app_name` against the namespaces of the installed `open-telemetry/sem-conv`.
 
+How the check reads the namespaces:
+
+- They are the first parts, up to the first dot, of the attribute names that the constants of these classes hold:
+  `Attributes\*`, `Incubating\Attributes\*`, `TraceAttributes` and `ResourceAttributes`. Constants for the URL of
+  the schema and for the values of enumerated attributes (`*_VALUE_*`) are left out. Metric names are not read.
+- `app_name` has to match `^[a-z][a-z0-9_.-]*$`, such as `my-app`. A name with a capital letter is rejected and
+  not lowercased, so the keys of the attributes hold the name exactly as it is written. Semantic-convention names are
+  lowercase, and backends compare keys with regard to case.
+- The first part of `app_name` is compared, so `http.my-app` is rejected and `example.http` is accepted.
+- `app_name` has to be written in the configuration. The check runs when the container is built, so an environment
+  variable cannot set it.
+- A build fails when no namespace can be read.
+
+The naming helpers `Attr::app()` and `SpanName::known()` follow rules 3 and 4.
+
 ## Why
 
 - A renamed contrib span depends on the order of hooks and changes under dashboards without notice.
@@ -23,6 +38,16 @@ a field.
   they recommend a reverse domain name instead. They advise against a semantic-convention namespace as the prefix:
   [naming](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/general/naming.md#recommendations-for-application-developers).
 - Reading the namespaces from the installed package follows updates of the conventions without manual upkeep.
+- The check gave the same 83 namespaces with `open-telemetry/sem-conv` 1.45.0 and 1.45.1, the oldest and the newest
+  allowed version on 2026-11-30.
+
+Limits:
+
+- 50 of the 83 namespaces, such as `app`, `cloud` and `k8s`, are only in `TraceAttributes` and `ResourceAttributes`.
+  The package marks both as archived (schema 1.32.0). A release without them would shrink the check, and the tests
+  of the library would fail.
+- The PHP package does not hold the whole attribute registry, so a namespace can be missing.
+- A new version of the package can add a namespace that an application already uses. Its next build then fails.
 
 ## Alternatives rejected
 

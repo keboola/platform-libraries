@@ -8,10 +8,13 @@ so it is not exported, or it is exported without a status and the failed work lo
 ## Decision
 
 - At shutdown, the package ends every span that is still in scope, before the SDK exports.
+- When it does so, and the signals of plain scripts: record [0030](0030-command-line-process-span-and-signals.md).
 - After a fatal PHP error it first sets the status to ERROR, with the description `PHP fatal error <type>`, such as
   `PHP fatal error E_ERROR`.
 - A command stopped by a signal gets ERROR with the description `terminated by signal <number>`. The console tracer
-  sets it; that part is not built yet.
+  sets it (record [0017](0017-console-root-spans.md)) on its root span, or on the span of the process that the command
+  runs under, and the spans still open at shutdown get it too. A fatal error takes precedence over a signal for those.
+  A signal is the normal end of a long-running command and sets nothing.
 - No new attribute is added.
 
 ## Why
@@ -36,11 +39,16 @@ undefined function, after an execution time limit (`set_time_limit(1)`) and afte
 Limits:
 
 - Only spans in scope are ended. A span that was started and never activated is lost.
+- A shutdown function of the application that throws, calls `exit()` or ends in a fatal error stops the export:
+  nothing is exported.
 - The message of the error is left out, because it can hold secrets. A description that a span already had is
   replaced.
 - The type comes from `error_get_last()`. A shutdown function registered before the package that raises a warning
   hides the fatal error.
 - The data of a process that gets SIGKILL is lost.
+- While assertions are on, as in development and in debug mode, a scope that the application made current with
+  `activate()` and still holds at the end of the process is reported as `missing call to Scope::detach()`, also after
+  the package has ended its span.
 
 ## Alternatives rejected
 

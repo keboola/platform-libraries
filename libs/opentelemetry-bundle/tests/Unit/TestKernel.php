@@ -31,6 +31,12 @@ class TestKernel extends Kernel
         });
     }
 
+    // the compiled container depends on the work directory, and PHP cannot redeclare its class for another one
+    protected function getContainerClass(): string
+    {
+        return parent::getContainerClass() . md5($this->workDir);
+    }
+
     public function getProjectDir(): string
     {
         return $this->workDir;

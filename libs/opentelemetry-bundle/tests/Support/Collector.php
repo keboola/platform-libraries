@@ -62,6 +62,8 @@ class Collector
     /**
      * @return list<array{
      *     name: string,
+     *     kind: string,
+     *     parent: string,
      *     scope: string,
      *     traceId: string,
      *     spanId: string,
@@ -129,6 +131,8 @@ class Collector
      * @param array<string, mixed> $span
      * @return array{
      *     name: string,
+     *     kind: string,
+     *     parent: string,
      *     scope: string,
      *     traceId: string,
      *     spanId: string,
@@ -140,9 +144,11 @@ class Collector
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, traceId: string, spanId: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, kind: string, traceId: string, spanId: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
+            'kind' => $span['kind'],
+            'parent' => $span['parentSpanId'] ?? '',
             'scope' => $scope,
             // base64, as protobuf renders bytes in JSON
             'traceId' => $span['traceId'],

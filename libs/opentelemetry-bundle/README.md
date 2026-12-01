@@ -8,7 +8,8 @@ consumers, and cron or console commands.
 **0.x, in development. Do not use it in a service yet.**
 
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
-- Built in the Symfony bundle: the trace ids in logs. The other settings below are validated, but have no effect.
+- Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
+  helpers. The `messenger` settings below are validated, but have no effect.
 - Built: the [RoadRunner runtime](#roadrunner), which exports after each request, and the
   [unit of work](#units-of-work) for your own worker loop.
 - **Not built: the flush after each Symfony Messenger message.** The package exports at the end of a unit of work,
@@ -21,14 +22,16 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
 ## Requirements
 
 - PHP 8.2 or newer
-- Symfony 6.4, 7.4 or 8
+- Symfony 6.4.3 or newer 6.4, 7.4 or 8
 - Monolog 3.9 or newer
 - The PHP extension `opentelemetry`. The package cannot be installed without it
   ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
 - A PSR-18 HTTP client that the SDK can configure, such as Guzzle or Symfony HttpClient. With another one, the
   export timeout is not applied.
-- Recommended PHP extensions: `protobuf` (makes the export much cheaper), `apcu` (mod_php and FrankenPHP: shares the
-  pause of the export between requests), `pcntl` (commands).
+- Recommended PHP extensions: `protobuf` (makes the export much cheaper, see
+  [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (mod_php and FrankenPHP: shares the
+  pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
+  lost).
 
 ## Service setup
 
@@ -159,8 +162,8 @@ collector that does not answer, a worker waits 200 ms once in 30 s.
 
 ## Units of work
 
-A long running process, such as a worker with a loop of its own, marks each request, message or job as a unit of
-work:
+A long running process, such as a worker with a loop of its own or a daemon listed in
+[`console.untraced_commands`](#console-commands), marks each request, message or job as a unit of work:
 
 ```php
 use Keboola\OpenTelemetryBundle\UnitBoundary;
@@ -187,16 +190,17 @@ End nested units in the reverse order of their start. The RoadRunner runtime doe
 
 ## Configuration
 
-The defaults are shown. Only `app_name` is required. All settings are validated, but only `logs` has an effect
-yet.
+The defaults are shown. Only `app_name` is required. All settings are validated, but `messenger` has no effect
+yet. `app_name`, `console.enabled` and the `logs` settings are read when the container is built, so an environment
+variable cannot set them.
 
 ```yaml
 # config/packages/keboola_open_telemetry.yaml
 keboola_open_telemetry:
     app_name: ~                     # required, e.g. "my-app"; the prefix of custom attributes
     console:
-        enabled: true
-        untraced_commands: []       # long-running commands of the service
+        enabled: true               # a root span for console commands
+        untraced_commands: []       # long-running commands of the service, e.g. "app:worker:*"
     messenger:
         enabled: true               # flush and scope reset per message
         propagation: true           # link consumer spans to the producer trace
@@ -204,6 +208,57 @@ keboola_open_telemetry:
         processor: true             # trace ids in log records
         swap_json_formatter: true   # trace ids at the root of the JSON line
 ```
+
+When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, and if
+`guzzlehttp/guzzle` is installed without `open-telemetry/opentelemetry-auto-guzzle`.
+
+## Console commands
+
+Every console command gets a root span of kind `SERVER`, named after the command, with its exit code
+(`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
+([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
+ends are ERROR too.
+
+**A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
+`SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
+`SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
+Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. With a
+signal that nothing handles, a command that is killed exports no spans.
+
+No root is started for:
+
+- long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
+  service there**, otherwise all its work ends up in one trace;
+- `cache:*` and `assets:*`;
+- a command that runs while a span is already active, such as a command run by a command, or a process that started
+  its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
+  instrumentation created that span.
+
+## Services
+
+| Service id | What it is |
+|---|---|
+| `OpenTelemetry\API\Trace\TracerProviderInterface` | `Globals::tracerProvider()`, for autowiring |
+| `OpenTelemetry\Context\Propagation\TextMapPropagatorInterface` | `Globals::propagator()`, for autowiring |
+| `keboola_open_telemetry.tracer` | a tracer whose instrumentation scope is `app_name` |
+
+A definition of the application with the same id wins.
+
+## Names
+
+Custom attributes start with the app name, and a span name holds only values that the code knows
+([record 0006](docs/decisions/0006-span-ownership-and-naming.md)):
+
+```php
+use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Keboola\OpenTelemetryBundle\Naming\SpanName;
+
+$name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); // "process job.created" or "process"
+$span->setAttribute(Attr::app('event'), $eventName);                            // "my-app.event"
+```
+
+`Attr::app()` works after the kernel has booted. `app_name` holds lowercase letters, digits, `_`, `.` and `-`, starts
+with a letter, and must not start with a semantic-convention namespace, such as `http`, `app` or `service`.
 
 ## Logs
 
@@ -235,7 +290,10 @@ These stay as they are, and their ids stay under `extra`:
 - a subclass of one of the two classes;
 - any other formatter, also the default `LineFormatter` of a handler without a formatter;
 - a formatter that a factory builds;
-- a formatter that is not a service reference, for example one that a handler creates itself.
+- a formatter that is not a service reference, for example one that a handler creates itself;
+- the formatter of a handler that is defined inline inside another service definition.
+
+A `trace_id` or `span_id` string that another processor writes into `extra` moves to the root as well.
 
 `logs.swap_json_formatter: false` turns the swap off.
 
@@ -275,6 +333,59 @@ class MyFormatter extends JsonFormatter
 }
 ```
 
+## Apache and PHP-FPM
+
+Install the package as in [Service setup](#service-setup). There is nothing else to set up. Each request makes one
+export, at its end ([record 0029](docs/decisions/0029-web-server-processes.md)). Only a request with more than 2048
+spans also exports during its work. A request that ends with a fatal error is exported with the status ERROR.
+
+In the image and the deployment:
+
+- Install the PHP extension `apcu`. With it, a collector that does not answer delays one request in 30 s by 200 ms.
+  Without it, it delays every request.
+- Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks. For them the SDK is not set up.
+- PHP-FPM: keep `clear_env = no`, as in the official image, or PHP does not see the `OTEL_*` variables. Set
+  `process_control_timeout`, which is 0 by default, or a graceful stop loses the requests in progress.
+
+The export runs after the application is done. Under PHP-FPM a Symfony response reaches the client before it. Under
+mod_php the client usually waits for it, which takes milliseconds while the collector answers. Under both, the PHP
+process takes its next request only after the export.
+
+## Command line scripts
+
+For a script without Symfony Console, or a job that runs in its own container:
+
+```php
+require __DIR__ . '/vendor/autoload.php';
+
+use Keboola\OpenTelemetryBundle\Process\ProcessSpan;
+use Keboola\OpenTelemetryBundle\Process\SignalExit;
+
+SignalExit::install();
+$span = ProcessSpan::start('import-data');
+```
+
+- `ProcessSpan::start()` starts the root span of the process. It continues the trace of the environment variables
+  `TRACEPARENT` and `TRACESTATE`, if whoever started the process set them. A second argument, such as
+  `['traceparent' => $traceParent]`, wins over them. You do not end the span.
+- `SignalExit::install()` is only for scripts that handle no signals. On `SIGTERM` or `SIGINT` the script ends with
+  the code 143 or 130, and its spans are exported with the status ERROR. `finally` blocks do not run. It needs the
+  PHP extension `pcntl`. Without it, it returns `false` and logs a warning, and a signal loses the spans. Do not use
+  it in Symfony Console commands or Messenger consumers.
+- `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
+  runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
+  `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
+  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. Otherwise a stopped job
+  loses its spans, or ends as if it had succeeded. The same holds for Symfony Console commands, which handle no
+  `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
+- A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
+- A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
+  it on: set the status on `$span` before `exit()` where it matters.
+- Spans made in your shutdown functions belong to the process span. A shutdown function that throws, calls `exit()`
+  or ends in a fatal error stops the export: all spans of the process are lost.
+
+[Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
+
 ## Development
 
 The library has its own Docker images, because it needs the `opentelemetry` extension.
@@ -284,6 +395,7 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
 docker compose run --rm dev-opentelemetry-bundle-php84 bash -c 'composer install && composer ci'     # PHP 8.4
 docker compose run --rm dev-opentelemetry-bundle-integration \
     bash -c 'composer install && composer tests-integration'
+docker compose run --rm dev-opentelemetry-bundle-web bash -c 'composer install && composer tests-web'
 ```
 
 No environment variables are needed.

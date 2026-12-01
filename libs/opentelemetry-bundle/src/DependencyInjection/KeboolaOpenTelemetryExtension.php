@@ -16,9 +16,11 @@ use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Exception\EnvNotFoundException;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 
@@ -39,6 +41,12 @@ class KeboolaOpenTelemetryExtension extends Extension
     {
         // before the configuration is processed: its checks do not run on the placeholder of a variable
         $this->rejectEnvironmentVariables($configs, $container);
+
+        // the checks of the configuration do not run on a default value
+        $appName = (new Processor())->processConfiguration(new Configuration(), $configs)['app_name'];
+        if ($appName === Configuration::DEFAULT_APP_NAME) {
+            $configs[] = ['app_name' => $this->readAppNameParameter($container)];
+        }
 
         /**
          * @var array{
@@ -112,6 +120,27 @@ class KeboolaOpenTelemetryExtension extends Extension
                     ));
                 }
             }
+        }
+    }
+
+    private function readAppNameParameter(ContainerBuilder $container): mixed
+    {
+        if (!$container->hasParameter('app_name')) {
+            throw new InvalidConfigurationException(
+                'keboola_open_telemetry.app_name has no value: define the container parameter "app_name", '
+                    . 'or set "app_name" in the "keboola_open_telemetry" config',
+            );
+        }
+
+        try {
+            return $container->resolveEnvPlaceholders(Configuration::DEFAULT_APP_NAME, true);
+        } catch (EnvNotFoundException $e) {
+            throw new InvalidConfigurationException(
+                'keboola_open_telemetry.app_name is read when the container is built, and the environment variable '
+                    . 'behind the parameter "app_name" is not set: set it for the build, or set "app_name" in the '
+                    . '"keboola_open_telemetry" config. ' . $e->getMessage(),
+                previous: $e,
+            );
         }
     }
 

@@ -13,9 +13,13 @@ class TestKernel extends Kernel
 {
     /**
      * @param array<string, mixed> $bundleConfig
+     * @param array<string, string|int|null> $parameters
      */
-    public function __construct(private readonly array $bundleConfig, private readonly string $workDir)
-    {
+    public function __construct(
+        private readonly array $bundleConfig,
+        private readonly string $workDir,
+        private readonly array $parameters = [],
+    ) {
         parent::__construct('test', true);
     }
 
@@ -27,7 +31,13 @@ class TestKernel extends Kernel
     public function registerContainerConfiguration(LoaderInterface $loader): void
     {
         $loader->load(function (ContainerBuilder $container): void {
-            $container->loadFromExtension('keboola_open_telemetry', $this->bundleConfig);
+            foreach ($this->parameters as $name => $value) {
+                $container->setParameter($name, $value);
+            }
+            // an empty config stands for an application that has no config of the bundle
+            if ($this->bundleConfig !== []) {
+                $container->loadFromExtension('keboola_open_telemetry', $this->bundleConfig);
+            }
         });
     }
 

@@ -65,6 +65,16 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
     Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::class => ['all' => true],
     ```
 
+    There is nothing to set if your app defines the container parameter `app_name`, the prefix of your
+    [custom attributes](#names):
+
+    ```yaml
+    parameters:
+        app_name: my-app
+    ```
+
+    Without that parameter, set `app_name` in the [configuration](#configuration) of the bundle.
+
 4. In the deployment, tell the SDK to run, where to send the data and who the service is:
 
     ```
@@ -204,13 +214,17 @@ the messages of a [Messenger](#symfony-messenger) worker the package does all th
 
 ## Configuration
 
-The defaults are shown. Only `app_name` is required. `app_name`, `console.enabled`, the `messenger` and the `logs`
-settings are read when the container is built, so an environment variable cannot set them.
+The defaults are shown, nothing is required. `app_name`, `console.enabled`, the `messenger` and the `logs` settings
+are read when the container is built, so an environment variable written here cannot set them.
+
+The parameter `app_name` can take its value from an environment variable. Then leave `app_name` out of this file. The
+variable is read when the container is built: a container built in the image build keeps that value, and the build
+fails when the variable and its default are not set.
 
 ```yaml
 # config/packages/keboola_open_telemetry.yaml
 keboola_open_telemetry:
-    app_name: ~                     # required, e.g. "my-app"; the prefix of custom attributes
+    app_name: '%app_name%'          # the prefix of custom attributes, e.g. "my-app"
     console:
         enabled: true               # a root span for console commands
         untraced_commands: []       # long-running commands of the service, e.g. "app:worker:*"

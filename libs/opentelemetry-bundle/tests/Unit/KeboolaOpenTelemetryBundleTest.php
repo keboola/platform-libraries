@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit;
 use Generator;
 use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
 use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -14,6 +15,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 class KeboolaOpenTelemetryBundleTest extends TestCase
 {
+    use SetsEnvironment;
+
     private string $workDir;
 
     protected function setUp(): void
@@ -93,12 +96,206 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
         $kernel->boot();
     }
 
+    public function testTakesTheAppNameFromTheParameterOfTheApplication(): void
+    {
+        Attr::setAppName('before-boot');
+        $kernel = new TestKernel([], $this->workDir, ['app_name' => 'my-app']);
+        $kernel->boot();
+
+        self::assertSame('my-app.event', Attr::app('event'));
+
+        $kernel->shutdown();
+    }
+
+    public function testResolvesAParameterThatRefersToAnotherParameter(): void
+    {
+        Attr::setAppName('before-boot');
+        $kernel = new TestKernel([], $this->workDir, ['service' => 'my', 'app_name' => '%service%-app']);
+        $kernel->boot();
+
+        self::assertSame('my-app.event', Attr::app('event'));
+
+        $kernel->shutdown();
+    }
+
+    public static function bundleConfigOverrideProvider(): Generator
+    {
+        yield 'another name' => [['app_name' => 'my-app']];
+        yield 'a parameter with a capital letter' => [['app_name' => 'MyApp']];
+        yield 'a parameter with an environment variable' => [['app_name' => '%env(TEST_VALUE)%']];
+    }
+
+    /**
+     * @param array<string, string> $parameters
+     */
+    #[DataProvider('bundleConfigOverrideProvider')]
+    public function testTheAppNameOfTheBundleConfigWins(array $parameters): void
+    {
+        Attr::setAppName('before-boot');
+        $kernel = new TestKernel(['app_name' => 'other-app'], $this->workDir, $parameters);
+        $kernel->boot();
+
+        self::assertSame('other-app.event', Attr::app('event'));
+
+        $kernel->shutdown();
+    }
+
+    public static function invalidParameterProvider(): Generator
+    {
+        $format = ' is not a valid name: use lowercase letters, digits, "_", "." and "-", and start with a letter';
+        yield 'with a capital letter' => ['MyApp', 'app_name "MyApp"' . $format];
+        yield 'with a percent sign' => ['my%%app', 'app_name "my%%app"' . $format];
+        yield 'a semantic-convention namespace' => [
+            'http',
+            'app_name "http" starts with a semantic-convention namespace',
+        ];
+        yield 'empty' => ['', 'The path "keboola_open_telemetry.app_name" cannot contain an empty value'];
+        yield 'null' => [null, 'The path "keboola_open_telemetry.app_name" cannot contain an empty value'];
+        yield 'not a string' => [123, 'app_name must be a string'];
+    }
+
+    #[DataProvider('invalidParameterProvider')]
+    public function testChecksTheAppNameThatComesFromTheParameter(
+        string|int|null $parameter,
+        string $expectedMessage,
+    ): void {
+        $kernel = new TestKernel([], $this->workDir, ['app_name' => $parameter]);
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($expectedMessage);
+
+        $kernel->boot();
+    }
+
+    public static function environmentParameterProvider(): Generator
+    {
+        yield 'a variable' => [['app_name' => '%env(TEST_APP_NAME)%'], 'my-app', 'my-app.event'];
+        yield 'a text around the variable' => [['app_name' => 'my-%env(TEST_APP_NAME)%'], 'app', 'my-app.event'];
+        yield 'a variable behind another parameter' => [
+            ['service' => '%env(TEST_APP_NAME)%', 'app_name' => '%service%'],
+            'my-app',
+            'my-app.event',
+        ];
+        yield 'a variable that wins over its default' => [
+            ['env(TEST_APP_NAME)' => 'default-app', 'app_name' => '%env(TEST_APP_NAME)%'],
+            'my-app',
+            'my-app.event',
+        ];
+        yield 'the default of a variable that is not set' => [
+            ['env(TEST_APP_NAME)' => 'default-app', 'app_name' => '%env(TEST_APP_NAME)%'],
+            null,
+            'default-app.event',
+        ];
+    }
+
+    /**
+     * @param array<string, string> $parameters
+     */
+    #[DataProvider('environmentParameterProvider')]
+    public function testResolvesAParameterThatHoldsAnEnvironmentVariable(
+        array $parameters,
+        ?string $variable,
+        string $expectedKey,
+    ): void {
+        if ($variable !== null) {
+            $this->setEnvironment('TEST_APP_NAME', $variable);
+        }
+        Attr::setAppName('before-boot');
+        $kernel = new TestKernel([], $this->workDir, $parameters);
+        $kernel->boot();
+
+        self::assertSame($expectedKey, Attr::app('event'));
+
+        $kernel->shutdown();
+    }
+
+    public function testTheCompiledContainerKeepsTheValueOfTheVariable(): void
+    {
+        $parameters = ['app_name' => '%env(TEST_APP_NAME)%'];
+        $this->setEnvironment('TEST_APP_NAME', 'my-app');
+        $build = new TestKernel([], $this->workDir, $parameters);
+        $build->boot();
+        $build->shutdown();
+
+        $this->setEnvironment('TEST_APP_NAME', 'other-app');
+        Attr::setAppName('before-boot');
+        $kernel = new TestKernel([], $this->workDir, $parameters);
+        $kernel->boot();
+
+        self::assertSame('my-app.event', Attr::app('event'));
+
+        $kernel->shutdown();
+    }
+
+    public function testRejectsTheParameterWithAnEnvironmentVariableWrittenInTheBundleConfig(): void
+    {
+        $this->setEnvironment('TEST_APP_NAME', 'my-app');
+        $kernel = new TestKernel(
+            ['app_name' => '%app_name%'],
+            $this->workDir,
+            ['app_name' => '%env(TEST_APP_NAME)%'],
+        );
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage(
+            'keboola_open_telemetry.app_name is read when the container is built, '
+                . 'an environment variable cannot set it',
+        );
+
+        $kernel->boot();
+    }
+
+    public static function invalidVariableProvider(): Generator
+    {
+        yield 'with a capital letter' => [
+            'MyApp',
+            'app_name "MyApp" is not a valid name: use lowercase letters, digits, "_", "." and "-", '
+                . 'and start with a letter',
+        ];
+        yield 'a semantic-convention namespace' => [
+            'http',
+            'app_name "http" starts with a semantic-convention namespace',
+        ];
+        yield 'empty' => ['', 'The path "keboola_open_telemetry.app_name" cannot contain an empty value'];
+    }
+
+    #[DataProvider('invalidVariableProvider')]
+    public function testChecksTheAppNameThatComesFromAnEnvironmentVariable(
+        string $variable,
+        string $expectedMessage,
+    ): void {
+        $this->setEnvironment('TEST_APP_NAME', $variable);
+        $kernel = new TestKernel([], $this->workDir, ['app_name' => '%env(TEST_APP_NAME)%']);
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage($expectedMessage);
+
+        $kernel->boot();
+    }
+
+    public function testFailsWhenTheVariableOfTheParameterIsNotSet(): void
+    {
+        $kernel = new TestKernel([], $this->workDir, ['app_name' => '%env(TEST_APP_NAME)%']);
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage(
+            'keboola_open_telemetry.app_name is read when the container is built, and the environment variable '
+                . 'behind the parameter "app_name" is not set: set it for the build, or set "app_name" in the '
+                . '"keboola_open_telemetry" config. Environment variable not found: "TEST_APP_NAME".',
+        );
+
+        $kernel->boot();
+    }
+
     public function testKernelDoesNotBootWithoutAppName(): void
     {
         $kernel = new TestKernel([], $this->workDir);
 
         $this->expectException(InvalidConfigurationException::class);
-        $this->expectExceptionMessage('"app_name"');
+        $this->expectExceptionMessage(
+            'keboola_open_telemetry.app_name has no value: define the container parameter "app_name", '
+                . 'or set "app_name" in the "keboola_open_telemetry" config',
+        );
 
         $kernel->boot();
     }

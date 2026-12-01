@@ -11,6 +11,8 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 
 class Configuration implements ConfigurationInterface
 {
+    public const DEFAULT_APP_NAME = '%app_name%';
+
     public function getConfigTreeBuilder(): TreeBuilder
     {
         $treeBuilder = new TreeBuilder('keboola_open_telemetry');
@@ -21,7 +23,7 @@ class Configuration implements ConfigurationInterface
         $rootNode
             ->children()
                 ->scalarNode('app_name')
-                    ->isRequired()
+                    ->defaultValue(self::DEFAULT_APP_NAME)
                     ->cannotBeEmpty()
                     ->validate()
                         ->ifTrue(static fn(mixed $value): bool => !is_string($value))

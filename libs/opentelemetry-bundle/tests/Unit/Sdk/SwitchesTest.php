@@ -44,6 +44,8 @@ class SwitchesTest extends TestCase
         }
         yield 'value Yes' => ['Yes', true];
         yield 'value nO' => ['nO', false];
+        yield 'value with spaces around' => [' off ', false];
+        yield 'value with a line break' => ["on\n", true];
     }
 
     #[DataProvider('knownValueProvider')]

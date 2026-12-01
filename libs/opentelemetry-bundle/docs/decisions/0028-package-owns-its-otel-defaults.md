@@ -26,9 +26,12 @@ each, as a way out for one service.
 | `KBC_OTEL_TRACE_CLI` | `true` | record [0017](0017-console-root-spans.md) |
 
 - The switches of the package are named `KBC_OTEL_*`. They accept `true`/`false`, `on`/`off`, `1`/`0` and
-  `yes`/`no`, in any case. Another value gives one warning for each process, and the default. An empty value counts
-  as unset. One class parses them all. The `OTEL_*` settings keep the parser of the SDK, which accepts `true` and
+  `yes`/`no`, in any case, with or without spaces around. Another value gives one warning for each process, and the
+  default. An empty value counts as unset; one in php.ini, which is what an unquoted `off` becomes there, gives a
+  warning too. One class parses them all. The `OTEL_*` settings keep the parser of the SDK, which accepts `true` and
   `false` only, as the instrumentations read them with it.
+- The resolver of the SDK for php.ini returns an empty value for `0` (sdk 1.17.0 and 1.18.0), and the SDK throws on
+  it. The package then reads its switch from php.ini itself.
 - The timeout is applied by the transport of the package. The other values are given to the SDK by a configuration
   resolver that the package adds behind those of the SDK. A value is used only while neither the environment nor
   php.ini has one, **at the time the setting is read**. So a value that a framework loads from a file such as `.env`

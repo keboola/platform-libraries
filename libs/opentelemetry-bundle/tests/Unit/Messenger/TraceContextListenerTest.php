@@ -195,10 +195,9 @@ class TraceContextListenerTest extends WorkerListenerTestCase
             $this->dispatcher->dispatch(new WorkerMessageReceivedEvent(self::message($traceId), 'async'));
             $this->dispatcher->dispatch(self::failed(self::message($traceId)));
             $this->dispatcher->dispatch(new WorkerRunningEvent($worker, false));
-            self::assertFalse(Span::getCurrent()->getContext()->isValid());
+            self::assertSame($this->baseline, Context::storage()->scope());
         }
         $this->dispatcher->dispatch(new WorkerStoppedEvent($worker));
-        self::assertSame($this->baseline, Context::storage()->scope());
 
         // the unit warns when something detached the scope on which it began
         self::assertSame([], $this->log->records);

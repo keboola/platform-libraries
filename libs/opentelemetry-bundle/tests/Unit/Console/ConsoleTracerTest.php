@@ -14,6 +14,8 @@ use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\SDK\Common\Configuration\Resolver\CompositeResolver;
+use OpenTelemetry\SDK\Common\Configuration\Resolver\ResolverInterface;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -199,6 +201,38 @@ class ConsoleTracerTest extends TestCase
 
         self::assertSame(['query'], $this->spanNames());
         self::assertFalse($current);
+    }
+
+    public function testTracesTheCommandWhenTheSwitchCannotBeRead(): void
+    {
+        $resolver = new class () implements ResolverInterface {
+            public bool $isBroken = true;
+
+            public function hasVariable(string $variableName): bool
+            {
+                if ($this->isBroken && $variableName === 'KBC_OTEL_TRACE_CLI') {
+                    throw new RuntimeException('the configuration cannot be read');
+                }
+
+                return false;
+            }
+
+            public function retrieveValue(string $variableName): mixed
+            {
+                return null;
+            }
+        };
+        CompositeResolver::instance()->addResolver($resolver);
+        $this->addCommand('app:report', static fn(): int => 0);
+
+        try {
+            self::assertSame(0, $this->runCommand('app:report'));
+        } finally {
+            // the resolvers of the SDK cannot be removed
+            $resolver->isBroken = false;
+        }
+
+        self::assertSame(['app:report'], $this->spanNames());
     }
 
     public function testReadsTheSwitchWhenEachCommandStarts(): void
@@ -399,18 +433,29 @@ class ConsoleTracerTest extends TestCase
         });
 
         $current = null;
+        $key = Context::createKey('app');
+        $scope = Context::storage()->attach(Context::getCurrent()->with($key, 'value'));
+        $this->addCommand('app:context', static function () use ($key, &$kept): int {
+            $kept = Context::getCurrent()->get($key);
+
+            return 0;
+        });
         $contrib = $this->underSpan(
             'app:daemon',
             self::CONTRIB_CONSOLE_SCOPE,
             function () use (&$current): void {
                 $before = Span::getCurrent();
                 $this->runCommand('app:daemon');
+                $this->runCommand('app:context');
                 // contrib ends the span on the top of the stack, which has to be its own again
                 $current = Span::getCurrent() === $before;
             },
         );
+        $scope->detach();
 
         self::assertTrue($current);
+        // only the span goes: the rest of the context stays
+        self::assertSame('value', $kept);
         [$first, $second, $console] = $this->recorder->finishedSpans();
         self::assertSame($contrib, $console->getSpanId());
         self::assertFalse($first->getParentContext()->isValid());

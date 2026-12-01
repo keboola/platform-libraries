@@ -32,12 +32,15 @@ consumer without the package must not lose a message.
 - The scopes are detached in the reverse order of their start, inside the unit of work of the message
   (record [0031](0031-messenger-unit-per-message.md)).
 - **The span around a worker never gets the work of that worker**, such as the root span of `messenger:consume`
-  while `KBC_OTEL_TRACE_CLI` is on (record [0017](0017-console-root-spans.md)). The listener removes the span from
-  the context before it makes the context of a message current, so a message without a context, or with one that
-  cannot be read, starts a new trace. Each unit of work of a worker
-  (record [0031](0031-messenger-unit-per-message.md)) begins without a span too, so what the worker does between two
+  while `KBC_OTEL_TRACE_CLI` is on (record [0017](0017-console-root-spans.md)). A second listener removes the span
+  from the context when the worker starts, and restores it when the worker stops. So what the worker does between two
   messages, such as the polling of a transport or the flush of a batch handler while idle, joins no trace of the
-  command. Only the span is removed: the other values of the context stay.
+  command. This listener is registered whatever `messenger.enabled` and `messenger.propagation` say. Its scope is
+  around the units of work (record [0031](0031-messenger-unit-per-message.md)): attached before the first one and
+  detached after the last one.
+- The listener of the messages removes a span too before it makes the context of a message current, so a message
+  without a context, or with one that cannot be read, starts a new trace, also when a handler before it left a span
+  current. Only the span is removed: the other values of the context stay.
 - **Temporary:** a message without a `traceparent` header may carry the context in a `SerializerStamp` with the
   context key `datadog`, as dd-trace-php 1.5 and newer
   [sends it](https://github.com/DataDog/dd-trace-php/blob/master/src/DDTrace/Integrations/SymfonyMessenger/SymfonyMessengerIntegration.php).
@@ -81,6 +84,7 @@ sdk 1.18.0, auto-symfony 1.7.1.
 | Producer or consumer without the propagation | the message is handled, in a new trace |
 | `KBC_OTEL_TRACE_CLI` on, 3 messages without headers, in-memory and Doctrine transport | 3 `CONSUME` spans without a parent, in 3 traces; the span of the command is alone in its trace |
 | The same with headers | each `CONSUME` is a child of its sender's `DISPATCH`; the span of the command is alone in its trace |
+| `KBC_OTEL_TRACE_CLI` on, Doctrine transport, 3 messages without headers, with `messenger.propagation`, `messenger.enabled` or both off | the same: 3 traces, and the span of the command is alone in its trace |
 | `KBC_OTEL_TRACE_CLI` on, Doctrine transport without a message | the queries of the polling are not in the trace of the command |
 | Retry, then the failure transport | one trace, each send a child of the span of the message before it |
 | Batch handler with failing messages, full batches | each retry in the trace of its own message |
@@ -93,12 +97,12 @@ removes them. This was not repeated with the code of the package.
 
 Limits:
 
-- With `messenger.enabled: false` there is no unit of work, so the polling of the transport and the flush of a batch
-  handler while idle join a span around the worker. Messages still do not. With `messenger.propagation: false` too,
-  everything joins it. Turn `KBC_OTEL_TRACE_CLI` off then.
+- A worker that throws does not say that it stopped, so the context without the span stays current. What the same
+  process does afterwards, such as code that catches the exception inside a command, has no parent span from around
+  the worker.
 - The retry of a message without a context is not in the trace of that message: its `SEND` span starts a trace.
-- A worker that code runs inside a span of its own, such as a command that drains a queue, gives its messages and,
-  with `messenger.enabled` on, its polling no parent from that span.
+- A worker that code runs inside a span of its own, such as a command that drains a queue, gives its messages and
+  its polling no parent from that span.
 - **A transport that drops headers**, for example a custom transport that sends only the body, starts a new trace
   for every message. Nothing fails and nothing warns.
 - **A serializer whose result has another shape** is left alone, with the same effect.

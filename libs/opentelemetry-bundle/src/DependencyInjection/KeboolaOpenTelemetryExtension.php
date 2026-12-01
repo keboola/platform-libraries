@@ -10,6 +10,7 @@ use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerial
 use Keboola\OpenTelemetryBundle\Log\TraceContextJsonFormatter;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
+use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
@@ -83,6 +84,9 @@ class KeboolaOpenTelemetryExtension extends Extension
         if (!class_exists(WorkerRunningEvent::class)) {
             return;
         }
+        // whatever the settings: no worker may put its messages into one trace
+        $container->register('keboola_open_telemetry.messenger_context_listener', WorkerContextListener::class)
+            ->addTag('kernel.event_subscriber');
         if ($config['enabled']) {
             $container->register('keboola_open_telemetry.messenger_unit_listener', WorkerUnitListener::class)
                 ->addTag('kernel.event_subscriber');

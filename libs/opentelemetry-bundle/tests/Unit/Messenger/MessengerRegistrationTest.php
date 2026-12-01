@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Messenger;
 use Generator;
 use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
+use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -16,10 +17,11 @@ class MessengerRegistrationTest extends TestCase
 {
     public static function configProvider(): Generator
     {
-        yield 'nothing set' => [[], [WorkerUnitListener::class, TraceContextListener::class], true];
-        yield 'no flush' => [['enabled' => false], [TraceContextListener::class], true];
-        yield 'no propagation' => [['propagation' => false], [WorkerUnitListener::class], false];
-        yield 'both off' => [['enabled' => false, 'propagation' => false], [], false];
+        $always = WorkerContextListener::class;
+        yield 'nothing set' => [[], [$always, WorkerUnitListener::class, TraceContextListener::class], true];
+        yield 'no flush' => [['enabled' => false], [$always, TraceContextListener::class], true];
+        yield 'no propagation' => [['propagation' => false], [$always, WorkerUnitListener::class], false];
+        yield 'both off' => [['enabled' => false, 'propagation' => false], [$always], false];
     }
 
     /**

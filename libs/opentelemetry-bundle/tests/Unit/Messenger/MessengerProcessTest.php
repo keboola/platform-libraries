@@ -117,6 +117,41 @@ class MessengerProcessTest extends TestCase
         }
     }
 
+    public static function messengerSettingsProvider(): Generator
+    {
+        yield 'no propagation' => [true, false];
+        yield 'no units' => [false, true];
+        yield 'both off' => [false, false];
+    }
+
+    #[DataProvider('messengerSettingsProvider')]
+    public function testWithCliTracingOnNoSettingOfMessengerLetsAWorkerJoinTheTraceOfTheCommand(
+        bool $units,
+        bool $propagation,
+    ): void {
+        $messages = ['one', 'two', 'three'];
+
+        // without headers, and through Doctrine, which queries its database to poll
+        $result = $this->produceAndConsume(
+            'doctrine',
+            'php',
+            $messages,
+            producerPropagation: false,
+            consumerPropagation: $propagation,
+            traceCli: true,
+            consumerUnits: $units,
+        );
+
+        self::assertSame($messages, $result['handled']);
+        $command = $this->onlySpanOfTheCommandTrace();
+        $consumes = $this->spans('CONSUME ' . Ping::class, 3);
+        self::assertSame(['', '', ''], array_column($consumes, 'parentSpanId'));
+        $traces = array_column($consumes, 'traceId');
+        self::assertCount(3, array_unique($traces));
+        self::assertNotContains($command['traceId'], $traces);
+        self::assertNotSame([], $this->spansOfScope('io.opentelemetry.contrib.php.pdo'));
+    }
+
     public function testWithCliTracingOnThePollingBetweenMessagesStaysOutOfTheTraceOfTheCommand(): void
     {
         // the Doctrine transport queries its database in every run, an idle one too
@@ -291,6 +326,7 @@ class MessengerProcessTest extends TestCase
         bool $consumerPropagation = true,
         bool $contribConsole = false,
         bool $traceCli = false,
+        bool $consumerUnits = true,
     ): array {
         $dsn = match ($transport) {
             'in-memory' => 'in-memory://?serialize=true',
@@ -299,9 +335,9 @@ class MessengerProcessTest extends TestCase
         };
         // only a database is shared by two processes
         $runs = $transport === 'doctrine'
-            ? [['produce', $producerPropagation], ['consume', $consumerPropagation]]
-            : [['produce,consume', $producerPropagation && $consumerPropagation]];
-        foreach ($runs as [$actions, $propagation]) {
+            ? [['produce', $producerPropagation, true], ['consume', $consumerPropagation, $consumerUnits]]
+            : [['produce,consume', $producerPropagation && $consumerPropagation, $consumerUnits]];
+        foreach ($runs as [$actions, $propagation, $units]) {
             $process = PhpProcess::run('messenger', [
                 'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
                 'OTEL_SERVICE_NAME' => 'test',
@@ -314,7 +350,7 @@ class MessengerProcessTest extends TestCase
                 'MESSENGER_MESSAGES' => implode(',', $messages),
                 'MESSENGER_DSN' => $dsn,
                 'MESSENGER_SERIALIZER' => $serializer,
-                'MESSENGER_SETTINGS' => (string) json_encode(['propagation' => $propagation]),
+                'MESSENGER_SETTINGS' => (string) json_encode(['propagation' => $propagation, 'enabled' => $units]),
             ] + ($contribConsole ? ['MESSENGER_CONTRIB_CONSOLE' => '1'] : []), ['zend.assertions=1']);
 
             self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);

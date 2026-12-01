@@ -286,7 +286,8 @@ up in one trace, and the span is ERROR when a signal stops the process. Only the
 [Messenger](#symfony-messenger) worker keep traces of their own even then. With the switch off, a signal that stops a
 command sets no status.
 
-In php.ini, quote the word (`"off"`) or write `0`: an unquoted `off` counts as unset there.
+In php.ini, quote the word (`"off"`) or write `0`: an unquoted `off` counts as unset there, and the package logs a
+warning.
 
 Also without a root, whatever the switch says:
 
@@ -316,7 +317,7 @@ worker, needs a [unit of work](#units-of-work).
 - A consumer without the package ignores the headers: deploy producers and consumers in any order, and roll back
   without losing messages.
 - A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
-  of the transport stays out of that span too, as long as `messenger.enabled` is on.
+  of the transport stays out of that span too, whatever the `messenger` settings say.
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 
 Check these before you use the package:

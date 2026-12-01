@@ -23,6 +23,7 @@ use Symfony\Component\Console\Event\ConsoleErrorEvent;
 use Symfony\Component\Console\Event\ConsoleSignalEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Throwable;
 
 use const SIGINT;
 use const SIGQUIT;
@@ -169,7 +170,7 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
-        $isUntraced = getenv('RR_MODE') !== false || !Switches::isOn(self::SWITCH_VARIABLE, true);
+        $isUntraced = getenv('RR_MODE') !== false || !$this->isSwitchedOn();
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {
@@ -177,7 +178,7 @@ class ConsoleTracer implements EventSubscriberInterface
             $processSpan = $this->running === [] ? $this->ownLocalRootSpan() : null;
             // the units of a daemon must not join the span that contrib has over the whole command
             $scope = $isUntraced && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
-                ? $this->activate(Context::getRoot())
+                ? $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent()))
                 : null;
 
             return new TracedCommand($command, $processSpan, false, $scope, $isUntraced);
@@ -193,6 +194,16 @@ class ConsoleTracer implements EventSubscriberInterface
             ->startSpan();
 
         return new TracedCommand($command, $span, true, $this->activate($span->storeInContext(Context::getCurrent())));
+    }
+
+    private function isSwitchedOn(): bool
+    {
+        try {
+            return Switches::isOn(self::SWITCH_VARIABLE, true);
+        } catch (Throwable) {
+            // tracing is best effort: no command may fail on it
+            return true;
+        }
     }
 
     // not Context::activate(): while assertions are on, its scopes report any other order of detaching as an error,

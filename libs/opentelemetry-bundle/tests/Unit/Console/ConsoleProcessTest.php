@@ -33,6 +33,39 @@ class ConsoleProcessTest extends TestCase
         self::assertSame([], $spans['app:report']['status']);
     }
 
+    /**
+     * The resolver of the SDK reads the value "0" of php.ini as an empty one, and throws on it.
+     */
+    public function testRunsACommandWithoutARootWhenPhpIniTurnsTheSwitchOffWithZero(): void
+    {
+        [$collector, $process] = $this->runConsole('success', iniSettings: ['KBC_OTEL_TRACE_CLI=0']);
+
+        self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
+        self::assertSame(['finished step'], $collector->spanNames());
+    }
+
+    public function testExportsTheSpansWhenPhpIniSetsTheSwitchOfThePdoSpansToZero(): void
+    {
+        [$collector, $process] = $this->runConsole('success', iniSettings: ['KBC_OTEL_PDO_DROP_HELPER_SPANS=0']);
+
+        self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
+        self::assertEqualsCanonicalizing(['app:report', 'finished step'], $collector->spanNames());
+    }
+
+    // php.ini reads an unquoted off as an empty value
+    public function testWarnsAboutAnEmptyValueOfPhpIni(): void
+    {
+        [$collector, $process] = $this->runConsole(
+            'success',
+            iniSettings: ['KBC_OTEL_TRACE_CLI=off'],
+            isSilent: false,
+        );
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('app:report', $collector->spanNames());
+        self::assertSame(1, substr_count($process->errorOutput, 'quote the value in php.ini'), $process->errorOutput);
+    }
+
     public static function signalProvider(): Generator
     {
         yield 'SIGTERM ends the command' => ['sigterm', 'terminated by signal 15'];
@@ -270,18 +303,25 @@ class ConsoleProcessTest extends TestCase
 
     /**
      * @param array<string, string> $environment
+     * @param list<string> $iniSettings
      * @return array{Collector, PhpProcess}
      */
-    private function runConsole(string $scenario, array $environment = []): array
-    {
+    private function runConsole(
+        string $scenario,
+        array $environment = [],
+        array $iniSettings = [],
+        bool $isSilent = true,
+    ): array {
         $collector = new Collector();
         $process = PhpProcess::run('console', $environment + [
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
             'TEST_SCENARIO' => $scenario,
-        ], ['zend.assertions=1', 'display_errors=stderr']);
+        ], ['zend.assertions=1', 'display_errors=stderr', ...$iniSettings]);
         // no notice of the context storage, which checks the order of the scopes while assertions are on
-        self::assertSame('', $process->output . $process->errorOutput);
+        if ($isSilent) {
+            self::assertSame('', $process->output . $process->errorOutput);
+        }
 
         return [$collector, $process];
     }

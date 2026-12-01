@@ -22,7 +22,9 @@ by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.co
 
 The switch is on by default. It is read when each command starts, from the environment or php.ini, in the forms of
 record [0028](0028-package-owns-its-otel-defaults.md). **The deployment of a consumer or another daemon turns it
-off.** The bundle has no setting for the console tracer, and registers it whenever `symfony/console` is installed.
+off.** When the switch cannot be read, the command gets a root: no command fails on it. The bundle has no setting
+for the console tracer, and registers it whenever `symfony/console` is installed. A configuration with the removed
+`console` key fails the build of the container, with a message that names the switch.
 
 The span gets `process.exit.code` and the exception of the command. Its status is ERROR when the exit code is not 0,
 with the message of the exception, or `Exit code <code>` without one. A signal changes the status as described in
@@ -67,8 +69,8 @@ Limits:
   the span of such a daemon is ERROR.
 - With the switch off, no command of the process gets a root, also not those that a daemon runs. A process that
   inherits the environment inherits the switch.
-- php.ini reads an unquoted `off`, `false` or `no` as an empty value, which leaves the switch on. Quote the word
-  there, or write `0`.
+- php.ini reads an unquoted `off`, `false` or `no` as an empty value, which leaves the switch on, with a warning.
+  Quote the word there, or write `0`.
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.
 - A command that is not found gets no span.
 - A scope that the application activates and never detaches stays current after `$application->run()` returns, so

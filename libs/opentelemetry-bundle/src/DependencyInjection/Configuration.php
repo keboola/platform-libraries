@@ -8,6 +8,7 @@ use Keboola\OpenTelemetryBundle\Naming\SemanticConventionNamespaces;
 use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 class Configuration implements ConfigurationInterface
 {
@@ -21,6 +22,13 @@ class Configuration implements ConfigurationInterface
         $rootNode = $treeBuilder->getRootNode();
 
         $rootNode
+            ->beforeNormalization()
+                ->ifTrue(static fn(mixed $config): bool => is_array($config) && array_key_exists('console', $config))
+                ->then(static fn() => throw new InvalidConfigurationException(
+                    'keboola_open_telemetry: `console` was removed; set `KBC_OTEL_TRACE_CLI` in the deployment '
+                        . '(record 0017)',
+                ))
+            ->end()
             ->children()
                 ->scalarNode('app_name')
                     ->defaultValue(self::DEFAULT_APP_NAME)

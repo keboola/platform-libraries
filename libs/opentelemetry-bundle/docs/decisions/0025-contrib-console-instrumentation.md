@@ -18,9 +18,9 @@ is not released (open on 2026-11-30, head `953a470f`). As proposed, it:
 - The console tracer of the bundle (record [0017](0017-console-root-spans.md)) already starts no span while a valid
   span is current. So with the proposed instrumentation there is one root, the one of contrib. The bundle never
   renames or changes it (record [0006](0006-span-ownership-and-naming.md)).
-- For a command that gets no root because of `KBC_OTEL_TRACE_CLI` or `RR_MODE`, the bundle makes an empty context
-  current on top of the span of contrib, and removes it when the command ends. Each unit of work is then a trace of
-  its own, and contrib still finds its own scope on the top.
+- For a command that gets no root because of `KBC_OTEL_TRACE_CLI` or `RR_MODE`, the bundle makes the context without
+  the span current on top of the span of contrib, and removes it when the command ends. The other values of the
+  context stay. Each unit of work is then a trace of its own, and contrib still finds its own scope on the top.
 - A span of this scope that is created inside a root of the bundle stays its child.
 - A test runs a command in its own process with the installed `auto-symfony` and fails when the root is not the one
   of the bundle. If a release with the instrumentation appears before the guard is proven against it, a patch release

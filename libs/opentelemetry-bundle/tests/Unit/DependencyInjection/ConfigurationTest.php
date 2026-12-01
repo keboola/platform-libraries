@@ -94,7 +94,11 @@ class ConfigurationTest extends TestCase
         }
         yield 'console settings, which the environment replaces' => [
             'config' => ['app_name' => 'my-app', 'console' => ['enabled' => false]],
-            'expectedMessage' => 'Unrecognized option "console"',
+            'expectedMessage' => '`console` was removed; set `KBC_OTEL_TRACE_CLI` in the deployment (record 0017)',
+        ];
+        yield 'empty console settings' => [
+            'config' => ['app_name' => 'my-app', 'console' => null],
+            'expectedMessage' => '`console` was removed',
         ];
         yield 'unknown key' => [
             'config' => ['app_name' => 'my-app', 'tracing' => true],

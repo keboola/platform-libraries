@@ -11,8 +11,8 @@ all later messages. Both need a point after each message.
 - A listener begins a unit (`UnitBoundary`, record [0018](0018-roadrunner-unit-per-request.md)) on
   `WorkerStartedEvent`. On each `WorkerRunningEvent` it ends the unit and begins the next one, and on
   `WorkerStoppedEvent` it ends the last one. It runs after the other listeners (priority -4096).
-- Each unit begins with a context without a span, so the work of a worker joins no span around it, such as that of
-  its command (record [0019](0019-messenger-trace-context-in-headers.md)). The end of the unit removes that context.
+- The units are inside the scope that removes the span around the worker
+  (record [0019](0019-messenger-trace-context-in-headers.md)), so the end of a unit leaves it in place.
 - Units are kept per worker. A worker that runs inside another one ends only its own units, and an inner worker that
   failed without saying that it stopped is ended first, so units always end in the reverse order of their start.
 - `messenger.enabled: false` turns it off. It is read when the container is built. It does not affect the link
@@ -43,9 +43,6 @@ Costs:
   run. The instrumentation traces that as a root `CONSUME` span without work, so each idle run exports one small
   trace until the batch is handled. 6.4 and 7.4 do not do this.
 - A consumer that is killed loses the spans of the current message.
-- A worker that throws does not say that it stopped, so the context of its last unit stays current. What the same
-  process does afterwards, such as code that catches the exception inside a command, has no parent span from around
-  the worker.
 - A message with more than 2048 spans exports during its work too.
 - A handler that leaves a scope attached also leaves the `CONSUME` span open, because the instrumentation ends the
   span of the scope on the top of the stack (read in its code).

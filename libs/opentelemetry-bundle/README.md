@@ -9,12 +9,11 @@ consumers, and cron or console commands.
 
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
 - Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
-  helpers. The `messenger` settings below are validated, but have no effect.
+  helpers.
 - Built: [spans for your methods](#method-tracing), with `Spans::traceMethod()` and `#[WithSpan]`.
-- Built: the export after each [RoadRunner](#roadrunner) request, and the [unit of work](#units-of-work) for your
-  own worker loop.
-- **Not built: the flush after each Symfony Messenger message.** The package exports at the end of a unit of work,
-  so a consumer exports only after 2048 spans and when it ends.
+- Built: the export after each [RoadRunner](#roadrunner) request and after each
+  [Symfony Messenger](#symfony-messenger) message, the link from the sender of a message to its consumer, and the
+  [unit of work](#units-of-work) for your own worker loop.
 
 ## Design decisions
 
@@ -200,14 +199,13 @@ while ($job = $queue->next()) {
 - never throws. A second call does nothing.
 
 End nested units in the reverse order of their start. Otherwise `end()` can detach scopes of the caller. It logs a
-warning when the scope on which the unit began is gone. For the requests of a [RoadRunner](#roadrunner) HTTP worker
-the package does all this.
+warning when the scope on which the unit began is gone. For the requests of a [RoadRunner](#roadrunner) HTTP worker and
+the messages of a [Messenger](#symfony-messenger) worker the package does all this.
 
 ## Configuration
 
-The defaults are shown. Only `app_name` is required. All settings are validated, but `messenger` has no effect
-yet. `app_name`, `console.enabled` and the `logs` settings are read when the container is built, so an environment
-variable cannot set them.
+The defaults are shown. Only `app_name` is required. `app_name`, `console.enabled`, the `messenger` and the `logs`
+settings are read when the container is built, so an environment variable cannot set them.
 
 ```yaml
 # config/packages/keboola_open_telemetry.yaml
@@ -217,8 +215,8 @@ keboola_open_telemetry:
         enabled: true               # a root span for console commands
         untraced_commands: []       # long-running commands of the service, e.g. "app:worker:*"
     messenger:
-        enabled: true               # flush and scope reset per message
-        propagation: true           # link consumer spans to the producer trace
+        enabled: true               # export and scope reset after each message
+        propagation: true           # the consumer continues the trace of the sender
     logs:
         processor: true             # trace ids in log records
         swap_json_formatter: true   # trace ids at the root of the JSON line
@@ -252,6 +250,47 @@ No root is started for:
 - a command that runs while a span is already active, such as a command run by a command, or a process that started
   its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
   instrumentation created that span.
+
+## Symfony Messenger
+
+Install the package as in [Service setup](#service-setup). There is nothing else to set up: you keep your
+transports and serializers.
+
+**Each message is one [unit of work](#units-of-work).** After each message of a `messenger:consume` worker, the
+scopes that the message left are detached and its spans are exported
+([record 0031](docs/decisions/0031-messenger-unit-per-message.md)). A worker loop of your own, without the Messenger
+worker, needs a [unit of work](#units-of-work).
+
+**The consumer continues the trace of the sender**
+([record 0019](docs/decisions/0019-messenger-trace-context-in-headers.md)):
+
+- The package wraps the serializer of every transport of `framework.messenger.transports`. It adds the W3C
+  `traceparent` and `tracestate` of the sender to the headers of the message.
+- On the consumer, the `CONSUME` span of the instrumentation is a child of the span of the sender. Retries and the
+  failure transport stay in the same trace.
+- A consumer without the package ignores the headers: deploy producers and consumers in any order, and roll back
+  without losing messages.
+- A message without the headers starts a new trace.
+- With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
+
+Check these before you use the package:
+
+- A transport that sends only the body of a message drops the headers: every message starts a new trace. Nothing
+  warns about it.
+- A serializer of your own is wrapped too. A result without a string `body`, or with `headers` that are no array, is
+  left alone.
+- **SQS FIFO queue with Symfony 6.4 or 7.4:** without a deduplication id of your own, the transport makes one from
+  the body and the headers, so with the headers of the package identical messages are no longer deduplicated. Add an
+  `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
+  all transports.
+- **SQS** allows 10 message attributes, and each header of a message is one.
+- **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
+  spans are not exported after each message. PHP warns about the OpenTelemetry context in a fiber, with or without
+  these two features.
+- **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch belong to one trace
+  at most, that of the message that filled the batch.
+- While you move from dd-trace-php 1.5 or newer: the consumer also reads the context that a producer with that
+  tracer sends, until all producers are moved.
 
 ## Services
 

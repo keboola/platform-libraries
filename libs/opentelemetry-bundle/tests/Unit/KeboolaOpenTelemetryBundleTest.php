@@ -61,6 +61,14 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
         yield 'app_name' => [['app_name' => '%env(TEST_VALUE)%'], 'app_name'];
         yield 'app_name with a text around the variable' => [['app_name' => 'my-%env(TEST_VALUE)%'], 'app_name'];
         yield 'console.enabled' => [$app + ['console' => ['enabled' => '%env(bool:TEST_VALUE)%']], 'console.enabled'];
+        yield 'messenger.enabled' => [
+            $app + ['messenger' => ['enabled' => '%env(bool:TEST_VALUE)%']],
+            'messenger.enabled',
+        ];
+        yield 'messenger.propagation' => [
+            $app + ['messenger' => ['propagation' => '%env(bool:TEST_VALUE)%']],
+            'messenger.propagation',
+        ];
         yield 'logs.processor' => [$app + ['logs' => ['processor' => '%env(bool:TEST_VALUE)%']], 'logs.processor'];
         yield 'logs.swap_json_formatter' => [
             $app + ['logs' => ['swap_json_formatter' => '%env(bool:TEST_VALUE)%']],

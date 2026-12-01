@@ -62,6 +62,9 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).
 - Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`). Do not write them to
   the environment.
+- The handlers of `#[WithSpan]` have to stay functions with `void` returns
+  (`src/Tracing/with-span-handlers.php`, record `0011`). A hook stays for the life of a process, so a test of
+  `Spans::traceMethod()` needs a method of its own, and a test that depends on which call came first needs a new process.
 - Redaction tests plant `SECRET-CANARY` values and check the whole exported payload. Add one for every new rule.
 - The `integration` image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`:
   a change there runs the tests of every library.

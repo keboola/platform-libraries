@@ -6,6 +6,7 @@ declare(strict_types=1);
 // says what the request does.
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
 
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Command;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\ClockInterface;
 use OpenTelemetry\API\Globals;
@@ -66,6 +67,12 @@ $request->attributes->set('_controller', static function (Request $request) use 
                 usleep(10_000);
             }
             $tracer->spanBuilder('work')->startSpan()->end();
+            break;
+        case '/with-span':
+            try {
+                (new Command())->marked('throw');
+            } catch (RuntimeException) {
+            }
             break;
         default:
             $tracer->spanBuilder('work')->startSpan()->end();

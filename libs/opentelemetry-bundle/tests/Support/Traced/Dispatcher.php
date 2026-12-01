@@ -125,6 +125,14 @@ class Dispatcher
         return $this->rows;
     }
 
+    /**
+     * @return list<string>
+     */
+    public function &nestedRows(): array
+    {
+        return $this->rows;
+    }
+
     public function abandoned(): void
     {
         Fiber::suspend();

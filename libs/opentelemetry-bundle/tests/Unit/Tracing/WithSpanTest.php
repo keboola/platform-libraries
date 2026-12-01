@@ -8,6 +8,7 @@ use ArrayObject;
 use Fiber;
 use Keboola\OpenTelemetryBundle\Tests\Support\RecordsGlobalSpans;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\BaseStep;
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Dispatcher;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Hooked;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Import;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Job;
@@ -140,6 +141,23 @@ class WithSpanTest extends TestCase
         self::assertSame(['rows by reference', Job::class . '::run'], $this->spanNames());
         $spans = $this->spansByName();
         self::assertSame($spans[Job::class . '::run']->getSpanId(), $spans['rows by reference']->getParentSpanId());
+    }
+
+    public function testTracesAByReferenceMethodOfTraceMethodInsideAMarkedOne(): void
+    {
+        Spans::traceMethod(Dispatcher::class, 'nestedRows', static fn(): array => ['name' => 'nested rows']);
+        $dispatcher = new Dispatcher();
+
+        (new Job())->run(function () use ($dispatcher): void {
+            $rows = &$dispatcher->nestedRows();
+            $rows[] = 'row';
+            self::assertSame(['nested rows'], $this->spanNames());
+        });
+
+        self::assertSame(['row'], $dispatcher->storedRows());
+        self::assertFalse(Span::getCurrent()->getContext()->isValid());
+        $spans = $this->spansByName();
+        self::assertSame($spans[Job::class . '::run']->getSpanId(), $spans['nested rows']->getParentSpanId());
     }
 
     public function testEndsTheSpanOfAFiberThatIsDestroyedWhileSuspended(): void

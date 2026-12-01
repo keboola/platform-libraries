@@ -89,6 +89,32 @@ class InstalledPackageTest extends TestCase
         self::assertStringNotContainsString('SECRET-CANARY', $collector->payload());
     }
 
+    public function testTheInstalledPackageTracesMarkedMethods(): void
+    {
+        $this->installProject(true);
+        $collector = new Collector();
+
+        $process = PhpProcess::run(
+            'with-span',
+            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url()],
+            [],
+            $this->project . '/vendor/autoload.php',
+        );
+
+        self::assertSame(
+            [
+                'preHandler' => 'Keboola\OpenTelemetryBundle\Tracing\withSpanPre',
+                'postHandler' => 'Keboola\OpenTelemetryBundle\Tracing\withSpanPost',
+                'spanLeft' => false,
+            ],
+            $process->result(),
+        );
+        $spans = $collector->spans();
+        self::assertSame(['attribute work'], array_column($spans, 'name'), $process->errorOutput);
+        self::assertSame('keboola.opentelemetry_bundle.with_span', $spans[0]['scope']);
+        self::assertSame('the work failed', $spans[0]['status']['message'] ?? null);
+    }
+
     private function installProject(?bool $spiPlugin): void
     {
         $filesystem = new Filesystem();

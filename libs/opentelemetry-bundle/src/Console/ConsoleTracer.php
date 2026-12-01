@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Console;
 
 use Keboola\OpenTelemetryBundle\Sdk\ShutdownSpanCloser;
+use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Trace\LocalRootSpan;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
@@ -22,6 +23,7 @@ use Symfony\Component\Console\Event\ConsoleErrorEvent;
 use Symfony\Component\Console\Event\ConsoleSignalEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Throwable;
 
 use const SIGINT;
 use const SIGQUIT;
@@ -34,26 +36,17 @@ class ConsoleTracer implements EventSubscriberInterface
 {
     private const SCOPE = 'keboola.opentelemetry_bundle.console';
 
-    private const LONG_RUNNING_COMMANDS = ['messenger:consume'];
-    private const COMMANDS_WITHOUT_ROOT = ['cache:*', 'assets:*'];
+    private const SWITCH_VARIABLE = 'KBC_OTEL_TRACE_CLI';
 
     /** Not released: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/661 (record 0025) */
     private const CONTRIB_CONSOLE_SCOPE = 'io.opentelemetry.contrib.php.symfony_console';
     private const CONTRIB_SCOPE_PREFIX = 'io.opentelemetry.contrib.';
 
-    /** @var list<string> */
-    private readonly array $longRunningCommands;
     /** @var list<TracedCommand> the commands that are running, the innermost last */
     private array $running = [];
 
-    /**
-     * @param array<string> $longRunningCommands names of commands, or patterns such as `app:worker:*`
-     */
-    public function __construct(
-        private readonly TracerProviderInterface $tracerProvider,
-        array $longRunningCommands = [],
-    ) {
-        $this->longRunningCommands = [...self::LONG_RUNNING_COMMANDS, ...array_values($longRunningCommands)];
+    public function __construct(private readonly TracerProviderInterface $tracerProvider)
+    {
     }
 
     public static function getSubscribedEvents(): array
@@ -110,7 +103,7 @@ class ConsoleTracer implements EventSubscriberInterface
             $this->fail($signal);
             // Symfony calls exit() next, and the end of contrib then ends the span on the top of the stack before
             // the package ends the open spans at shutdown
-            if (!$this->isInDaemon()) {
+            if (!$this->isInUntraced()) {
                 Span::getCurrent()->setStatus(StatusCode::STATUS_ERROR, $this->signalDescription($signal));
             }
         }
@@ -126,9 +119,9 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($traced->span !== null) {
             $exitCode = $event->getExitCode();
             $traced->span->setAttribute('process.exit.code', $exitCode);
-            $isStoppedDaemon = $traced->isLongRunning && $event->getInterruptingSignal() !== null;
+            $isStoppedUntraced = $traced->isUntraced && $event->getInterruptingSignal() !== null;
             // the status of a signal says more than the exit code
-            if (!$traced->isStopped && !$isStoppedDaemon && $exitCode !== 0) {
+            if (!$traced->isStopped && !$isStoppedUntraced && $exitCode !== 0) {
                 $traced->span->setStatus(
                     StatusCode::STATUS_ERROR,
                     $traced->error?->getMessage() ?: sprintf('Exit code %d', $exitCode),
@@ -148,24 +141,24 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         $description = $this->signalDescription($signal);
         foreach ($this->running as $traced) {
-            // a signal is the normal way to stop a daemon
-            if ($traced->isLongRunning) {
+            // a signal is the normal way to stop a worker or a daemon, whose commands get no root
+            if ($traced->isUntraced) {
                 continue;
             }
 
             $traced->isStopped = true;
             $traced->span?->setStatus(StatusCode::STATUS_ERROR, $description);
-            if (!$this->isInDaemon()) {
+            if (!$this->isInUntraced()) {
                 // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)
                 ShutdownSpanCloser::failOpenSpans($description);
             }
         }
     }
 
-    // a daemon is running, whatever it runs itself
-    private function isInDaemon(): bool
+    // a command without a root is running, whatever it runs itself
+    private function isInUntraced(): bool
     {
-        return in_array(true, array_column($this->running, 'isLongRunning'), true);
+        return in_array(true, array_column($this->running, 'isUntraced'), true);
     }
 
     private function signalDescription(int $signal): string
@@ -177,22 +170,22 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
-        $isLongRunning = getenv('RR_MODE') !== false || $this->matches($name, $this->longRunningCommands);
+        $isUntraced = getenv('RR_MODE') !== false || !$this->isSwitchedOn();
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {
             // no second root: the outermost command gives its result to the root span of the process
             $processSpan = $this->running === [] ? $this->ownLocalRootSpan() : null;
             // the units of a daemon must not join the span that contrib has over the whole command
-            $scope = $isLongRunning && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
-                ? $this->activate(Context::getRoot())
+            $scope = $isUntraced && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
+                ? $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent()))
                 : null;
 
-            return new TracedCommand($command, $processSpan, false, $scope, $isLongRunning);
+            return new TracedCommand($command, $processSpan, false, $scope, $isUntraced);
         }
 
-        if ($isLongRunning || $this->matches($name, self::COMMANDS_WITHOUT_ROOT)) {
-            return new TracedCommand($command, isLongRunning: $isLongRunning);
+        if ($isUntraced) {
+            return new TracedCommand($command, isUntraced: true);
         }
 
         $span = $this->tracerProvider->getTracer(self::SCOPE)
@@ -201,6 +194,16 @@ class ConsoleTracer implements EventSubscriberInterface
             ->startSpan();
 
         return new TracedCommand($command, $span, true, $this->activate($span->storeInContext(Context::getCurrent())));
+    }
+
+    private function isSwitchedOn(): bool
+    {
+        try {
+            return Switches::isOn(self::SWITCH_VARIABLE, true);
+        } catch (Throwable) {
+            // tracing is best effort: no command may fail on it
+            return true;
+        }
     }
 
     // not Context::activate(): while assertions are on, its scopes report any other order of detaching as an error,
@@ -234,19 +237,5 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         return $span instanceof ReadableSpanInterface
             && str_starts_with($span->getInstrumentationScope()->getName(), $scopePrefix);
-    }
-
-    /**
-     * @param list<string> $patterns
-     */
-    private function matches(string $name, array $patterns): bool
-    {
-        foreach ($patterns as $pattern) {
-            if (fnmatch($pattern, $name, FNM_NOESCAPE)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

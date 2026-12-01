@@ -14,6 +14,8 @@ use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\SDK\Common\Configuration\Resolver\CompositeResolver;
+use OpenTelemetry\SDK\Common\Configuration\Resolver\ResolverInterface;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -34,6 +36,7 @@ class ConsoleTracerTest extends TestCase
 
     private const SCOPE = 'keboola.opentelemetry_bundle.console';
     private const CONTRIB_CONSOLE_SCOPE = 'io.opentelemetry.contrib.php.symfony_console';
+    private const SWITCH = 'KBC_OTEL_TRACE_CLI';
 
     private SpanRecorder $recorder;
     private EventDispatcher $dispatcher;
@@ -45,9 +48,7 @@ class ConsoleTracerTest extends TestCase
 
         $this->recorder = new SpanRecorder();
         $this->dispatcher = new EventDispatcher();
-        $this->dispatcher->addSubscriber(
-            new ConsoleTracer($this->recorder->tracerProvider(), ['app:daemon', 'app:worker:*']),
-        );
+        $this->dispatcher->addSubscriber(new ConsoleTracer($this->recorder->tracerProvider()));
         $this->application = new Application();
         $this->application->setDispatcher($this->dispatcher);
         $this->application->setAutoExit(false);
@@ -160,45 +161,91 @@ class ConsoleTracerTest extends TestCase
         self::assertNotSame($first->getTraceId(), $second->getTraceId());
     }
 
-    public static function untracedCommandProvider(): Generator
+    public static function regularCommandProvider(): Generator
     {
-        yield 'built-in daemon' => ['messenger:consume'];
-        yield 'daemon of the service' => ['app:daemon'];
-        yield 'daemon of the service, by pattern' => ['app:worker:metrics'];
+        yield 'consumer' => ['messenger:consume'];
         yield 'cache' => ['cache:clear'];
         yield 'assets' => ['assets:install'];
     }
 
-    #[DataProvider('untracedCommandProvider')]
-    public function testDoesNotTraceTheCommand(string $name): void
-    {
-        $current = null;
-        $this->addCommand($name, static function () use (&$current): int {
-            $current = Span::getCurrent()->getContext()->isValid();
-
-            return 0;
-        });
-
-        $this->runCommand($name);
-
-        self::assertSame([], $this->spanNames());
-        self::assertFalse($current);
-    }
-
-    public static function similarNameProvider(): Generator
-    {
-        yield 'longer name' => ['app:daemon:status'];
-        yield 'cache not at the start' => ['app:cache:clear'];
-    }
-
-    #[DataProvider('similarNameProvider')]
-    public function testTracesACommandThatOnlyLooksLikeAnUntracedOne(string $name): void
+    #[DataProvider('regularCommandProvider')]
+    public function testTracesEveryCommandAlike(string $name): void
     {
         $this->addCommand($name, static fn(): int => 0);
 
         $this->runCommand($name);
 
         self::assertSame([$name], $this->spanNames());
+    }
+
+    public static function switchOffProvider(): Generator
+    {
+        foreach (['false', 'off', '0', 'no', 'False'] as $value) {
+            yield $value => [$value];
+        }
+    }
+
+    #[DataProvider('switchOffProvider')]
+    public function testTracesNoRootWithTheSwitchOff(string $value): void
+    {
+        $this->setEnvironment(self::SWITCH, $value);
+        $current = null;
+        $this->addCommand('app:report', function () use (&$current): int {
+            $current = Span::getCurrent()->getContext()->isValid();
+            $this->recorder->span('query')->startSpan()->end();
+
+            return 3;
+        });
+
+        self::assertSame(3, $this->runCommand('app:report'));
+
+        self::assertSame(['query'], $this->spanNames());
+        self::assertFalse($current);
+    }
+
+    public function testTracesTheCommandWhenTheSwitchCannotBeRead(): void
+    {
+        $resolver = new class () implements ResolverInterface {
+            public bool $isBroken = true;
+
+            public function hasVariable(string $variableName): bool
+            {
+                if ($this->isBroken && $variableName === 'KBC_OTEL_TRACE_CLI') {
+                    throw new RuntimeException('the configuration cannot be read');
+                }
+
+                return false;
+            }
+
+            public function retrieveValue(string $variableName): mixed
+            {
+                return null;
+            }
+        };
+        CompositeResolver::instance()->addResolver($resolver);
+        $this->addCommand('app:report', static fn(): int => 0);
+
+        try {
+            self::assertSame(0, $this->runCommand('app:report'));
+        } finally {
+            // the resolvers of the SDK cannot be removed
+            $resolver->isBroken = false;
+        }
+
+        self::assertSame(['app:report'], $this->spanNames());
+    }
+
+    public function testReadsTheSwitchWhenEachCommandStarts(): void
+    {
+        $this->addCommand('app:first', static fn(): int => 0);
+        $this->addCommand('app:second', static fn(): int => 0);
+
+        $this->setEnvironment(self::SWITCH, 'off');
+        $this->runCommand('app:first');
+        $this->setEnvironment(self::SWITCH, 'on');
+        $this->runCommand('app:second');
+
+        self::assertSame(['app:second'], $this->spanNames());
     }
 
     public function testTracesNoSecondRootForACommandRunByACommand(): void
@@ -222,6 +269,7 @@ class ConsoleTracerTest extends TestCase
     {
         // RoadRunner sets it for every worker it starts
         $this->setEnvironment('RR_MODE', 'http');
+        $this->setEnvironment(self::SWITCH, 'on');
         $this->addCommand('app:rr-worker', function (): int {
             $this->recorder->span('request')->startSpan()->end();
 
@@ -231,22 +279,6 @@ class ConsoleTracerTest extends TestCase
         $this->runCommand('app:rr-worker');
 
         self::assertSame(['request'], $this->spanNames());
-    }
-
-    public function testTracesEachCommandThatADaemonRunsAsItsOwnRoot(): void
-    {
-        $this->addCommand('app:unit', static fn(): int => 0);
-        $this->addCommand('app:daemon', function (): int {
-            $this->runCommand('app:unit');
-            $this->runCommand('app:unit');
-
-            return 0;
-        });
-
-        $this->runCommand('app:daemon');
-
-        [$first, $second] = $this->recorder->finishedSpans();
-        self::assertNotSame($first->getTraceId(), $second->getTraceId());
     }
 
     public function testStartsNoRootUnderASpanOfAnotherProcess(): void
@@ -268,23 +300,16 @@ class ConsoleTracerTest extends TestCase
 
     public static function resultProvider(): Generator
     {
-        yield 'success' => ['app:report', static fn(): int => 0, 0, StatusCode::STATUS_UNSET, ''];
-        yield 'exit code' => ['app:report', static fn(): int => 4, 4, StatusCode::STATUS_ERROR, 'Exit code 4'];
+        yield 'success' => ['on', static fn(): int => 0, 0, StatusCode::STATUS_UNSET, ''];
+        yield 'exit code' => ['on', static fn(): int => 4, 4, StatusCode::STATUS_ERROR, 'Exit code 4'];
         yield 'exception' => [
-            'app:report',
+            'on',
             static fn(): int => throw new RuntimeException('broken'),
             1,
             StatusCode::STATUS_ERROR,
             'broken',
         ];
-        yield 'command that is not traced' => [
-            'cache:clear',
-            static fn(): int => 4,
-            4,
-            StatusCode::STATUS_ERROR,
-            'Exit code 4',
-        ];
-        yield 'daemon' => ['app:daemon', static fn(): int => 4, 4, StatusCode::STATUS_ERROR, 'Exit code 4'];
+        yield 'switch off' => ['off', static fn(): int => 4, 4, StatusCode::STATUS_ERROR, 'Exit code 4'];
     }
 
     /**
@@ -292,13 +317,14 @@ class ConsoleTracerTest extends TestCase
      */
     #[DataProvider('resultProvider')]
     public function testPutsTheResultOnTheProcessSpan(
-        string $name,
+        string $switch,
         Closure $code,
         int $exitCode,
         string $status,
         string $description,
     ): void {
-        $this->addCommand($name, function () use ($code): int {
+        $this->setEnvironment(self::SWITCH, $switch);
+        $this->addCommand('app:report', function () use ($code): int {
             $child = $this->recorder->span('step')->startSpan();
             $scope = $child->activate();
             try {
@@ -309,7 +335,7 @@ class ConsoleTracerTest extends TestCase
             }
         });
 
-        $this->underSpan('process', 'test', fn() => $this->runCommand($name));
+        $this->underSpan('process', 'test', fn() => $this->runCommand('app:report'));
 
         [$step, $process] = $this->recorder->finishedSpans();
         self::assertSame('process', $process->getName());
@@ -351,8 +377,9 @@ class ConsoleTracerTest extends TestCase
         self::assertSame(StatusCode::STATUS_UNSET, $process->getStatus()->getCode());
     }
 
-    public function testTakesADaemonThatASignalEndsAsStoppedWhateverItsExitCode(): void
+    public function testTakesASignalAsTheNormalEndOfACommandWithTheSwitchOff(): void
     {
+        $this->setEnvironment(self::SWITCH, 'off');
         $daemon = $this->addCommand('app:daemon', static fn(): int => 0);
 
         $this->underSpan('process', 'test', function () use ($daemon): void {
@@ -397,6 +424,7 @@ class ConsoleTracerTest extends TestCase
 
     public function testKeepsTheUnitsOfADaemonOutOfTheConsoleSpanOfContrib(): void
     {
+        $this->setEnvironment(self::SWITCH, 'off');
         $this->addCommand('app:daemon', function (): int {
             $this->recorder->span('first unit')->startSpan()->end();
             $this->recorder->span('second unit')->startSpan()->end();
@@ -405,18 +433,29 @@ class ConsoleTracerTest extends TestCase
         });
 
         $current = null;
+        $key = Context::createKey('app');
+        $scope = Context::storage()->attach(Context::getCurrent()->with($key, 'value'));
+        $this->addCommand('app:context', static function () use ($key, &$kept): int {
+            $kept = Context::getCurrent()->get($key);
+
+            return 0;
+        });
         $contrib = $this->underSpan(
             'app:daemon',
             self::CONTRIB_CONSOLE_SCOPE,
             function () use (&$current): void {
                 $before = Span::getCurrent();
                 $this->runCommand('app:daemon');
+                $this->runCommand('app:context');
                 // contrib ends the span on the top of the stack, which has to be its own again
                 $current = Span::getCurrent() === $before;
             },
         );
+        $scope->detach();
 
         self::assertTrue($current);
+        // only the span goes: the rest of the context stays
+        self::assertSame('value', $kept);
         [$first, $second, $console] = $this->recorder->finishedSpans();
         self::assertSame($contrib, $console->getSpanId());
         self::assertFalse($first->getParentContext()->isValid());

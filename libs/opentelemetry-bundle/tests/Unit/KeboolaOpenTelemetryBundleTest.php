@@ -63,7 +63,6 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
         $app = ['app_name' => 'my-app'];
         yield 'app_name' => [['app_name' => '%env(TEST_VALUE)%'], 'app_name'];
         yield 'app_name with a text around the variable' => [['app_name' => 'my-%env(TEST_VALUE)%'], 'app_name'];
-        yield 'console.enabled' => [$app + ['console' => ['enabled' => '%env(bool:TEST_VALUE)%']], 'console.enabled'];
         yield 'messenger.enabled' => [
             $app + ['messenger' => ['enabled' => '%env(bool:TEST_VALUE)%']],
             'messenger.enabled',

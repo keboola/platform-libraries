@@ -14,7 +14,8 @@ so it is not exported, or it is exported without a status and the failed work lo
 - A command stopped by a signal gets ERROR with the description `terminated by signal <number>`. The console tracer
   sets it (record [0017](0017-console-root-spans.md)) on its root span, or on the span of the process that the command
   runs under, and the spans still open at shutdown get it too. A fatal error takes precedence over a signal for those.
-  A signal is the normal end of a long-running command and sets nothing.
+  A signal is the normal end of a command that gets no root because of `KBC_OTEL_TRACE_CLI` or `RR_MODE`, and sets
+  nothing.
 - No new attribute is added.
 
 ## Why

@@ -28,8 +28,8 @@ from a bundle.
   it ends the unit of the previous request and begins the next one. The hook is registered while Composer loads the
   package, also with `OTEL_SDK_DISABLED=true`.
 - The package has no RoadRunner runtime or runner. A service keeps its own and sets nothing.
-- The console tracer treats every command as long-running while the environment has `RR_MODE`, which RoadRunner sets
-  for its workers. This adds to rule 1 of record [0017](0017-console-root-spans.md).
+- The console tracer starts no root span while the environment has `RR_MODE`, which RoadRunner sets for its
+  workers, also with `KBC_OTEL_TRACE_CLI` on (rule 2 of record [0017](0017-console-root-spans.md)).
 - The package conflicts with `spiral/roadrunner-http` 5.0 and newer. Lifting that needs a run of the tests of the
   package on the new major.
 

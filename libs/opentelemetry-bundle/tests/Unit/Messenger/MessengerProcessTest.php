@@ -77,8 +77,108 @@ class MessengerProcessTest extends TestCase
         self::assertSame(
             [],
             $this->spansOfScope('keboola.opentelemetry_bundle.console'),
-            'a consumer has no root span of its command',
+            'with the switch off, a consumer has no root span of its command',
         );
+    }
+
+    #[DataProvider('transportProvider')]
+    public function testWithCliTracingOnEachMessageWithoutHeadersStartsATraceOfItsOwn(string $transport): void
+    {
+        $messages = ['one', 'two', 'three'];
+
+        $result = $this->produceAndConsume($transport, 'php', $messages, producerPropagation: false, traceCli: true);
+
+        self::assertSame($messages, $result['handled']);
+        $command = $this->onlySpanOfTheCommandTrace();
+        $consumes = $this->spans('CONSUME ' . Ping::class, 3);
+        self::assertSame(['', '', ''], array_column($consumes, 'parentSpanId'));
+        $traces = array_column($consumes, 'traceId');
+        self::assertCount(3, array_unique($traces));
+        self::assertNotContains($command['traceId'], $traces);
+        foreach ($messages as $index => $message) {
+            self::assertSame($consumes[$index]['spanId'], $this->span('work ' . $message)['parentSpanId']);
+        }
+    }
+
+    #[DataProvider('transportProvider')]
+    public function testWithCliTracingOnEachMessageContinuesTheTraceOfItsSender(string $transport): void
+    {
+        $messages = ['one', 'two', 'three'];
+
+        $result = $this->produceAndConsume($transport, 'php', $messages, traceCli: true);
+
+        self::assertSame($messages, $result['handled']);
+        $this->onlySpanOfTheCommandTrace();
+        $consumes = array_column($this->spans('CONSUME ' . Ping::class, 3), null, 'traceId');
+        $dispatches = array_column($this->spans('DISPATCH ' . Ping::class, 3), null, 'traceId');
+        foreach ($messages as $message) {
+            $trace = $this->span('request ' . $message)['traceId'];
+            self::assertSame($dispatches[$trace]['spanId'], $consumes[$trace]['parentSpanId'], $message);
+        }
+    }
+
+    public static function messengerSettingsProvider(): Generator
+    {
+        yield 'no propagation' => [true, false];
+        yield 'no units' => [false, true];
+        yield 'both off' => [false, false];
+    }
+
+    #[DataProvider('messengerSettingsProvider')]
+    public function testWithCliTracingOnNoSettingOfMessengerLetsAWorkerJoinTheTraceOfTheCommand(
+        bool $units,
+        bool $propagation,
+    ): void {
+        $messages = ['one', 'two', 'three'];
+
+        // without headers, and through Doctrine, which queries its database to poll
+        $result = $this->produceAndConsume(
+            'doctrine',
+            'php',
+            $messages,
+            producerPropagation: false,
+            consumerPropagation: $propagation,
+            traceCli: true,
+            consumerUnits: $units,
+        );
+
+        self::assertSame($messages, $result['handled']);
+        $command = $this->onlySpanOfTheCommandTrace();
+        $consumes = $this->spans('CONSUME ' . Ping::class, 3);
+        self::assertSame(['', '', ''], array_column($consumes, 'parentSpanId'));
+        $traces = array_column($consumes, 'traceId');
+        self::assertCount(3, array_unique($traces));
+        self::assertNotContains($command['traceId'], $traces);
+        self::assertNotSame([], $this->spansOfScope('io.opentelemetry.contrib.php.pdo'));
+    }
+
+    public function testWithCliTracingOnThePollingBetweenMessagesStaysOutOfTheTraceOfTheCommand(): void
+    {
+        // the Doctrine transport queries its database in every run, an idle one too
+        $this->produceAndConsume('doctrine', 'php', [], traceCli: true);
+
+        $command = $this->onlySpanOfTheCommandTrace();
+        $queries = $this->spansOfScope('io.opentelemetry.contrib.php.pdo');
+        self::assertNotSame([], $queries);
+        self::assertNotContains($command['traceId'], array_column($queries, 'traceId'));
+    }
+
+    /**
+     * @return Span the root span of messenger:consume, alone in its trace
+     */
+    private function onlySpanOfTheCommandTrace(): array
+    {
+        $console = $this->spansOfScope('keboola.opentelemetry_bundle.console');
+        self::assertCount(1, $console);
+        self::assertSame('messenger:consume', $console[0]['name']);
+        self::assertSame('', $console[0]['parentSpanId']);
+        $trace = array_filter(
+            $this->collector->spans(),
+            static fn(array $span): bool => $span['traceId'] === $console[0]['traceId'],
+        );
+        self::assertSame(['messenger:consume'], array_column($trace, 'name'));
+
+        return $console[0];
     }
 
     public static function unlinkedProvider(): Generator
@@ -225,6 +325,8 @@ class MessengerProcessTest extends TestCase
         bool $producerPropagation = true,
         bool $consumerPropagation = true,
         bool $contribConsole = false,
+        bool $traceCli = false,
+        bool $consumerUnits = true,
     ): array {
         $dsn = match ($transport) {
             'in-memory' => 'in-memory://?serialize=true',
@@ -233,12 +335,14 @@ class MessengerProcessTest extends TestCase
         };
         // only a database is shared by two processes
         $runs = $transport === 'doctrine'
-            ? [['produce', $producerPropagation], ['consume', $consumerPropagation]]
-            : [['produce,consume', $producerPropagation && $consumerPropagation]];
-        foreach ($runs as [$actions, $propagation]) {
+            ? [['produce', $producerPropagation, true], ['consume', $consumerPropagation, $consumerUnits]]
+            : [['produce,consume', $producerPropagation && $consumerPropagation, $consumerUnits]];
+        foreach ($runs as [$actions, $propagation, $units]) {
             $process = PhpProcess::run('messenger', [
                 'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
                 'OTEL_SERVICE_NAME' => 'test',
+                // off, as the deployment of a consumer sets it
+                'KBC_OTEL_TRACE_CLI' => $traceCli ? 'on' : 'off',
                 'OTEL_EXPORTER_OTLP_ENDPOINT' => $this->collector->url(),
                 // a slow test machine must not pause the export
                 'OTEL_EXPORTER_OTLP_TIMEOUT' => '5000',
@@ -246,7 +350,7 @@ class MessengerProcessTest extends TestCase
                 'MESSENGER_MESSAGES' => implode(',', $messages),
                 'MESSENGER_DSN' => $dsn,
                 'MESSENGER_SERIALIZER' => $serializer,
-                'MESSENGER_SETTINGS' => (string) json_encode(['propagation' => $propagation]),
+                'MESSENGER_SETTINGS' => (string) json_encode(['propagation' => $propagation, 'enabled' => $units]),
             ] + ($contribConsole ? ['MESSENGER_CONTRIB_CONSOLE' => '1'] : []), ['zend.assertions=1']);
 
             self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);

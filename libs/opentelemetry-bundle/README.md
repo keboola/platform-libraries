@@ -86,7 +86,8 @@ Every design decision, with its reasons, is a record in [`docs/decisions/`](docs
     OTEL_SERVICE_NAME=my-app
     ```
 
-    The package cannot have a default for these. It needs no other `OTEL_*` setting.
+    The package cannot have a default for these. It needs no other `OTEL_*` setting. For a consumer or another
+    daemon, also set `KBC_OTEL_TRACE_CLI=false` ([console commands](#console-commands)).
 
 ## What it does
 
@@ -121,10 +122,16 @@ there hides the default of the package ([record 0028](docs/decisions/0028-packag
 | `OTEL_METRICS_EXPORTER` | `none` |
 | `OTEL_LOGS_EXPORTER` | `none` |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` |
-| `KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` | `true` |
+| `KBC_OTEL_PDO_DROP_HELPER_SPANS` | `true` |
+| `KBC_OTEL_TRACE_CLI` | `true` |
 
-`KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans before
-export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
+- `KBC_OTEL_PDO_DROP_HELPER_SPANS` drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans before
+  export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
+- `KBC_OTEL_TRACE_CLI` gives each console command a root span. **A consumer or another daemon turns it off**, so
+  this one belongs in its deployment ([console commands](#console-commands)).
+
+The `KBC_OTEL_*` switches accept `true`/`false`, `on`/`off`, `1`/`0` and `yes`/`no`, in any case. Another value
+logs a warning, and the default is used. The `OTEL_*` settings accept only what the SDK accepts.
 
 **Not supported:** the transaction span of the SDK (`OTEL_PHP_TRANSACTION_SPAN_ENABLED`,
 `OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` and the deprecated `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
@@ -194,8 +201,9 @@ waits 200 ms once in 30 s.
 
 ## Units of work
 
-A long running process, such as a worker with a loop of its own or a daemon listed in
-[`console.untraced_commands`](#console-commands), marks each request, message or job as a unit of work:
+A long running process, such as a worker with a loop of its own or a daemon, marks each request, message or job as
+a unit of work. If it runs as a console command, turn `KBC_OTEL_TRACE_CLI` [off](#console-commands) for it, or all
+units join the trace of the command:
 
 ```php
 use Keboola\OpenTelemetryBundle\UnitBoundary;
@@ -224,8 +232,9 @@ the messages of a [Messenger](#symfony-messenger) worker the package does all th
 
 ## Configuration
 
-The defaults are shown, nothing is required. `app_name`, `console.enabled`, the `messenger` and the `logs` settings
-are read when the container is built, so an environment variable written here cannot set them.
+The defaults are shown, nothing is required. `app_name`, the `messenger` and the `logs` settings are read when the
+container is built, so an environment variable written here cannot set them. The console tracer has no setting here:
+see [`KBC_OTEL_TRACE_CLI`](#console-commands).
 
 The parameter `app_name` can take its value from an environment variable. Then leave `app_name` out of this file. The
 variable is read when the container is built: a container built in the image build keeps that value, and the build
@@ -235,9 +244,6 @@ fails when the variable and its default are not set.
 # config/packages/keboola_open_telemetry.yaml
 keboola_open_telemetry:
     app_name: '%app_name%'          # the prefix of custom attributes, e.g. "my-app"
-    console:
-        enabled: true               # a root span for console commands
-        untraced_commands: []       # long-running commands of the service, e.g. "app:worker:*"
     messenger:
         enabled: true               # export and scope reset after each message
         propagation: true           # the consumer continues the trace of the sender
@@ -264,21 +270,37 @@ ends are ERROR too.
 Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. With a
 signal that nothing handles, a command that is killed exports no spans.
 
-No root is started for:
+**One switch for each deployment: `KBC_OTEL_TRACE_CLI`**, on by default. It is read when each command starts, so
+one image can run with different values. Turned off, no command gets a root span; the rest of the package works as
+before. No command is special: `messenger:consume`, `cache:*` and `assets:*` get a root like any other.
 
-- long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
-  service there**, otherwise all its work ends up in one trace;
+| The deployment runs | `KBC_OTEL_TRACE_CLI` |
+|---|---|
+| a cron job or another command that ends | leave it unset (on) |
+| a Messenger consumer (`messenger:consume`) | `false` |
+| a worker or daemon with a loop of its own | `false` |
+| a RoadRunner worker | nothing to set |
+
+**Set it off for every consumer and daemon.** Otherwise one span covers the whole life of the process, its work ends
+up in one trace, and the span is ERROR when a signal stops the process. Only the messages of a
+[Messenger](#symfony-messenger) worker keep traces of their own even then. With the switch off, a signal that stops a
+command sets no status.
+
+In php.ini, quote the word (`"off"`) or write `0`: an unquoted `off` counts as unset there, and the package logs a
+warning.
+
+Also without a root, whatever the switch says:
+
 - every command in a [RoadRunner](#roadrunner) worker, which RoadRunner marks with the environment variable
   `RR_MODE`. A process that a worker starts inherits it, so its commands get no root either;
-- `cache:*` and `assets:*`;
 - a command that runs while a span is already active, such as a command run by a command, or a process that started
   its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
   instrumentation created that span.
 
 ## Symfony Messenger
 
-Install the package as in [Service setup](#service-setup). There is nothing else to set up: you keep your
-transports and serializers.
+Install the package as in [Service setup](#service-setup) and set `KBC_OTEL_TRACE_CLI=false` in the deployment of
+the [consumer](#console-commands). There is nothing else to set up: you keep your transports and serializers.
 
 **Each message is one [unit of work](#units-of-work).** After each message of a `messenger:consume` worker, the
 scopes that the message left are detached and its spans are exported
@@ -294,7 +316,8 @@ worker, needs a [unit of work](#units-of-work).
   failure transport stay in the same trace.
 - A consumer without the package ignores the headers: deploy producers and consumers in any order, and roll back
   without losing messages.
-- A message without the headers starts a new trace.
+- A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
+  of the transport stays out of that span too, whatever the `messenger` settings say.
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 
 Check these before you use the package:

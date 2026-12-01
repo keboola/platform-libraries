@@ -13,7 +13,8 @@ carries the SQL, the time of the statement and its error.
   `PDO::prepare` or `PDOStatement::fetchAll`, **unless their status is ERROR**.
 - It does so only while `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` is true, which is the
   default of the package (record [0028](0028-package-owns-its-otel-defaults.md)).
-- On by default. `KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS=false` turns it off.
+- On by default. `KBC_OTEL_PDO_DROP_HELPER_SPANS=false` turns it off. It takes the forms of the switches of the
+  package, such as `off` and `0` (record [0028](0028-package-owns-its-otel-defaults.md)).
 - The switch is read from the environment or php.ini, not from the bundle configuration: the exporter is built
   before the container.
 - The spans are dropped before redaction, so no time is spent on them.

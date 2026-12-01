@@ -20,7 +20,7 @@ class PdoHelperSpanFilterExporterTest extends TestCase
 
     private const PDO_SCOPE = 'io.opentelemetry.contrib.php.pdo';
     private const DISTRIBUTE = 'OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS';
-    private const SWITCH = 'KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS';
+    private const SWITCH = 'KBC_OTEL_PDO_DROP_HELPER_SPANS';
 
     public function testDropsSuccessfulHelperSpans(): void
     {
@@ -61,6 +61,8 @@ class PdoHelperSpanFilterExporterTest extends TestCase
     public static function disabledProvider(): Generator
     {
         yield 'switched off' => ['true', 'false'];
+        yield 'switched off with "off"' => ['true', 'OFF'];
+        yield 'switched off with "0"' => ['true', '0'];
         yield 'statement is not copied to the execute span' => ['false', 'true'];
     }
 

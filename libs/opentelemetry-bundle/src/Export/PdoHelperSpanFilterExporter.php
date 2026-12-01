@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
+use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
@@ -16,7 +17,7 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
  */
 class PdoHelperSpanFilterExporter implements SpanExporterInterface
 {
-    private const SWITCH_VARIABLE = 'KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS';
+    private const SWITCH_VARIABLE = 'KBC_OTEL_PDO_DROP_HELPER_SPANS';
     private const DISTRIBUTE_VARIABLE = 'OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS';
     private const PDO_SCOPE = 'io.opentelemetry.contrib.php.pdo';
     private const HELPER_SPANS = ['PDO::prepare', 'PDOStatement::fetchAll'];
@@ -56,7 +57,7 @@ class PdoHelperSpanFilterExporter implements SpanExporterInterface
     private function isEnabled(): bool
     {
         // Without the distributed statement, the dropped prepare span is the only one with the SQL.
-        return Configuration::getBoolean(self::SWITCH_VARIABLE, true)
+        return Switches::isOn(self::SWITCH_VARIABLE, true)
             && Configuration::getBoolean(self::DISTRIBUTE_VARIABLE, false);
     }
 

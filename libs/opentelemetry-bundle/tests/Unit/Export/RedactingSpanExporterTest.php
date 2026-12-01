@@ -16,9 +16,13 @@ use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\ScriptedSpanExporter;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use OpenTelemetry\API\Behavior\Internal\Logging;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\API\Trace\TraceFlags;
+use OpenTelemetry\API\Trace\TraceState;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\Contrib\Otlp\SpanConverter;
 use OpenTelemetry\SDK\Common\Attribute\Attributes;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
@@ -536,6 +540,45 @@ class RedactingSpanExporterTest extends TestCase
             ],
             $this->redact()[0]->getResource()->getAttributes()->toArray(),
         );
+    }
+
+    public function testTokensAndUrlsAreRemovedFromTheExportedTraceState(): void
+    {
+        $state = 'vendor=kbc_sapi_SECRET-CANARY-state,'
+            . 'hook=https://user:SECRET-CANARY-userinfo@hooks.example.com/SECRET-CANARY-path,'
+            // a key cannot hold the placeholder
+            . 'kbc_sapi_secretkey=1,plain=value';
+        $caller = SpanContext::createFromRemoteParent(
+            '0af7651916cd43dd8448eb211c80319c',
+            'b7ad6b7169203331',
+            TraceFlags::SAMPLED,
+            new TraceState($state),
+        );
+        $this->recorder->span('work')
+            ->setParent(Span::wrap($caller)->storeInContext(Context::getRoot()))
+            ->addLink($caller)
+            ->startSpan()
+            ->end();
+        $original = $this->recorder->finishedSpans()[0];
+
+        $redacted = $this->redact()[0];
+
+        $expected = 'vendor=[redacted],hook=https://hooks.example.com,plain=value';
+        $link = $redacted->getLinks()[0]->getSpanContext();
+        foreach ([$redacted->getContext(), $redacted->getParentContext(), $link] as $context) {
+            self::assertSame($expected, (string) $context->getTraceState());
+            self::assertSame($caller->getTraceId(), $context->getTraceId());
+            self::assertTrue($context->isSampled());
+        }
+        self::assertSame($original->getSpanId(), $redacted->getContext()->getSpanId());
+        self::assertSame([false, true, true], [
+            $redacted->getContext()->isRemote(),
+            $redacted->getParentContext()->isRemote(),
+            $link->isRemote(),
+        ]);
+        // only the exported copy: what the process propagates stays as it came
+        self::assertSame($state, (string) $original->getContext()->getTraceState());
+        self::assertSame($state, (string) $caller->getTraceState());
     }
 
     public function testReplacesWholeValuesWhenARegularExpressionFails(): void

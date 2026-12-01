@@ -58,8 +58,8 @@ same host, with `spiral/roadrunner-http` 3.6.0, 4.0.0, 4.1.0, 4.2.0 and 4.2.1, a
 about the package: one on `PSR7Worker`, one on the HTTP worker. With `runtime/roadrunner-symfony-nyholm` 1.0.0 on
 3.6.0 as the runtime, the cases of the unsampled caller, the exceptions, the fatal error, the long request, the
 stopped workers, the stalled collector and no SDK pass too. After a failure of `kernel.terminate` its runner answers
-the next request with that error. It also terminates the kernel only after the response was sent, so a request whose
-response fails loses its server span. Composer 2.11 refuses 4.2.0 by default: advisory `PKSA-xbp4-qwr2-cbjj` matches the
+the next request with that error. Read in its code, not tested: it terminates the kernel only after the response was
+sent, so a request whose response fails loses its server span. Composer 2.11 refuses 4.2.0 by default: advisory `PKSA-xbp4-qwr2-cbjj` matches the
 `spiral/roadrunner` 3.x that it requires.
 
 | Case | Result |
@@ -104,7 +104,9 @@ Costs:
 - A unit that is killed loses all its spans (record 0012).
 - A scope detached below the start of a unit by the code of the unit, for example by nested units ended out of order,
   makes `end()` detach the scopes of the caller too. It logs a warning when the scope on which it began is gone.
-- A command that a worker starts as a new process inherits `RR_MODE` and gets no console root span.
+- A command that a worker starts as a new process inherits `RR_MODE` and gets no console root span. RoadRunner 3.2.0
+  itself sets the variable for its workers only: a command of its `service` plugin and of `server.on_init` got none,
+  so they keep their root span.
 
 ## Alternatives rejected
 

@@ -154,7 +154,8 @@ If you replace your runtime with another one and delete yours, update the code t
 class, for example to choose a log handler.
 
 Tested with `spiral/roadrunner-http` 3.6.0, 4.0.0, 4.1.0, 4.2.0 and 4.2.1, and on 3.6.0 also with the runtime of
-`runtime/roadrunner-symfony-nyholm` 1.0.0; other versions are not tested. By default Composer refuses to install
+`runtime/roadrunner-symfony-nyholm` 1.0.0, where one case differs because of its runner
+([record 0018](docs/decisions/0018-roadrunner-unit-per-request.md)); other versions are not tested. By default Composer refuses to install
 4.2.0, because of a security advisory that matches a package it requires. The package cannot be installed with 5.0 or
 newer until that has been tested. The minimum versions in `require-dev` are for the tests of the package only, not
 requirements of a service.

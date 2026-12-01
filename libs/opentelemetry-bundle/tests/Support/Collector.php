@@ -68,9 +68,11 @@ class Collector
      *     traceId: string,
      *     spanId: string,
      *     parentSpanId: string,
+     *     traceState: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
+     *     resource: array<string, mixed>,
      * }>
      */
     public function spans(): array
@@ -82,17 +84,42 @@ class Collector
             }
             $request = new ExportTraceServiceRequest();
             $request->mergeFromString((string) file_get_contents($file));
-            /** @var array{resourceSpans?: list<array{scopeSpans: list<array{
-             *     scope: array{name: string},
-             *     spans: list<array<string, mixed>>,
-             * }>}>} $data
-             */
-            $data = json_decode($request->serializeToJsonString(), true, 512, JSON_THROW_ON_ERROR);
-            foreach ($data['resourceSpans'] ?? [] as $resourceSpans) {
-                foreach ($resourceSpans['scopeSpans'] as $scopeSpans) {
-                    foreach ($scopeSpans['spans'] as $span) {
-                        $spans[] = self::normalize($scopeSpans['scope']['name'], $span);
-                    }
+            array_push($spans, ...self::decode($request));
+        }
+
+        return $spans;
+    }
+
+    /**
+     * @return list<array{
+     *     name: string,
+     *     kind: string,
+     *     parent: string,
+     *     scope: string,
+     *     traceId: string,
+     *     spanId: string,
+     *     parentSpanId: string,
+     *     traceState: string,
+     *     status: array{code?: string, message?: string},
+     *     attributes: array<string, mixed>,
+     *     events: list<array<string, mixed>>,
+     *     resource: array<string, mixed>,
+     * }>
+     */
+    public static function decode(ExportTraceServiceRequest $request): array
+    {
+        /** @var array{resourceSpans?: list<array{
+         *     resource?: array{attributes?: list<array{key: string, value: array<string, mixed>}>},
+         *     scopeSpans: list<array{scope: array{name: string}, spans: list<array<string, mixed>>}>,
+         * }>} $data
+         */
+        $data = json_decode($request->serializeToJsonString(), true, 512, JSON_THROW_ON_ERROR);
+        $spans = [];
+        foreach ($data['resourceSpans'] ?? [] as $resourceSpans) {
+            $resource = self::attributes($resourceSpans['resource']['attributes'] ?? []);
+            foreach ($resourceSpans['scopeSpans'] as $scopeSpans) {
+                foreach ($scopeSpans['spans'] as $span) {
+                    $spans[] = self::normalize($scopeSpans['scope']['name'], $span) + ['resource' => $resource];
                 }
             }
         }
@@ -137,6 +164,7 @@ class Collector
      *     traceId: string,
      *     spanId: string,
      *     parentSpanId: string,
+     *     traceState: string,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
@@ -144,7 +172,7 @@ class Collector
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, kind: string, traceId: string, spanId: string, parentSpanId?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, kind: string, traceId: string, spanId: string, parentSpanId?: string, traceState?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
             'kind' => $span['kind'],
@@ -154,6 +182,7 @@ class Collector
             'traceId' => $span['traceId'],
             'spanId' => $span['spanId'],
             'parentSpanId' => $span['parentSpanId'] ?? '',
+            'traceState' => $span['traceState'] ?? '',
             'status' => $span['status'] ?? [],
             'attributes' => self::attributes($span['attributes'] ?? []),
             'events' => array_map(

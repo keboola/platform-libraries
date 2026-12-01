@@ -25,7 +25,7 @@ class RoadRunner
     /**
      * @param array<string, string> $environment
      * @param array<string, mixed> $pool
-     * @param 'app'|'console' $worker the script of tests/Support/roadrunner that the workers run
+     * @param 'app'|'canary'|'console' $worker the script of tests/Support/roadrunner that the workers run
      */
     public function __construct(array $environment, array $pool = ['num_workers' => 1], string $worker = 'app')
     {

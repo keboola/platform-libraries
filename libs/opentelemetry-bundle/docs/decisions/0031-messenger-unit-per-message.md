@@ -11,6 +11,8 @@ all later messages. Both need a point after each message.
 - A listener begins a unit (`UnitBoundary`, record [0018](0018-roadrunner-unit-per-request.md)) on
   `WorkerStartedEvent`. On each `WorkerRunningEvent` it ends the unit and begins the next one, and on
   `WorkerStoppedEvent` it ends the last one. It runs after the other listeners (priority -4096).
+- The units are inside the scope that removes the span around the worker
+  (record [0019](0019-messenger-trace-context-in-headers.md)), so the end of a unit leaves it in place.
 - Units are kept per worker. A worker that runs inside another one ends only its own units, and an inner worker that
   failed without saying that it stopped is ended first, so units always end in the reverse order of their start.
 - `messenger.enabled: false` turns it off. It is read when the container is built. It does not affect the link

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Console;
 
 use Generator;
+use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\Context\ScopeInterface;
@@ -20,6 +21,8 @@ use Symfony\Component\Filesystem\Filesystem;
 
 class ConsoleTracerRegistrationTest extends TestCase
 {
+    use SetsEnvironment;
+
     private string $workDir;
     private SpanRecorder $recorder;
     private ScopeInterface $scope;
@@ -42,22 +45,24 @@ class ConsoleTracerRegistrationTest extends TestCase
         parent::tearDown();
     }
 
-    public static function configProvider(): Generator
+    public static function switchProvider(): Generator
     {
-        yield 'nothing set' => [[], ['app:report', 'app:daemon']];
-        yield 'daemon in the configuration' => [['untraced_commands' => ['app:daemon']], ['app:report']];
-        yield 'turned off' => [['enabled' => false], []];
+        yield 'nothing set' => [null, ['app:report', 'messenger:consume']];
+        yield 'switched off' => ['off', []];
     }
 
     /**
-     * @param array<string, mixed> $console
      * @param list<string> $traced
      */
-    #[DataProvider('configProvider')]
-    public function testTracesTheCommandsOfAnApplication(array $console, array $traced): void
+    #[DataProvider('switchProvider')]
+    public function testTracesTheCommandsOfAnApplication(?string $switch, array $traced): void
     {
-        $kernel = new ConsoleTestKernel(['app_name' => 'my-app', 'console' => $console], $this->workDir);
+        $kernel = new ConsoleTestKernel(['app_name' => 'my-app'], $this->workDir);
         $kernel->boot();
+        // after the container is built, which therefore cannot hold the value
+        if ($switch !== null) {
+            $this->setEnvironment('KBC_OTEL_TRACE_CLI', $switch);
+        }
         $dispatcher = $kernel->getContainer()->get('event_dispatcher');
         self::assertInstanceOf(EventDispatcher::class, $dispatcher);
         $application = new Application();
@@ -65,7 +70,7 @@ class ConsoleTracerRegistrationTest extends TestCase
         $application->setAutoExit(false);
         $application->setSignalsToDispatchEvent();
 
-        foreach (['app:report', 'app:daemon'] as $name) {
+        foreach (['app:report', 'messenger:consume'] as $name) {
             $command = new Command($name);
             $command->setCode(static fn(): int => 0);
             $application->addCommands([$command]);

@@ -18,10 +18,6 @@ class ConfigurationTest extends TestCase
         self::assertSame(
             [
                 'app_name' => 'my-app',
-                'console' => [
-                    'enabled' => true,
-                    'untraced_commands' => [],
-                ],
                 'messenger' => [
                     'enabled' => true,
                     'propagation' => true,
@@ -44,10 +40,6 @@ class ConfigurationTest extends TestCase
     {
         $config = [
             'app_name' => 'other-app',
-            'console' => [
-                'enabled' => false,
-                'untraced_commands' => ['app:consume-queue', 'app:publish-metrics'],
-            ],
             'messenger' => [
                 'enabled' => false,
                 'propagation' => false,
@@ -59,17 +51,6 @@ class ConfigurationTest extends TestCase
         ];
 
         self::assertSame($config, $this->process($config));
-    }
-
-    public function testUntracedCommandsFromMultipleFilesAreMerged(): void
-    {
-        $config = $this->process(
-            ['app_name' => 'other-app', 'console' => ['untraced_commands' => ['app:first']]],
-            ['console' => ['untraced_commands' => ['app:second']]],
-        );
-
-        self::assertIsArray($config['console']);
-        self::assertSame(['app:first', 'app:second'], $config['console']['untraced_commands']);
     }
 
     public static function invalidConfigProvider(): Generator
@@ -111,13 +92,13 @@ class ConfigurationTest extends TestCase
                 'expectedMessage' => 'app_name ' . json_encode($name) . $format,
             ];
         }
-        yield 'empty untraced command' => [
-            'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['']]],
-            'expectedMessage' => 'cannot contain an empty value',
+        yield 'console settings, which the environment replaces' => [
+            'config' => ['app_name' => 'my-app', 'console' => ['enabled' => false]],
+            'expectedMessage' => '`console` was removed; set `KBC_OTEL_TRACE_CLI` in the deployment (record 0017)',
         ];
-        yield 'non-string untraced command' => [
-            'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => [123]]],
-            'expectedMessage' => 'untraced_commands must contain command names',
+        yield 'empty console settings' => [
+            'config' => ['app_name' => 'my-app', 'console' => null],
+            'expectedMessage' => '`console` was removed',
         ];
         yield 'unknown key' => [
             'config' => ['app_name' => 'my-app', 'tracing' => true],

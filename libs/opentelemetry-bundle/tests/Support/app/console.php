@@ -87,11 +87,7 @@ if (str_contains($scenario, 'handled')) {
         }
     };
 } else {
-    $command = new Command(match (true) {
-        str_contains($scenario, 'daemon') => 'messenger:consume',
-        str_contains($scenario, 'cache') => 'cache:clear',
-        default => 'app:report',
-    });
+    $command = new Command(str_contains($scenario, 'daemon') ? 'messenger:consume' : 'app:report');
     $command->setCode($work);
 }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Messenger;
 
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ScopeInterface;
@@ -20,6 +21,7 @@ use Throwable;
 
 /**
  * Makes the trace context that a message carries current while the worker works on that message (record 0019).
+ * A message without one starts a trace of its own.
  *
  * There are two pairs: WorkerMessageReceivedEvent and WorkerRunningEvent around the message, and, inside it, the
  * start and the end of the listeners of its outcome. A batch handler gives the outcome of one message while another
@@ -96,11 +98,12 @@ class TraceContextListener implements EventSubscriberInterface
     // not Context::activate(): while assertions are on, its scopes report any other order of detaching as an error
     private function attach(Envelope $envelope, ContextInterface $base): ScopeInterface
     {
-        $context = $base;
+        // without the span around the worker, such as that of messenger:consume, which must never get a message
+        $context = Span::getInvalid()->storeInContext($base);
         $carrier = $envelope->last(TraceContextStamp::class)?->carrier;
         if ($carrier !== null) {
             try {
-                $context = Globals::propagator()->extract($carrier, context: $base);
+                $context = Globals::propagator()->extract($carrier, context: $context);
             } catch (Throwable) {
                 // tracing is best effort
             }

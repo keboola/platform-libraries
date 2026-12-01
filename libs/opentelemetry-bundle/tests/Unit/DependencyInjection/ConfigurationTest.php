@@ -35,6 +35,11 @@ class ConfigurationTest extends TestCase
         );
     }
 
+    public function testTheAppNameDefaultsToTheParameter(): void
+    {
+        self::assertSame('%app_name%', $this->process([])['app_name']);
+    }
+
     public function testEveryKeyCanBeOverridden(): void
     {
         $config = [
@@ -69,10 +74,6 @@ class ConfigurationTest extends TestCase
 
     public static function invalidConfigProvider(): Generator
     {
-        yield 'missing app_name' => [
-            'config' => [],
-            'expectedMessage' => 'The child config "app_name" under "keboola_open_telemetry" must be configured',
-        ];
         yield 'null app_name' => [
             'config' => ['app_name' => null],
             'expectedMessage' => 'The path "keboola_open_telemetry.app_name" cannot contain an empty value',

@@ -16,6 +16,7 @@ use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
@@ -39,6 +40,12 @@ class KeboolaOpenTelemetryExtension extends Extension
     {
         // before the configuration is processed: its checks do not run on the placeholder of a variable
         $this->rejectEnvironmentVariables($configs, $container);
+
+        // the checks of the configuration do not run on a default value
+        $appName = (new Processor())->processConfiguration(new Configuration(), $configs)['app_name'];
+        if ($appName === Configuration::DEFAULT_APP_NAME) {
+            $configs[] = ['app_name' => $this->readAppNameParameter($container)];
+        }
 
         /**
          * @var array{
@@ -102,9 +109,7 @@ class KeboolaOpenTelemetryExtension extends Extension
                     $value = is_array($value) ? $value[$key] ?? null : null;
                 }
 
-                $usedEnvironmentVariables = [];
-                $container->resolveEnvPlaceholders($value, null, $usedEnvironmentVariables);
-                if ($usedEnvironmentVariables !== []) {
+                if ($this->usesEnvironmentVariable($value, $container)) {
                     throw new InvalidConfigurationException(sprintf(
                         'keboola_open_telemetry.%s is read when the container is built, '
                             . 'an environment variable cannot set it',
@@ -113,6 +118,35 @@ class KeboolaOpenTelemetryExtension extends Extension
                 }
             }
         }
+    }
+
+    private function readAppNameParameter(ContainerBuilder $container): mixed
+    {
+        if (!$container->hasParameter('app_name')) {
+            throw new InvalidConfigurationException(
+                'keboola_open_telemetry.app_name has no value: define the container parameter "app_name", '
+                    . 'or set "app_name" in the "keboola_open_telemetry" config',
+            );
+        }
+
+        $appName = $container->getParameterBag()->resolveValue(Configuration::DEFAULT_APP_NAME);
+        if ($this->usesEnvironmentVariable($appName, $container)) {
+            throw new InvalidConfigurationException(
+                'keboola_open_telemetry.app_name is read when the container is built, and the parameter "app_name" '
+                    . 'holds an environment variable: set "app_name" in the "keboola_open_telemetry" config '
+                    . 'to the name',
+            );
+        }
+
+        return $appName;
+    }
+
+    private function usesEnvironmentVariable(mixed $value, ContainerBuilder $container): bool
+    {
+        $usedEnvironmentVariables = [];
+        $container->resolveEnvPlaceholders($value, null, $usedEnvironmentVariables);
+
+        return $usedEnvironmentVariables !== [];
     }
 
     private function registerServices(string $appName, ContainerBuilder $container): void

@@ -27,13 +27,14 @@ into it on every green build and force-pushes the result, so any commit made the
 ## Commands
 
 The library does **not** use the shared `dev82`/`dev84` images: it needs the `opentelemetry` extension, so it has
-its own `docker/Dockerfile` with the stages `unit` and `integration`.
+its own `docker/Dockerfile` with the stages `unit`, `integration` and `web`.
 
 | Compose service | PHP | Extensions and tools | Runs |
 |---|---|---|---|
 | `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
 | `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
 | `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
+| `dev-opentelemetry-bundle-web` | 8.4 | `opentelemetry`, `protobuf`, `apcu`, `sockets`; Apache and PHP-FPM | `composer tests-web` |
 
 ```bash
 docker compose build dev-opentelemetry-bundle

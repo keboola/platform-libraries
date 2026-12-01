@@ -609,7 +609,8 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 - Put canaries where your service has secrets: URLs and headers of the calls that it makes and receives, SQL, error
   messages, messages of queues. Make the code fail too, because errors repeat what they got.
 - Always assert the exit code and the names of the spans that you expect: a killed process can export only a part.
-- Stop a server, or wait for its export, before you assert. Do not give it other `OTEL_*` settings.
+- Stop a server, or wait for its export, before you assert, and pass its log to `collectLog()`, or a failed export
+  of the server is not seen. Do not give it other `OTEL_*` settings.
 - The secret is not found when it is encoded another way, such as base64, or cut short.
 - Your test suite needs PHPUnit, and the process the extension `opentelemetry`. Tested with PHPUnit 10.5, 11.5 and 12.5.
 

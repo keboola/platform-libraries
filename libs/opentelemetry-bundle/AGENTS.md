@@ -71,6 +71,8 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
 - The canary run covers every run mode on MySQL (`tests/Integration/Canary`, `tests/Web/CanaryTest.php`, the shared
   work in `tests/Support/Canary`). Plant a canary there for every new rule and every new place that records text. A
   new limit goes into record 0027 and into the known leaks of the run.
+- `tests/Unit/ReadmeTest.php` compares the `traceMethod()` example of `README.md` with
+  `tests/Support/PhpStan/ReadmeNames.php`, which PHPStan analyses. Change both together.
 - `src/Testing` is public API for the test suites of services (record 0032). It must work without the `require-dev`
   packages of the library, except PHPUnit.
 - The package ships no RoadRunner runtime: it hooks the worker (`src/RoadRunner/WorkerLoopHook.php`, record `0018`).

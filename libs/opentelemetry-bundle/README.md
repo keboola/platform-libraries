@@ -89,7 +89,7 @@ Unless `OTEL_SDK_DISABLED=true`, it also:
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
 - uses the wall clock for span times in command line processes;
-- turns on `#[WithSpan]` with handlers of its own ([method tracing](#method-tracing));
+- sets handlers of its own for `#[WithSpan]` and, with tracing on, turns it on ([method tracing](#method-tracing));
 - changes the defaults below.
 
 ### Defaults
@@ -285,7 +285,7 @@ belongs to the code: it is not `service.name`, as one codebase can run as severa
 
 Trace a unit of work or a step that matters, not a small method in a loop: a span costs about 10 µs plus its export.
 Both ways make a child of the current span, record an exception with the status ERROR and let it continue, and need no
-setup ([record 0011](docs/decisions/0011-method-tracing.md)).
+setting of the service ([record 0011](docs/decisions/0011-method-tracing.md)).
 
 ### `#[WithSpan]`
 
@@ -311,11 +311,17 @@ class Importer
 ```
 
 - Start the keys with your app name. A bare `#[SpanAttribute]` uses the name of the parameter.
-- **Do not mark a parameter that holds a secret.** [Redaction](#redaction) finds URLs, SQL and Keboola tokens, not a
-  password. Only strings, numbers, booleans and arrays are recorded, and only for arguments that the call passes.
-- The package turns `opentelemetry.attr_hooks_enabled` on and sets its own handlers. php.ini wins: set the switch to
-  `Off` there to turn the attributes off. When php.ini names a handler, the package sets neither. Do not name the
-  handlers of the OpenTelemetry API: on PHP 8.4 they never end the span of a method that throws.
+- **Do not mark a parameter that holds a secret.** [Redaction](#redaction) finds URLs and Keboola tokens under any
+  key, SQL only under `db.query.text` and `db.statement`, and no password. Only strings, numbers, booleans and arrays
+  are recorded, and only for arguments that the call passes. A variadic method records no argument at all, unless an
+  interface declares it.
+- While `OTEL_PHP_AUTOLOAD_ENABLED` is on, the package turns `opentelemetry.attr_hooks_enabled` on. A service that
+  sets up its own tracer provider without that variable turns the switch on in php.ini.
+- To turn the attributes off, set the switch to `Off` in php.ini or with `php_admin_value` (Apache, or an FPM pool).
+  **A `php_value` of `Off` is overridden.**
+- The package sets its own handlers. When php.ini names one of the two, or `php_admin_value` sets one, it sets
+  neither, and logs a warning in the second case. Do not name the handlers of the OpenTelemetry API: on PHP 8.4 with
+  opcache off, the CLI default, the first marked call that throws or exits can leave its span open.
 
 **No span** is made for:
 
@@ -360,7 +366,8 @@ Spans::traceMethod(
 - Register while the application starts. After the first call of the method, a registration has no effect.
 - Only the first registration for a class and method counts.
 - A hook on a class runs around one on its interface, so on a method that an instrumentation hooks through an
-  interface, your span is the parent.
+  interface, your span on the class is the parent. On the same class or interface as the instrumentation, your span
+  is its child.
 - A callback that throws does not disturb the method. The package logs one warning per method.
 
 ## Logs

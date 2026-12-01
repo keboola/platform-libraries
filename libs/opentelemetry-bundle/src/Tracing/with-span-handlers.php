@@ -6,8 +6,11 @@ namespace Keboola\OpenTelemetryBundle\Tracing;
 
 use Throwable;
 
-// Functions, not static methods: with PHP 8.4 the extension cannot call a handler given as `Class::method` while the
-// traced function throws or exits. The signatures and the void return types are those that the extension expects.
+// Functions, not static methods: with PHP 8.4 and opcache off, the extension can fail to call a handler given as
+// `Class::method` while the traced function throws or exits. The extension refuses a handler whose signature it does
+// not accept: the return type has to be void, and `$result` and `$exception` of the one after the call must have no
+// type, as a function that returns by reference passes a reference, and a destroyed fiber an object that is no
+// Throwable.
 
 /**
  * @param array<mixed> $params
@@ -29,8 +32,10 @@ function withSpanPre(
 
 /**
  * @param array<mixed> $params
+ * @param mixed $result
+ * @param mixed $exception
  */
-function withSpanPost(mixed $target, array $params, mixed $result, ?Throwable $exception): void
+function withSpanPost(mixed $target, array $params, $result, $exception): void
 {
-    WithSpanHandler::post($exception);
+    WithSpanHandler::post($exception instanceof Throwable ? $exception : null);
 }

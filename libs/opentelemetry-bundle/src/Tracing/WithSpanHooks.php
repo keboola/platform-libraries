@@ -4,15 +4,21 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tracing;
 
+use OpenTelemetry\API\Behavior\LogsMessagesTrait;
+use OpenTelemetry\SDK\Common\Configuration\Configuration;
+use OpenTelemetry\SDK\Common\Configuration\Variables;
+
 /**
- * Turns on #[WithSpan] and gives the extension the handlers of the package (record 0011). The extension reads the
- * settings at the first call of each function, so a change at run time is in time for every function that has not
- * run yet. php.ini wins.
+ * Gives the extension the handlers of the package and, with tracing on, turns on #[WithSpan] (record 0011). The
+ * extension reads the settings at the first call of each function, so a change at run time is in time for every
+ * function that has not run yet. php.ini and php_admin_value win.
  *
  * @internal
  */
 class WithSpanHooks
 {
+    use LogsMessagesTrait;
+
     public const ENABLED = 'opentelemetry.attr_hooks_enabled';
     private const PRE_HANDLER = 'opentelemetry.attr_pre_handler_function';
     private const POST_HANDLER = 'opentelemetry.attr_post_handler_function';
@@ -21,12 +27,14 @@ class WithSpanHooks
     {
         require_once __DIR__ . '/with-span-handlers.php';
 
-        // both or none: each handler needs its pair
         if (get_cfg_var(self::PRE_HANDLER) === false && get_cfg_var(self::POST_HANDLER) === false) {
-            ini_set(self::PRE_HANDLER, __NAMESPACE__ . '\\withSpanPre');
-            ini_set(self::POST_HANDLER, __NAMESPACE__ . '\\withSpanPost');
+            self::setHandlers();
         }
-        if (get_cfg_var(self::ENABLED) === false) {
+        // The switch of the deployment, without which marked calls would pay for spans that are not recorded.
+        // ini_set() fails here only for a php_admin_value, a way to set the switch like php.ini.
+        if (get_cfg_var(self::ENABLED) === false
+            && Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false)
+        ) {
             ini_set(self::ENABLED, '1');
         }
     }
@@ -36,5 +44,25 @@ class WithSpanHooks
         $value = get_cfg_var(self::ENABLED);
 
         return $value !== false && !filter_var($value, FILTER_VALIDATE_BOOL);
+    }
+
+    // both or none: each handler needs its pair
+    private static function setHandlers(): void
+    {
+        $previous = ini_set(self::PRE_HANDLER, __NAMESPACE__ . '\\withSpanPre');
+        if ($previous !== false) {
+            if (ini_set(self::POST_HANDLER, __NAMESPACE__ . '\\withSpanPost') !== false) {
+                return;
+            }
+            ini_set(self::PRE_HANDLER, $previous);
+        }
+
+        self::logWarning(sprintf(
+            'The handlers of #[WithSpan] of the package cannot be set, as php_admin_value sets %s or %s: the package '
+                . 'sets neither, and with the handlers of the OpenTelemetry API a marked method that throws can leave '
+                . 'its span open',
+            self::PRE_HANDLER,
+            self::POST_HANDLER,
+        ));
     }
 }

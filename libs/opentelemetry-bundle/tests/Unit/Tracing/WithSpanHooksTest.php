@@ -117,6 +117,27 @@ class WithSpanHooksTest extends TestCase
         self::assertTrue($result['enabled']);
     }
 
+    public static function tracingOffProvider(): Generator
+    {
+        yield 'not set' => [[]];
+        yield 'false' => [['OTEL_PHP_AUTOLOAD_ENABLED' => 'false']];
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('tracingOffProvider')]
+    public function testLeavesTheAttributesOffWhileTracingIsOff(array $environment): void
+    {
+        $result = PhpProcess::run('attr-hooks', $environment)->result();
+
+        self::assertFalse($result['enabled']);
+        self::assertNull($result['loadedEarly']);
+        // for a deployment that turns the attributes on in php.ini and wires its own tracer provider
+        self::assertSame(self::OWN_PRE, $result['pre']);
+        self::assertSame(self::OWN_POST, $result['post']);
+    }
+
     public function testChangesNothingWithADisabledSdk(): void
     {
         $result = PhpProcess::run('attr-hooks', self::ENVIRONMENT + ['OTEL_SDK_DISABLED' => 'true'])->result();

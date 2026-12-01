@@ -18,6 +18,10 @@ class Import implements Countable, ImportInterface
     {
     }
 
+    public function append(string $first, string ...$rest): void
+    {
+    }
+
     public function count(): int
     {
         return 0;

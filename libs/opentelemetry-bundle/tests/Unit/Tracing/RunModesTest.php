@@ -77,6 +77,19 @@ class RunModesTest extends TestCase
         self::assertSame('SPAN_KIND_CLIENT', $contrib['kind']);
     }
 
+    public function testTraceMethodOnTheInterfaceThatContribHooksAddsASpanInsideItsSpan(): void
+    {
+        [$collector, $process] = $this->runScript(['TEST_MODE' => 'contrib', 'TEST_TRACE_METHOD' => 'interface']);
+
+        self::assertSame("no network in this test\n", $process->output, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'scope');
+        self::assertCount(2, $collector->spans());
+        self::assertSame(
+            $spans['io.opentelemetry.contrib.php.symfony_http']['spanId'],
+            $spans['keboola.opentelemetry_bundle.trace_method']['parentSpanId'],
+        );
+    }
+
     /**
      * Both spans of the step of one unit: names, kinds and parents.
      *

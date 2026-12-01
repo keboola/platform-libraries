@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Tracing;
 
 use ArrayObject;
+use Fiber;
 use Keboola\OpenTelemetryBundle\Tests\Support\RecordsGlobalSpans;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\BaseStep;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Hooked;
@@ -27,7 +28,7 @@ use function Keboola\OpenTelemetryBundle\Tests\Support\Traced\tracedGenerator;
 use function OpenTelemetry\Instrumentation\hook;
 
 /**
- * #[WithSpan] with the handlers of the package, which Composer has set up when it loaded the package.
+ * #[WithSpan] with the handlers of the package, which Composer has set when it loaded the package.
  */
 class WithSpanTest extends TestCase
 {
@@ -35,6 +36,8 @@ class WithSpanTest extends TestCase
 
     public static function setUpBeforeClass(): void
     {
+        // the package turns the attributes on only for a process with tracing on, which PHPUnit is not
+        ini_set('opentelemetry.attr_hooks_enabled', '1');
         require_once __DIR__ . '/../../Support/Traced/functions.php';
     }
 
@@ -119,6 +122,64 @@ class WithSpanTest extends TestCase
         Context::storage()->scope()?->detach();
         self::assertSame($before, Context::storage()->scope());
         $leaked->end();
+    }
+
+    public function testTracesAMethodThatReturnsByReference(): void
+    {
+        $job = new Job();
+
+        $job->run(function () use ($job): void {
+            $rows = &$job->rows();
+            $rows[] = 'row';
+            // the span of the method has ended, and the one of the caller is current again
+            self::assertSame(['rows by reference'], $this->spanNames());
+        });
+
+        self::assertSame(['row'], $job->storedRows());
+        self::assertFalse(Span::getCurrent()->getContext()->isValid());
+        self::assertSame(['rows by reference', Job::class . '::run'], $this->spanNames());
+        $spans = $this->spansByName();
+        self::assertSame($spans[Job::class . '::run']->getSpanId(), $spans['rows by reference']->getParentSpanId());
+    }
+
+    public function testEndsTheSpanOfAFiberThatIsDestroyedWhileSuspended(): void
+    {
+        // the context holds the tracer provider of the test
+        $context = Context::getCurrent();
+        $fiber = new Fiber(static function () use ($context): void {
+            $scope = Context::storage()->attach($context);
+            try {
+                (new Job())->run(static fn() => Fiber::suspend());
+            } finally {
+                $scope->detach();
+            }
+        });
+        $fiber->start();
+
+        unset($fiber);
+
+        self::assertSame([Job::class . '::run'], $this->spanNames());
+        self::assertSame(
+            StatusCode::STATUS_UNSET,
+            $this->spansByName()[Job::class . '::run']->getStatus()->getCode(),
+        );
+    }
+
+    public function testRecordsNoArgumentOfAVariadicMethod(): void
+    {
+        // the extension reads none, not even the marked fixed one
+        (new Job())->variadic('first', 'rest');
+
+        self::assertCount(3, $this->spansByName()['variadic']->getAttributes());
+    }
+
+    public function testRecordsTheFixedArgumentOfAVariadicMethodThatAnInterfaceDeclares(): void
+    {
+        (new Import())->append('first', 'SECRET-CANARY');
+
+        $attributes = $this->spansByName()['append']->getAttributes();
+        self::assertSame('first', $attributes->get('first'));
+        self::assertStringNotContainsString('SECRET-CANARY', (string) json_encode($attributes->toArray()));
     }
 
     public function testTracesStaticMethodsAndFunctions(): void

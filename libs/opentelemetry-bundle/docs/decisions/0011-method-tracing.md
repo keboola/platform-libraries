@@ -18,9 +18,12 @@ The package ships two ways to trace a method. Both detach their own scope only. 
   code knows the value, or declines the call. The span records an exception and gets the status ERROR, unless a
   second callback says that the exception is no error. The exception continues unchanged.
 - `#[WithSpan]` and `#[SpanAttribute]`, with handlers of the package. A service sets up nothing: while Composer loads
-  the package, and unless the SDK is disabled, the package turns on `opentelemetry.attr_hooks_enabled` and names its
-  handlers in `opentelemetry.attr_pre_handler_function` and `opentelemetry.attr_post_handler_function`. php.ini wins:
-  a switch set there is kept, and when php.ini names either handler, the package names neither.
+  the package, and unless the SDK is disabled, the package names its handlers in
+  `opentelemetry.attr_pre_handler_function` and `opentelemetry.attr_post_handler_function` and, when
+  `OTEL_PHP_AUTOLOAD_ENABLED` is on, turns on `opentelemetry.attr_hooks_enabled`.
+- php.ini and `php_admin_value` win. To turn the attributes off, set the switch there; a `php_value` of Off is
+  overridden. The package names both handlers or neither: neither when php.ini names one, and neither, with a
+  warning, when `php_admin_value` sets one.
 
 | | `Spans::traceMethod()` | `#[WithSpan]` |
 |---|---|---|
@@ -32,6 +35,8 @@ The package ships two ways to trace a method. Both detach their own scope only. 
 - A call that ends without an exception has the status ERROR after a fatal error. So has a call that was running
   when a signal marked its command or script as failed (record [0016](0016-status-on-abnormal-end.md)), also when
   the command handles the signal and finishes the call. A plain `exit` gives no status.
+- A method that returns by reference is traced like any other. A fiber that is destroyed while suspended in a traced
+  method ends the span without a status.
 - Calls are paired within a fiber, so fibers that suspend inside traced methods end their own spans. A generator gets
   one span for each time it runs up to a `yield` or its end, not one for the call.
 - An error in tracing never reaches the traced code. `traceMethod()` logs one warning per method when a callback
@@ -47,12 +52,16 @@ The package ships two ways to trace a method. Both detach their own scope only. 
 
 - A method or function that already has a hook, of an instrumentation or of `traceMethod()`. The extension decides
   this once per function, and a hook on a class or interface covers its implementations. So the attribute on
-  `request()` of an HTTP client does nothing where `opentelemetry-auto-symfony` is installed. `traceMethod()` on it
-  adds a span around the one of the instrumentation.
+  `request()` of an HTTP client does nothing where `opentelemetry-auto-symfony` is installed. `traceMethod()` on the
+  class of the client adds a span around the one of the instrumentation, which hooks the interface. On the same class
+  or interface as an instrumentation, its span is a child of that one.
 - An override without the attribute of a marked method of a parent class. A marked method of an interface covers its
   implementations.
 - A closure.
 - A function that ran before Composer loaded the package.
+
+A variadic method gets its span without any attribute of `#[SpanAttribute]`, not even of its other parameters (the
+extension 1.5.0). A method that an interface declares records the marked ones, as the handler reads them itself.
 
 ## Why
 
@@ -63,19 +72,34 @@ the two faults of upstream below, also on 8.3.
 the first call of each function, not when it loads a class. `ini_set()` from the autoloader is therefore in time for
 a class that is already loaded. It was tested in a command line process and, request by request, under mod_php and
 PHP-FPM. `get_cfg_var()` tells a value of php.ini (also of a file of `PHP_INI_SCAN_DIR`, and of `-d`) from the
-default. A `php_value` of Apache or of a PHP-FPM pool is not seen by `get_cfg_var()` and was not tested: set the
-switch in php.ini.
+default. It does not see the settings of a web server. Measured under mod_php and PHP-FPM:
 
-**On by default**, because the package configures itself (record
+| Setting of the web server | Result |
+|---|---|
+| `php_value`, the switch Off | overridden: the attributes are on |
+| `php_value`, a handler | overridden: both handlers are those of the package |
+| `php_admin_value`, the switch Off | kept: no spans, and no warning, also none at the container build |
+| `php_admin_value`, one handler | `ini_set()` fails for it; the package keeps neither of its own and warns |
+
+Without the last rule, one handler of the API and one of the package were in use, and every marked call left its span
+current.
+
+**Off while tracing is off.** `OTEL_PHP_AUTOLOAD_ENABLED` is the switch of a deployment. With the attributes on and no
+SDK, each marked call still cost about 4 µs.
+
+**On without a setting of the service**, because the package configures itself (record
 [0028](0028-package-owns-its-otel-defaults.md)). The cost: a `#[WithSpan]` in a dependency makes spans too.
 
-**Handlers have to be functions, and the ones of the API do not work on PHP 8.4.** On PHP 8.4 the extension cannot
-call a handler given as `Class::method` while the traced function throws or calls `exit()`. It warns
-`Failed to initialize post hook callable`, the span never ends, and it stays current, so later spans become its
-children. PHP 8.2 and 8.3 are not affected. A handler given as a function name worked in all cases.
+**Handlers have to be functions, and the ones of the API can fail on PHP 8.4.** On PHP 8.4 with opcache off, which
+is the default of the command line, so of cron jobs and consumers, the extension can fail to call a handler given as
+`Class::method` while the traced function throws or calls `exit()`. It warns `Failed to initialize post hook
+callable`, the span does not end, and it stays current, so later spans become its children. With the handler of the
+API this happened when the first marked call of the process threw or exited and `WithSpanHandler` was not loaded before
+that call started; later calls were handled. It did not happen with opcache on (also not under mod_php and PHP-FPM,
+where it failed with opcache off), nor on PHP 8.2 and 8.3. A handler given as a function name worked in all cases.
 
-To reproduce without this package (fails on PHP 8.4.28, passes on 8.2.36 and 8.3.37):
-`composer require open-telemetry/api:^1.13 open-telemetry/sdk:^1.18`, set `OTEL_PHP_AUTOLOAD_ENABLED=true`,
+To reproduce without this package (fails on PHP 8.4.28, passes there with `-d opcache.enable_cli=1`, and on 8.2.36 and
+8.3.37): `composer require open-telemetry/api:^1.13 open-telemetry/sdk:^1.18`, set `OTEL_PHP_AUTOLOAD_ENABLED=true`,
 `OTEL_TRACES_EXPORTER=console`, `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none`, and run
 `php -d opentelemetry.attr_hooks_enabled=On` on:
 
@@ -162,14 +186,15 @@ reported with `zend.assertions=1`, because the package attaches through `Context
 | `#[WithSpan]`, handlers of the package | 11 to 12 µs | 3.9 µs |
 | `#[WithSpan]`, handlers of the API (calls that return) | 11 µs | 3.9 µs |
 
-PHP 8.2 gave the same within 2 µs. Runs differ by 1 to 2 µs, which is more than the difference between the two sets
+With tracing off the attributes are off, and a marked call costs as a plain one; a method of `traceMethod()` still
+costs the amount of the no-op provider. PHP 8.2 gave the same within 2 µs. Runs differ by 1 to 2 µs, which is more than the difference between the two sets
 of handlers. A span costs about as much as any other span of the SDK, plus its export
 (record [0024](0024-protobuf-extension-recommended.md)). Trace units of work, not small methods in loops.
 
 ## Alternatives rejected
 
-- **The handlers of the API:** they detach the scope on the top of the stack, and on PHP 8.4 they never end the span
-  of a call that throws.
+- **The handlers of the API:** they detach the scope on the top of the stack, and on PHP 8.4 they can leave the span
+  of a call that throws open.
 - **`inSpan()`, a helper that takes a closure:** two ways in code are enough, and each such call changes the code it
   traces.
 - **A php.ini line in every image:** each service would have to remember it.

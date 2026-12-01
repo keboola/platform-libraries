@@ -16,6 +16,9 @@ interface ImportInterface
         string $password,
     ): void;
 
+    #[WithSpan('append')]
+    public function append(#[SpanAttribute] string $first, string ...$rest): void;
+
     public function move(
         string $prefix,
         #[SpanAttribute('my-app.target')]

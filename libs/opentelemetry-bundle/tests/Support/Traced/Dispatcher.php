@@ -106,7 +106,27 @@ class Dispatcher
         Fiber::suspend($name);
     }
 
-    public function skipped(): void
+    /** @var list<string> */
+    private array $rows = [];
+
+    /**
+     * @return list<string>
+     */
+    public function &rows(): array
     {
+        return $this->rows;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function storedRows(): array
+    {
+        return $this->rows;
+    }
+
+    public function abandoned(): void
+    {
+        Fiber::suspend();
     }
 }

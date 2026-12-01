@@ -10,9 +10,9 @@ use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Client;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Step;
 use Keboola\OpenTelemetryBundle\Tracing\Spans;
+use Keboola\OpenTelemetryBundle\UnitBoundary;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\Context\Context;
-use OpenTelemetry\SDK\Trace\TracerProviderInterface;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -25,6 +25,7 @@ use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Messenger\Worker;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 Spans::traceMethod(
     Step::class,
@@ -40,17 +41,19 @@ $step = new Step();
 switch (getenv('TEST_MODE')) {
     case 'loop':
         foreach (['first', 'second'] as $unit) {
+            $boundary = UnitBoundary::begin();
             $baseline = Context::storage()->scope();
             $root = Globals::tracerProvider()->getTracer('test')->spanBuilder('unit ' . $unit)->startSpan();
             $scope = Context::storage()->attach($root->storeInContext(Context::getCurrent()));
             $step->marked($unit);
             $scope->detach();
             $root->end();
-            $left = Context::storage()->scope() === $baseline;
-            echo json_encode($left), "\n";
-            $tracerProvider = Globals::tracerProvider();
-            assert($tracerProvider instanceof TracerProviderInterface);
-            $tracerProvider->forceFlush();
+            if ($unit === 'first') {
+                // a scope that other code forgot, which the end of the unit detaches
+                Context::storage()->attach($root->storeInContext(Context::getCurrent()));
+            }
+            $boundary->end();
+            echo json_encode(Context::storage()->scope() === $baseline), "\n";
         }
         break;
 
@@ -86,7 +89,11 @@ switch (getenv('TEST_MODE')) {
 
     case 'contrib':
         if (getenv('TEST_TRACE_METHOD') !== false) {
-            Spans::traceMethod(Client::class, 'request', static fn(): array => ['name' => 'traced request']);
+            Spans::traceMethod(
+                getenv('TEST_TRACE_METHOD') === 'interface' ? HttpClientInterface::class : Client::class,
+                'request',
+                static fn(): array => ['name' => 'traced request'],
+            );
         }
         try {
             (new Client())->request('GET', 'http://host.test/');

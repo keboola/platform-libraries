@@ -307,6 +307,44 @@ class SpansTest extends TestCase
         self::assertSame(1, $count);
     }
 
+    public function testTracesAMethodThatReturnsByReference(): void
+    {
+        Spans::traceMethod(Dispatcher::class, 'rows', static fn(): array => ['name' => 'rows']);
+        $dispatcher = new Dispatcher();
+        $outer = $this->recorder->span('outer')->startSpan();
+        $scope = Context::storage()->attach($outer->storeInContext(Context::getCurrent()));
+
+        $rows = &$dispatcher->rows();
+        $rows[] = 'row';
+        self::assertSame($outer, Span::getCurrent());
+        $scope->detach();
+        $outer->end();
+
+        self::assertSame(['row'], $dispatcher->storedRows());
+        self::assertSame(['rows', 'outer'], $this->spanNames());
+    }
+
+    public function testEndsTheSpanOfAFiberThatIsDestroyedWhileSuspended(): void
+    {
+        Spans::traceMethod(Dispatcher::class, 'abandoned', static fn(): array => ['name' => 'abandoned']);
+        // the context holds the tracer provider of the test
+        $context = Context::getCurrent();
+        $fiber = new Fiber(static function () use ($context): void {
+            $scope = Context::storage()->attach($context);
+            try {
+                (new Dispatcher())->abandoned();
+            } finally {
+                $scope->detach();
+            }
+        });
+        $fiber->start();
+
+        unset($fiber);
+
+        self::assertSame(['abandoned'], $this->spanNames());
+        self::assertSame(StatusCode::STATUS_UNSET, $this->spansByName()['abandoned']->getStatus()->getCode());
+    }
+
     public function testIgnoresASecondRegistrationForTheSameMethod(): void
     {
         // as an application does whose kernel boots again in the same process

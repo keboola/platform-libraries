@@ -69,10 +69,16 @@ $request->attributes->set('_controller', static function (Request $request) use 
             $tracer->spanBuilder('work')->startSpan()->end();
             break;
         case '/with-span':
+            $before = Span::getCurrent();
             try {
                 (new Command())->marked('throw');
             } catch (RuntimeException) {
             }
+            $result['spanLeft'] = Span::getCurrent() !== $before;
+            $result['handlers'] = [
+                ini_get('opentelemetry.attr_pre_handler_function'),
+                ini_get('opentelemetry.attr_post_handler_function'),
+            ];
             break;
         default:
             $tracer->spanBuilder('work')->startSpan()->end();

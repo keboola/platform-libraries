@@ -69,12 +69,17 @@ class TracedMethod
         }
     }
 
-    // the return type must stay void: the extension replaces the result of the method with any other
+    // The extension replaces the result of the method with any return type but void. It refuses a typed
+    // $returnValue for a method that returns by reference, and a destroyed fiber passes as $exception an object that
+    // is no Throwable.
     /**
      * @param array<mixed> $params
+     * @param mixed $returnValue
+     * @param mixed $exception
      */
-    public function post(mixed $object, array $params, mixed $returnValue, ?Throwable $exception): void
+    public function post(mixed $object, array $params, $returnValue, $exception): void
     {
+        $exception = $exception instanceof Throwable ? $exception : null;
         $call = $this->calls->pop();
         if ($call === null) {
             return;

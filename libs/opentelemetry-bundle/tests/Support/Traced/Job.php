@@ -63,6 +63,31 @@ class Job
         Context::storage()->attach($span->storeInContext(Context::getCurrent()));
     }
 
+    /** @var list<string> */
+    private array $rows = [];
+
+    /**
+     * @return list<string>
+     */
+    #[WithSpan('rows by reference')]
+    public function &rows(): array
+    {
+        return $this->rows;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function storedRows(): array
+    {
+        return $this->rows;
+    }
+
+    #[WithSpan('variadic')]
+    public function variadic(#[SpanAttribute] string $first = '', string ...$rest): void
+    {
+    }
+
     #[WithSpan]
     public static function aStatic(): int
     {

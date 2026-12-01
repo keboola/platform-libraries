@@ -70,7 +70,7 @@ if (in_array('consume', $actions, true)) {
     $before = Context::storage()->scope();
     // a reset of the services empties the queues of the in-memory transport, so those workers run without it
     $isDatabase = str_starts_with((string) getenv('MESSENGER_DSN'), 'sqlite');
-    $result['exitCode'] = $application->run(new ArrayInput(($isDatabase ? [] : ['--no-reset' => true]) + [
+    $result['exitCode'] = $application->run(new ArrayInput(($isDatabase ? [] : ['--no-reset' => null]) + [
         'command' => 'messenger:consume',
         'receivers' => ['async', 'failed'],
         '--sleep' => '0.01',

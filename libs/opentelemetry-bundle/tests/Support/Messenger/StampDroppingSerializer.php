@@ -12,9 +12,14 @@ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
  */
 class StampDroppingSerializer implements SerializerInterface
 {
+    /**
+     * @param array<mixed> $encodedEnvelope
+     */
     public function decode(array $encodedEnvelope): Envelope
     {
-        return new Envelope(new Ping($encodedEnvelope['body']));
+        $body = $encodedEnvelope['body'] ?? null;
+
+        return new Envelope(new Ping(is_string($body) ? $body : ''));
     }
 
     /**

@@ -27,17 +27,23 @@ class BodyOnlyTransportFactory implements TransportFactoryInterface
             {
             }
 
+            /**
+             * @param array<mixed> $encodedEnvelope
+             */
             public function decode(array $encodedEnvelope): Envelope
             {
-                return $this->serializer->decode(['body' => $encodedEnvelope['body']]);
+                /** @var array{body: string} $received */
+                $received = array_intersect_key($encodedEnvelope, ['body' => true]);
+
+                return $this->serializer->decode($received);
             }
 
             /**
-             * @return array{body: string}
+             * @return array<mixed>
              */
             public function encode(Envelope $envelope): array
             {
-                return ['body' => $this->serializer->encode($envelope)['body']];
+                return array_intersect_key($this->serializer->encode($envelope), ['body' => true]);
             }
         });
     }

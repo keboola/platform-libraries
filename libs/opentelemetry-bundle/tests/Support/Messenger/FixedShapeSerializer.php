@@ -19,6 +19,9 @@ class FixedShapeSerializer implements SerializerInterface
     {
     }
 
+    /**
+     * @param array<mixed> $encodedEnvelope
+     */
     public function decode(array $encodedEnvelope): Envelope
     {
         return new Envelope(new Ping('fixed'));

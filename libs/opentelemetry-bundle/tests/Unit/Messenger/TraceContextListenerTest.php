@@ -170,9 +170,9 @@ class TraceContextListenerTest extends WorkerListenerTestCase
     public function testCoversTheRetryAndTheFailureTransport(): void
     {
         $listener = new TraceContextListener();
-        $retry = SendFailedMessageForRetryListener::getSubscribedEvents()[WorkerMessageFailedEvent::class][1];
-        $failureTransport = SendFailedMessageToFailureTransportListener::getSubscribedEvents()
-            [WorkerMessageFailedEvent::class][1];
+        // the priorities of the listeners of Messenger, from a dispatcher: their notation differs between versions
+        $retry = self::priorityOfClass(SendFailedMessageForRetryListener::class);
+        $failureTransport = self::priorityOfClass(SendFailedMessageToFailureTransportListener::class);
 
         $attach = self::priorityOf($listener, WorkerMessageFailedEvent::class, 'onOutcome');
         $detach = self::priorityOf($listener, WorkerMessageFailedEvent::class, 'onOutcomeEnd');
@@ -187,6 +187,19 @@ class TraceContextListenerTest extends WorkerListenerTestCase
             self::priorityOf(new WorkerUnitListener(), WorkerRunningEvent::class, 'onStartedOrRunning'),
             self::priorityOf(new TraceContextListener(), WorkerRunningEvent::class, 'onRunning'),
         );
+    }
+
+    /**
+     * @param class-string<EventSubscriberInterface> $class
+     */
+    private static function priorityOfClass(string $class): int
+    {
+        /** @var mixed $subscription its shape differs between the versions of Messenger */
+        $subscription = $class::getSubscribedEvents()[WorkerMessageFailedEvent::class];
+        $priority = is_array($subscription) ? $subscription['priority'] ?? $subscription[1] ?? null : null;
+        self::assertIsInt($priority);
+
+        return $priority;
     }
 
     private function probeOutcomes(): void

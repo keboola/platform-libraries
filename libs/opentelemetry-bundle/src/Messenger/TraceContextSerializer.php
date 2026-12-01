@@ -56,8 +56,9 @@ class TraceContextSerializer implements SerializerInterface
      */
     public function decode(array $encodedEnvelope): Envelope
     {
-        // @phpstan-ignore argument.type (whatever the transport received)
-        $envelope = $this->inner->decode($encodedEnvelope);
+        /** @var array{body: string, headers?: array<string, string>} $received whatever the transport received */
+        $received = $encodedEnvelope;
+        $envelope = $this->inner->decode($received);
 
         $headers = $encodedEnvelope['headers'] ?? null;
         $carrier = is_array($headers) ? $this->readCarrier($headers) : [];

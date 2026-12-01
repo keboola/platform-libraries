@@ -126,9 +126,10 @@ class MessengerProcessTest extends TestCase
 
     public function testTheFailureTransportStaysInTheTraceOfTheProducer(): void
     {
-        $result = $this->produceAndConsume('in-memory', 'php', ['fail-always']);
+        // fails, fails when retried, and succeeds from the failure transport
+        $result = $this->produceAndConsume('in-memory', 'php', ['fail-twice']);
 
-        self::assertSame(['fail-always', 'fail-always', 'fail-always'], $result['handled']);
+        self::assertSame(['fail-twice', 'fail-twice', 'fail-twice'], $result['handled']);
         $dispatch = $this->span('DISPATCH ' . Ping::class);
         // the retry, then the send to the failure transport
         [$retry, $failure] = $this->spans('SEND ' . Ping::class, 2);
@@ -141,9 +142,9 @@ class MessengerProcessTest extends TestCase
 
     public function testEachMessageOfABatchIsRetriedInItsOwnTrace(): void
     {
-        // two batches of three, and one message that waits until the worker is idle; Doctrine, because the
-        // in-memory transport delivers a message again while a batch holds it
-        $messages = ['batch-1', 'batch-fail-once-2', 'batch-3', 'batch-4', 'batch-5', 'batch-6', 'batch-fail-once-7'];
+        // three full batches with the two retries, because versions of Messenger differ in when they flush a batch
+        // that is not full; Doctrine, because the in-memory transport delivers a message again while a batch holds it
+        $messages = ['batch-1', 'batch-fail-once-2', 'batch-3', 'batch-4', 'batch-fail-once-5', 'batch-6', 'batch-7'];
 
         $result = $this->produceAndConsume('doctrine', 'php', $messages);
 
@@ -151,7 +152,7 @@ class MessengerProcessTest extends TestCase
         // the two retries
         $this->spans('SEND ' . Batched::class, 2);
         self::assertNotContains(false, $result['restoredBeforeUnitEnd']);
-        foreach (['batch-fail-once-2', 'batch-fail-once-7'] as $message) {
+        foreach (['batch-fail-once-2', 'batch-fail-once-5'] as $message) {
             $this->assertRetriedInItsTrace($message, Batched::class);
         }
     }
@@ -215,12 +216,7 @@ class MessengerProcessTest extends TestCase
 
     /**
      * @param list<string> $messages
-     * @return array{
-     *     handled: list<string>,
-     *     restored: list<bool>,
-     *     restoredBeforeUnitEnd: list<bool>,
-     *     outcomes: list<bool>,
-     * }
+     * @return array{handled: array<mixed>, restored: array<mixed>, restoredBeforeUnitEnd: array<mixed>}
      */
     private function produceAndConsume(
         string $transport,
@@ -269,8 +265,11 @@ class MessengerProcessTest extends TestCase
         self::assertNotContains(false, (array) $result['restored']);
         self::assertNotContains(false, (array) $result['outcomes']);
 
-        /** @var array{handled: list<string>, restored: list<bool>, restoredBeforeUnitEnd: list<bool>, outcomes: list<bool>} $result */
-        return $result;
+        return [
+            'handled' => (array) ($result['handled'] ?? null),
+            'restored' => (array) $result['restored'],
+            'restoredBeforeUnitEnd' => (array) ($result['restoredBeforeUnitEnd'] ?? null),
+        ];
     }
 
     /**

@@ -42,7 +42,7 @@ class MessengerKernel extends Kernel
             $transport = fn(string $name, int $retries): array => [
                 // each in-memory transport is a queue of its own, a SQLite file holds one queue per name
                 'dsn' => $this->dsn,
-                'retry_strategy' => ['max_retries' => $retries, 'delay' => 0, 'jitter' => 0],
+                'retry_strategy' => ['max_retries' => $retries, 'delay' => 0],
             ] + ($this->serializer === 'php' ? [] : [
                 'serializer' => $this->serializer === 'json'
                     ? 'messenger.transport.symfony_serializer'

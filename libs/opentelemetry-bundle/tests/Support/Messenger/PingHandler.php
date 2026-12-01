@@ -13,8 +13,8 @@ use RuntimeException;
  */
 class PingHandler
 {
-    /** @var array<string, true> */
-    private array $failed = [];
+    /** @var array<string, int> how often each message has failed */
+    private array $failures = [];
 
     public function __construct(private readonly Probe $probe)
     {
@@ -31,10 +31,13 @@ class PingHandler
             $span = $tracer->spanBuilder('leaked ' . $message->text)->startSpan();
             Context::storage()->attach($span->storeInContext(Context::getCurrent()));
         }
-        if (str_contains($message->text, 'fail-always')
-            || (str_contains($message->text, 'fail-once') && !isset($this->failed[$message->text]))
-        ) {
-            $this->failed[$message->text] = true;
+        $failures = match (true) {
+            str_contains($message->text, 'fail-twice') => 2,
+            str_contains($message->text, 'fail-once') => 1,
+            default => 0,
+        };
+        if (($this->failures[$message->text] ?? 0) < $failures) {
+            $this->failures[$message->text] = ($this->failures[$message->text] ?? 0) + 1;
 
             throw new RuntimeException('Failed on purpose');
         }

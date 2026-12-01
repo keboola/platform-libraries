@@ -51,17 +51,23 @@ class Transports
                 /** @var array{MessageBody?: string, MessageAttributes?: array<string, MessageAttributeValue>} $request */
                 $sent = $request;
 
-                return ResultMockFactory::create(SendMessageResult::class);
+                /** @var SendMessageResult $result the oldest versions declare a plain Result */
+                $result = ResultMockFactory::create(SendMessageResult::class);
+
+                return $result;
             },
         );
         $client->method('receiveMessage')->willReturnCallback(
             static function () use (&$sent): ReceiveMessageResult {
-                return ResultMockFactory::create(ReceiveMessageResult::class, ['Messages' => [new SqsMessage([
+                /** @var ReceiveMessageResult $result */
+                $result = ResultMockFactory::create(ReceiveMessageResult::class, ['Messages' => [new SqsMessage([
                     'MessageId' => '1',
                     'ReceiptHandle' => 'receipt',
                     'Body' => $sent['MessageBody'] ?? '',
                     'MessageAttributes' => $sent['MessageAttributes'] ?? [],
                 ])]]);
+
+                return $result;
             },
         );
         $connection = new SqsConnection(

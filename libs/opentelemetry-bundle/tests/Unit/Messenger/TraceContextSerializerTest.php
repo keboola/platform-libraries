@@ -98,7 +98,7 @@ class TraceContextSerializerTest extends TestCase
 
         $encoded = (new TraceContextSerializer($inner))->encode(new Envelope(new Ping('hello')));
 
-        // @phpstan-ignore argument.type (headers as a transport may give them)
+        /** @var array{body: string, headers?: array<string, string>} $encoded */
         self::assertEquals(new Ping('hello'), $inner->decode($encoded)->getMessage());
     }
 
@@ -106,6 +106,7 @@ class TraceContextSerializerTest extends TestCase
     public function testDoesNotSendTheReceivedContextAgain(SerializerInterface $inner): void
     {
         $serializer = new TraceContextSerializer($inner);
+        /** @var array{body: string, headers?: array<string, string>} $message */
         $message = $inner->encode(new Envelope(new Ping('hello')));
         $headers = ($message['headers'] ?? []) + ['traceparent' => self::TRACEPARENT];
         $received = $serializer->decode(['headers' => $headers] + $message);
@@ -114,7 +115,7 @@ class TraceContextSerializerTest extends TestCase
         $encoded = $serializer->encode($received);
 
         self::assertNull(self::header($encoded, 'traceparent'));
-        // @phpstan-ignore argument.type (headers as a transport may give them)
+        /** @var array{body: string, headers?: array<string, string>} $encoded */
         self::assertNull($inner->decode($encoded)->last(TraceContextStamp::class));
     }
 
@@ -279,7 +280,7 @@ class TraceContextSerializerTest extends TestCase
 
         $encoded = (new TraceContextSerializer(new PhpSerializer()))->encode(new Envelope(new Ping('hello')));
 
-        // @phpstan-ignore argument.type (headers as a transport may give them)
+        /** @var array{body: string, headers?: array<string, string>} $encoded */
         self::assertSame([], (new PhpSerializer())->decode($encoded)->all(SerializerStamp::class));
     }
 
@@ -397,7 +398,7 @@ class TraceContextSerializerTest extends TestCase
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array<mixed>
      */
     private function encodedPing(): array
     {

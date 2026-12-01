@@ -32,7 +32,7 @@ class BatchedHandler implements BatchHandlerInterface
     /**
      * @param list<array{0: Batched, 1: Acknowledger}> $jobs
      */
-    private function process(array $jobs): void
+    protected function process(array $jobs): void
     {
         foreach ($jobs as [$message, $ack]) {
             $this->probe->record($message->text);
@@ -46,7 +46,7 @@ class BatchedHandler implements BatchHandlerInterface
         }
     }
 
-    private function getBatchSize(): int
+    protected function getBatchSize(): int
     {
         return 3;
     }

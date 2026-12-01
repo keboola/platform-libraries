@@ -18,9 +18,15 @@ class SplitSerializer implements SerializerInterface
     ) {
     }
 
+    /**
+     * @param array<mixed> $encodedEnvelope
+     */
     public function decode(array $encodedEnvelope): Envelope
     {
-        return $this->receiver->decode($encodedEnvelope);
+        /** @var array{body: string, headers?: array<string, string>} $received */
+        $received = $encodedEnvelope;
+
+        return $this->receiver->decode($received);
     }
 
     /**

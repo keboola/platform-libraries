@@ -40,7 +40,7 @@ The library itself runs its canaries through every run mode with this class, wit
   that no longer plants the canary.
 - **Logs apart.** The package does not redact logs, and what a framework logs about an exception holds its message.
 
-Tested with PHPUnit 11.5, PHP 8.2 and 8.4, sdk 1.18.0. Other versions of PHPUnit were not tested.
+Tested with PHPUnit 11.5, PHP 8.2 and 8.4, sdk 1.17.0 and 1.18.0. Other versions of PHPUnit were not tested.
 
 Limits:
 

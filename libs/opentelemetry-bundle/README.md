@@ -8,6 +8,8 @@ consumers, and cron or console commands.
 **0.x, in development. Do not use it in a service yet.**
 
 - Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
+- Built: one export per request under [Apache and PHP-FPM](#apache-and-php-fpm), and a root span with signal handling
+  for [command line scripts](#command-line-scripts).
 - Built in the Symfony bundle: the trace ids in logs, the root span of console commands, the services and naming
   helpers.
 - Built: [spans for your methods](#method-tracing), with `Spans::traceMethod()` and `#[WithSpan]`.

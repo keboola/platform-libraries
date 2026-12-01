@@ -26,11 +26,11 @@ into it on every green build and force-pushes the result, so any commit made the
 
 ## Commands
 
-The library does **not** use the shared `dev82`/`dev84` images: it needs the `opentelemetry` extension, so it has
-its own `docker/Dockerfile`. One Compose service, `dev-opentelemetry-bundle`, runs every suite. Its image is the
-`php:*-apache` one with PHP-FPM, FrankenPHP, RoadRunner (`rr`) and the extensions `opentelemetry`, `protobuf`, `apcu` (on in
-the command line too), `pcntl`, `sockets` and `pdo_mysql`. The `PHP_VERSION` variable of the shell selects the PHP
-version, 8.2 by default, and each version has its own image tag.
+The library does **not** use the shared `dev82`/`dev84` images: it needs the `opentelemetry` extension, so it has its
+own `docker/Dockerfile`. One Compose service, `dev-opentelemetry-bundle`, runs every suite. Its image is the
+`php:*-apache` one with PHP-FPM, FrankenPHP, RoadRunner (`rr`) and the extensions `opentelemetry`, `protobuf`, `apcu`
+(on in the command line too), `pcntl`, `sockets` and `pdo_mysql`. The `PHP_VERSION` variable of the shell selects the
+PHP version, 8.2 by default, and each version has its own image tag.
 
 ```bash
 docker compose build dev-opentelemetry-bundle
@@ -109,7 +109,8 @@ image copies these files from it:
 |---|---|
 | `/usr/local/bin/frankenphp` | the server |
 | `/usr/local/lib/libphp.so` | the thread-safe PHP. The `libphp.so` of mod_php is in `/usr/lib/apache2/modules` |
-| `/usr/local/lib/libwatcher-c.so*`, `libbrotli*.so*` | libraries of FrankenPHP that the PHP images do not have |
+| `/usr/local/lib/libwatcher-c.so*` | a library of FrankenPHP that the PHP images do not have |
+| `/usr/local/lib/libbrotli*.so*` | brotli, newer than the one of Debian in the PHP image. The copies take precedence for every program of the image |
 | `/usr/local/lib/php/extensions/no-debug-zts-*` | the extensions built for the thread-safe PHP |
 
 - Both PHP builds read `/usr/local/etc/php/conf.d`, each loading the extensions of its own directory, so an ini file
@@ -117,7 +118,9 @@ image copies these files from it:
 - The environment of the official image is not copied. `tests/Support/FrankenPhpServer.php` sets `GODEBUG`,
   `XDG_CONFIG_HOME` and `XDG_DATA_HOME` for its server.
 - The image has no `php` binary of the thread-safe build.
-- When you raise `FRANKENPHP_VERSION`: the build fails if a copied file is gone, or if one needs a library that was
-  not copied; `composer tests-integration` runs `frankenphp version`; `composer tests-web` checks that a FrankenPHP
-  server loads every extension. Compare the libraries that `ldd` names in the official image with the table.
+- When you raise `FRANKENPHP_VERSION`: the build fails if the official image lacks a file of the table, if the
+  extensions of the thread-safe PHP are not copied, or if a copied file needs a library that the image does not have.
+  It does not fail when brotli is not copied: the one of Debian takes its place. `composer tests-integration` runs
+  `frankenphp version`; `composer tests-web` checks that a FrankenPHP server loads every extension. Compare the
+  libraries that `ldd` names in the official image with the table.
 

@@ -166,7 +166,7 @@ responsibility.**
 A unit of work is a request, a message or a process. The package exports at its end, with the same exporter, redaction
 and logs in every mode ([record 0002](docs/decisions/0002-one-package-for-every-run-mode.md),
 [record 0012](docs/decisions/0012-export-at-unit-end-with-circuit-breaker.md)). Every mode starts with the
-[service setup](#service-setup).
+[service setup](#service-setup); a command line script needs no step 3 of it.
 
 | Mode | Unit of work | What the service adds |
 |---|---|---|
@@ -231,7 +231,9 @@ threads of one process.
 ([record 0029](docs/decisions/0029-web-server-processes.md)). Differences from mod_php:
 
 - A Symfony response reaches the client before the export, compressed or not, because FrankenPHP provides
-  `fastcgi_finish_request()`, which Symfony calls. A script that only prints its response waits for the export.
+  `fastcgi_finish_request()`, which Symfony calls. A script that only prints its response waits for the export. In
+  the official image with its Caddyfile, with a collector that answered after 1 s, a Symfony response took under
+  0.1 s and such a script over 1 s (local runs, 2026-12-01).
 - A thread takes its next request only after the export. Count that time when you choose the number of threads.
 - `php_ini` of the Caddyfile counts as php.ini for the [`#[WithSpan]` settings](#withspan). There is no `php_value`.
 - `SIGTERM` and `SIGINT` finish the request in progress and export it. `SIGQUIT` loses it.
@@ -340,8 +342,10 @@ ends are ERROR too.
 `SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
 `SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
 The official FrankenPHP image names no stop signal, so its containers get `SIGTERM`.
-Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. With a
-signal that nothing handles, a command that is killed exports no spans.
+Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. **When
+the image also serves requests under Apache or PHP-FPM**, set `lifecycle.stopSignal: SIGTERM` on the pods of the
+commands and jobs, not `STOPSIGNAL` in the image: `SIGTERM` [loses the requests](#apache-with-mod_php) in progress.
+With a signal that nothing handles, a command that is killed exports no spans.
 
 **One switch for each deployment: `KBC_OTEL_TRACE_CLI`**, on by default. It is read when each command starts, so
 one image can run with different values. Turned off, no command gets a root span; the rest of the package works as
@@ -372,8 +376,9 @@ Also without a root, whatever the switch says:
 
 ### Command line scripts
 
-**You set up** the [service setup](#service-setup) and the two calls below, in a script without Symfony Console or a
-job that runs in its own container. **You get** one root span for the process, exported when the process ends.
+**You set up** steps 1, 2 and 4 of the [service setup](#service-setup) and the two calls below, in a script without
+Symfony Console or a job that runs in its own container. **You get** one root span for the process, exported when the
+process ends.
 
 ```php
 require __DIR__ . '/vendor/autoload.php';
@@ -395,9 +400,10 @@ $span = ProcessSpan::start('import-data');
 - `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
   runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
   `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
-  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. Otherwise a stopped job
-  loses its spans, or ends as if it had succeeded. The same holds for Symfony Console commands, which handle no
-  `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
+  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. When the image also serves
+  requests, set `lifecycle.stopSignal: SIGTERM` on the pod of the job only
+  ([console commands](#console-commands)). Otherwise a stopped job loses its spans, or ends as if it had succeeded.
+  The same holds for Symfony Console commands, which handle no `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
 - A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
 - A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
   it on: set the status on `$span` before `exit()` where it matters.
@@ -528,7 +534,8 @@ class Importer
   interface declares it.
 - While `OTEL_PHP_AUTOLOAD_ENABLED` is on, the package turns `opentelemetry.attr_hooks_enabled` on. A service that
   sets up its own tracer provider without that variable turns the switch on in php.ini.
-- To turn the attributes off, set the switch to `Off` in php.ini or with `php_admin_value` (Apache, or an FPM pool).
+- To turn the attributes off, set the switch to `Off` in php.ini, with `php_admin_value` (Apache, or an FPM pool) or
+  with `php_ini` in the Caddyfile of FrankenPHP, which counts as php.ini.
   **A `php_value` of `Off` is overridden.**
 - The package sets its own handlers. When php.ini names one of the two, or `php_admin_value` sets one, it sets
   neither, and logs a warning in the second case. Do not name the handlers of the OpenTelemetry API: on PHP 8.4 with

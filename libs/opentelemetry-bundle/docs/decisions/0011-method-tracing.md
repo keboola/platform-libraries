@@ -21,9 +21,9 @@ The package ships two ways to trace a method. Both detach their own scope only. 
   the package, and unless the SDK is disabled, the package names its handlers in
   `opentelemetry.attr_pre_handler_function` and `opentelemetry.attr_post_handler_function` and, when
   `OTEL_PHP_AUTOLOAD_ENABLED` is on, turns on `opentelemetry.attr_hooks_enabled`.
-- php.ini and `php_admin_value` win. To turn the attributes off, set the switch there; a `php_value` of Off is
-  overridden. The package names both handlers or neither: neither when php.ini names one, and neither, with a
-  warning, when `php_admin_value` sets one.
+- php.ini and `php_admin_value` win, and so does `php_ini` of a FrankenPHP Caddyfile. To turn the attributes off, set
+  the switch there; a `php_value` of Off is overridden. The package names both handlers or neither: neither when
+  php.ini names one, and neither, with a warning, when `php_admin_value` sets one.
 
 | | `Spans::traceMethod()` | `#[WithSpan]` |
 |---|---|---|
@@ -70,11 +70,11 @@ extension 1.5.0). A method that an interface declares records the marked ones, a
 Tested with the extension 1.5.0, API 1.13.0 and SDK 1.18.0, by the tests of the library on PHP 8.2 and 8.4 and, for
 the two faults of upstream below, also on 8.3.
 
-**The package can set the handlers itself.** All three settings are `PHP_INI_ALL`, and the extension reads them at
-the first call of each function, not when it loads a class. `ini_set()` from the autoloader is therefore in time for
-a class that is already loaded. It was tested in a command line process and, request by request, under mod_php and
-PHP-FPM. `get_cfg_var()` tells a value of php.ini (also of a file of `PHP_INI_SCAN_DIR`, and of `-d`) from the
-default. It does not see the settings of a web server. Measured under mod_php and PHP-FPM:
+**The package can set the handlers itself.** All three settings are `PHP_INI_ALL`, and the extension reads them at the
+first call of each function, not when it loads a class. `ini_set()` from the autoloader is therefore in time for a
+class that is already loaded. It was tested in a command line process and, request by request, under mod_php, PHP-FPM
+and FrankenPHP in classic mode. `get_cfg_var()` tells a value of php.ini (also of a file of `PHP_INI_SCAN_DIR`, and of
+`-d`) from the default. It does not see `php_value` and `php_admin_value`. Measured under mod_php and PHP-FPM:
 
 | Setting of the web server | Result |
 |---|---|

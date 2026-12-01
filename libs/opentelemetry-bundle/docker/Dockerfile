@@ -51,9 +51,10 @@ COPY --from=roadrunner /usr/bin/rr /usr/local/bin/rr
 
 COPY --from=frankenphp /copy/ /
 
-# fails the build when the files that were copied need a library that is not among them
+# fails the build without the extensions for the thread-safe PHP, or with a library that a copied file does not find
 RUN ldconfig \
- && ! ldd /usr/local/bin/frankenphp /usr/local/lib/php/extensions/no-debug-zts-*/*.so | grep 'not found'
+ && ldd /usr/local/bin/frankenphp /usr/local/lib/php/extensions/no-debug-zts-*/*.so > /tmp/ldd.txt \
+ && ! grep 'not found' /tmp/ldd.txt
 
 RUN echo 'memory_limit = -1' > /usr/local/etc/php/conf.d/memory-limit.ini \
  && echo 'apc.enable_cli = 1' > /usr/local/etc/php/conf.d/apcu-cli.ini

@@ -32,8 +32,8 @@ A service that installs the package has to set nothing for the export. What belo
 Tested with Apache 2.4.71 in front of mod_php and of PHP-FPM, and with FrankenPHP 1.14.0 in classic mode, PHP 8.4,
 sdk 1.18.0 and 1.17.0 (FrankenPHP: 1.18.0), auto-symfony 1.7.1, APCu 5.1.28, with a Symfony HttpKernel application
 without FrameworkBundle. The extensions `opentelemetry` 1.5.0, `apcu` 5.1.28 and `protobuf` 5.36.2 built for the
-thread-safe PHP of FrankenPHP. The tests of the three servers also pass on PHP 8.2. What follows holds for all three
-where none is named.
+thread-safe PHP of FrankenPHP. CI runs the tests of the web servers on PHP 8.4; they also passed on PHP 8.2 (local
+run, 2026-12-01). What follows holds for all three servers where none is named.
 
 - A request with 600 spans over more time, by the span clock, than the default delay of the SDK made no export
   during its work and one export at its end.
@@ -59,17 +59,24 @@ where none is named.
 | FrankenPHP, a Symfony response, with or without `Content-Length`, compressed by `encode` or not: `Response::send()` calls `fastcgi_finish_request()`, which FrankenPHP provides | no |
 | FrankenPHP, a script that only prints its response, compressed by `encode` or not | yes |
 
-  With a client that waits, a request took 1.56–1.60 s; with one that does not, 64–95 ms. To compress the short
-  responses of the test, `encode` ran with a `minimum_length` of 1.
+  With a client that waits, a request took 1.56–1.60 s; with one that does not, 64–95 ms (local run, 2026-12-01). To
+  compress the short responses of the test, `encode` ran with a `minimum_length` of 1.
+
+  In the official FrankenPHP image with its unchanged Caddyfile (`php_server`, `encode zstd br gzip`), on PHP 8.4 and
+  8.2, with a collector that answered after 1 s and a timeout of 1.5 s (local runs, 2026-12-01):
+
+  - a Symfony response was complete in under 0.1 s, before the export ended, also when compressed with zstd;
+  - a script that only prints its response, shorter than the `minimum_length` of 512 bytes, took 1.0–1.1 s: the client
+    waited for the export.
 
   In each case the process, or the thread, was busy until the export ended. With one PHP process, or one thread of
-  FrankenPHP, the next request on the same connection waited for it. The official Apache images enable `mod_deflate`; their configuration compresses HTML and
-  plain text, among others, but not JSON.
+  FrankenPHP, the next request on the same connection waited for it. The official Apache images enable `mod_deflate`;
+  their configuration compresses HTML and plain text, among others, but not JSON.
 - Stopping the server during a request:
   - a graceful stop, `SIGWINCH` for Apache, finished the request and exported it;
   - for PHP-FPM, `SIGQUIT` did so only with `process_control_timeout` set. Its default, also in the official image,
     is 0, and the request was lost;
-  - `SIGTERM` lost the request in both;
+  - `SIGTERM` lost the request under mod_php and under PHP-FPM;
   - FrankenPHP finished and exported the request after `SIGTERM` and `SIGINT`, and lost it after `SIGQUIT`.
 
   The official images of Apache and PHP-FPM name `SIGWINCH` and `SIGQUIT` as their stop signals and keep the
@@ -79,11 +86,11 @@ In FrankenPHP:
 
 - Of 100 requests, 20 at a time in 8 threads, each exported its own two spans in the trace of its caller, with the
   span inside the request as the child of the request, also for a `#[WithSpan]` method. A run of 3000 requests, 50 at
-  a time in 16 threads, ended with 3000 responses and 6000 spans.
+  a time in 16 threads, ended with 3000 responses and 6000 spans (local run, 2026-12-01, PHP 8.4; CI does not run it).
 - With `register_argc_argv` on, `$_SERVER['argv']` of a request holds its query string, which the SDK would report as
   `process.command`. The rule of record [0027](0027-redaction-rules.md) removes it, as under mod_php.
 - The tests of the library that need no server passed once on the thread-safe command line PHP of the FrankenPHP image
-  (PHP 8.4). CI does not run them there.
+  (local run, 2026-12-01, PHP 8.4). CI does not run them there.
 
 Not tested: the worker mode of FrankenPHP, FrankenPHP with TLS, HTTP/2 or HTTP/3, a `grace_period` of Caddy that ends
 before the request, an application with FrameworkBundle, many concurrent requests under Apache, a process that the

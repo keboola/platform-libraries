@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Unit\Sdk;
+
+use Generator;
+use Keboola\OpenTelemetryBundle\Sdk\Switches;
+use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
+use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
+use OpenTelemetry\API\Behavior\Internal\Logging;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+class SwitchesTest extends TestCase
+{
+    use SetsEnvironment;
+
+    private const NAME = 'KBC_OTEL_TEST_SWITCH';
+
+    private ArrayLogWriter $log;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->log = new ArrayLogWriter();
+        Logging::setLogWriter($this->log);
+    }
+
+    protected function tearDown(): void
+    {
+        Logging::reset();
+
+        parent::tearDown();
+    }
+
+    public static function knownValueProvider(): Generator
+    {
+        $forms = ['true' => true, 'false' => false, 'on' => true, 'off' => false, '1' => true, '0' => false];
+        $forms += ['yes' => true, 'no' => false];
+        foreach ($forms + ['TRUE' => true, 'False' => false, 'On' => true, 'OFF' => false] as $value => $isOn) {
+            yield 'value ' . $value => [(string) $value, $isOn];
+        }
+        yield 'value Yes' => ['Yes', true];
+        yield 'value nO' => ['nO', false];
+    }
+
+    #[DataProvider('knownValueProvider')]
+    public function testReadsTheCommonFormsOfABoolean(string $value, bool $isOn): void
+    {
+        $this->setEnvironment(self::NAME, $value);
+
+        // the opposite default, so that the result comes from the value
+        self::assertSame($isOn, Switches::isOn(self::NAME, !$isOn));
+        self::assertSame([], $this->log->records);
+    }
+
+    public static function defaultProvider(): Generator
+    {
+        yield 'on by default' => [true];
+        yield 'off by default' => [false];
+    }
+
+    #[DataProvider('defaultProvider')]
+    public function testUsesTheDefaultWithoutAValue(bool $default): void
+    {
+        self::assertSame($default, Switches::isOn(self::NAME, $default));
+        $this->setEnvironment(self::NAME, '');
+        self::assertSame($default, Switches::isOn(self::NAME, $default));
+        self::assertSame([], $this->log->records);
+    }
+
+    #[DataProvider('defaultProvider')]
+    public function testUsesTheDefaultForAnUnknownValueAndWarnsOnce(bool $default): void
+    {
+        // a value of its own for each case: the package warns about a value once per process
+        $this->setEnvironment(self::NAME, 'enabled-' . (int) $default);
+
+        self::assertSame($default, Switches::isOn(self::NAME, $default));
+        self::assertSame($default, Switches::isOn(self::NAME, $default));
+
+        self::assertCount(1, $this->log->records);
+        self::assertStringContainsString(self::NAME, (string) json_encode($this->log->records[0]));
+    }
+}

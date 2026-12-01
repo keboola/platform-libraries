@@ -97,7 +97,6 @@ class ConsoleProcessTest extends TestCase
     {
         yield 'under the root of the command' => ['sigterm', ['app:report', 'open step']];
         yield 'under a span of the process' => ['process sigterm', ['process', 'open step']];
-        yield 'of a command without a root' => ['cache sigterm', ['open step']];
         // the end of contrib runs when the process ends and takes the top scope, here the one of the open step
         yield 'under the console span of contrib' => ['contrib sigterm', ['app:report', 'open step']];
     }
@@ -169,24 +168,36 @@ class ConsoleProcessTest extends TestCase
         self::assertSame('0', $spans['app:report']['attributes']['process.exit.code']);
     }
 
-    public static function daemonSignalProvider(): Generator
+    public static function untracedSignalProvider(): Generator
     {
-        yield 'SIGTERM ends a daemon on its own' => ['daemon sigterm'];
-        yield 'SIGTERM ends the daemon' => ['process daemon sigterm'];
-        yield 'SIGTERM that a listener ignores' => ['process daemon sigterm ignored'];
-        yield 'SIGTERM ends a command that the daemon runs' => ['process daemon nested sigterm'];
+        $causes = ['switch off' => ['KBC_OTEL_TRACE_CLI' => 'off'], 'RoadRunner' => ['RR_MODE' => 'jobs']];
+        foreach ($causes as $cause => $environment) {
+            yield $cause . ', SIGTERM ends a command on its own' => ['daemon sigterm', $environment];
+            yield $cause . ', SIGTERM ends the command' => ['process daemon sigterm', $environment];
+            yield $cause . ', SIGTERM that a listener ignores' => ['process daemon sigterm ignored', $environment];
+            yield $cause . ', SIGTERM ends a command that the command runs' => [
+                'process daemon nested sigterm',
+                $environment,
+            ];
+        }
     }
 
-    #[DataProvider('daemonSignalProvider')]
-    public function testTakesASignalThatStopsADaemonAsItsNormalEnd(string $scenario): void
-    {
-        [$collector, $process] = $this->runConsole($scenario);
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('untracedSignalProvider')]
+    public function testTakesASignalThatStopsACommandWithoutARootAsItsNormalEnd(
+        string $scenario,
+        array $environment,
+    ): void {
+        [$collector, $process] = $this->runConsole($scenario, $environment);
 
         self::assertEndedBySignal($process);
         foreach ($collector->spans() as $span) {
             self::assertSame([], $span['status'], $span['name']);
         }
         self::assertContains('open step', $collector->spanNames());
+        self::assertNotContains('messenger:consume', $collector->spanNames());
         self::assertSame(str_contains($scenario, 'process'), in_array('process', $collector->spanNames(), true));
     }
 
@@ -220,21 +231,29 @@ class ConsoleProcessTest extends TestCase
 
     public static function contribDaemonProvider(): Generator
     {
-        yield 'alone' => ['contrib daemon', ['finished step', 'messenger:consume']];
-        yield 'under a span of the process' => [
-            'contrib daemon process',
-            // the process span of this script is never ended by it, the package ends it at shutdown
-            ['finished step', 'messenger:consume', 'process'],
-        ];
+        $causes = ['switch off' => ['KBC_OTEL_TRACE_CLI' => 'off'], 'RoadRunner' => ['RR_MODE' => 'jobs']];
+        foreach ($causes as $cause => $environment) {
+            yield $cause . ', alone' => ['contrib daemon', ['finished step', 'messenger:consume'], $environment];
+            yield $cause . ', under a span of the process' => [
+                'contrib daemon process',
+                // the process span of this script is never ended by it, the package ends it at shutdown
+                ['finished step', 'messenger:consume', 'process'],
+                $environment,
+            ];
+        }
     }
 
     /**
      * @param list<string> $expected
+     * @param array<string, string> $environment
      */
     #[DataProvider('contribDaemonProvider')]
-    public function testKeepsTheUnitsOfADaemonOutOfTheConsoleSpanOfContrib(string $scenario, array $expected): void
-    {
-        [$collector, $process] = $this->runConsole($scenario);
+    public function testKeepsTheUnitsOfADaemonOutOfTheConsoleSpanOfContrib(
+        string $scenario,
+        array $expected,
+        array $environment,
+    ): void {
+        [$collector, $process] = $this->runConsole($scenario, $environment);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'name');
@@ -250,12 +269,13 @@ class ConsoleProcessTest extends TestCase
     }
 
     /**
+     * @param array<string, string> $environment
      * @return array{Collector, PhpProcess}
      */
-    private function runConsole(string $scenario): array
+    private function runConsole(string $scenario, array $environment = []): array
     {
         $collector = new Collector();
-        $process = PhpProcess::run('console', [
+        $process = PhpProcess::run('console', $environment + [
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
             'TEST_SCENARIO' => $scenario,

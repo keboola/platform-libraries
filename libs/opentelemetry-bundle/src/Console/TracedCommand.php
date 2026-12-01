@@ -25,7 +25,8 @@ class TracedCommand
         /** whether the tracer started the span, and so records the exception on it and ends it */
         public readonly bool $isRoot = false,
         public readonly ?ScopeInterface $scope = null,
-        public readonly bool $isLongRunning = false,
+        /** whether the command gets no root: console tracing is off, or a worker of RoadRunner runs it */
+        public readonly bool $isUntraced = false,
     ) {
     }
 }

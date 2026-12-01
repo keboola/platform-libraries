@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Messenger;
 
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\Context\Context;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
@@ -33,10 +34,33 @@ class WorkerUnitListenerTest extends WorkerListenerTestCase
 
             $this->dispatcher->dispatch(new WorkerRunningEvent($worker, false));
 
-            self::assertSame($this->baseline, Context::storage()->scope());
+            self::assertFalse(Span::getCurrent()->getContext()->isValid());
             self::assertSame($number + 1, $this->exporter->calls);
             self::assertCount(1, $this->exporter->batches[$number]);
         }
+        self::assertSame([], $this->log->records);
+    }
+
+    public function testNoUnitJoinsTheSpanAroundTheWorker(): void
+    {
+        $worker = $this->worker();
+        $key = Context::createKey('app');
+        $command = $this->startSpan('command')->storeInContext(Context::getCurrent());
+        Context::storage()->attach($command->with($key, 'value'));
+        $around = Context::storage()->scope();
+
+        $events = [new WorkerStartedEvent($worker), new WorkerRunningEvent($worker, false)];
+        foreach ([...$events, new WorkerRunningEvent($worker, true)] as $event) {
+            $this->dispatcher->dispatch($event);
+
+            // what the worker does between two messages, such as a query of its transport
+            self::assertFalse(Span::getCurrent()->getContext()->isValid());
+            // only the span goes: the rest of the context stays, such as a configuration of the SDK held in it
+            self::assertSame('value', Context::getCurrent()->get($key));
+        }
+        $this->dispatcher->dispatch(new WorkerStoppedEvent($worker));
+
+        self::assertSame($around, Context::storage()->scope());
         self::assertSame([], $this->log->records);
     }
 
@@ -88,6 +112,7 @@ class WorkerUnitListenerTest extends WorkerListenerTestCase
 
         $message->end();
         $this->dispatcher->dispatch(new WorkerRunningEvent($outer, false));
+        $this->dispatcher->dispatch(new WorkerStoppedEvent($outer));
 
         self::assertSame($this->baseline, Context::storage()->scope());
         self::assertSame([], $this->log->records);
@@ -104,6 +129,7 @@ class WorkerUnitListenerTest extends WorkerListenerTestCase
         Context::storage()->attach(Context::getCurrent());
 
         $this->dispatcher->dispatch(new WorkerRunningEvent($outer, false));
+        $this->dispatcher->dispatch(new WorkerStoppedEvent($outer));
 
         self::assertSame($this->baseline, Context::storage()->scope());
         self::assertSame([], $this->log->records);

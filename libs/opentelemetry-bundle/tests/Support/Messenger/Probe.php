@@ -29,7 +29,10 @@ class Probe implements EventSubscriberInterface
     public array $outcomes = [];
     public int $idleRuns = 0;
 
-    private ?ContextStorageScopeInterface $baseline = null;
+    /** the scope on which the first unit begins */
+    private ?ContextStorageScopeInterface $start = null;
+    /** the scope of the unit that is running */
+    private ?ContextStorageScopeInterface $unit = null;
     private ?ContextStorageScopeInterface $beforeOutcome = null;
     private int $idleInARow = 0;
 
@@ -38,7 +41,7 @@ class Probe implements EventSubscriberInterface
         $outcome = [['beforeOutcome', 2000], ['afterOutcome', -2000]];
 
         return [
-            WorkerStartedEvent::class => ['onStarted', -8192],
+            WorkerStartedEvent::class => [['beforeFirstUnit', 8192], ['onStarted', -8192]],
             WorkerMessageHandledEvent::class => $outcome,
             WorkerMessageFailedEvent::class => $outcome,
             WorkerRunningEvent::class => [['beforeUnitEnd', -2000], ['onRunning', -8192]],
@@ -50,9 +53,14 @@ class Probe implements EventSubscriberInterface
         $this->handled[] = $message;
     }
 
+    public function beforeFirstUnit(): void
+    {
+        $this->start = Context::storage()->scope();
+    }
+
     public function onStarted(): void
     {
-        $this->baseline = Context::storage()->scope();
+        $this->unit = Context::storage()->scope();
     }
 
     public function beforeOutcome(): void
@@ -67,12 +75,18 @@ class Probe implements EventSubscriberInterface
 
     public function beforeUnitEnd(): void
     {
-        $this->restoredBeforeUnitEnd[] = Context::storage()->scope() === $this->baseline;
+        $this->restoredBeforeUnitEnd[] = Context::storage()->scope() === $this->unit;
     }
 
     public function onRunning(WorkerRunningEvent $event): void
     {
-        $this->restored[] = Context::storage()->scope() === $this->baseline;
+        // below the scope of the new unit there has to be only what the worker started with
+        $unit = Context::storage()->scope();
+        $context = Context::getCurrent();
+        $unit?->detach();
+        $this->restored[] = Context::storage()->scope() === $this->start;
+        Context::storage()->attach($context);
+        $this->unit = Context::storage()->scope();
 
         if (!$event->isWorkerIdle()) {
             $this->idleInARow = 0;

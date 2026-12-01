@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Messenger;
 
 use Keboola\OpenTelemetryBundle\UnitBoundary;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\Context\Context;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 use Symfony\Component\Messenger\Event\WorkerStartedEvent;
@@ -36,6 +38,9 @@ class WorkerUnitListener implements EventSubscriberInterface
     {
         $this->end($event->getWorker());
         $this->units[spl_object_id($event->getWorker())] = UnitBoundary::begin();
+        // the work of a worker must not join the span around it, such as that of messenger:consume, which would put
+        // every message into one trace (record 0019); the end of the unit detaches this scope
+        Context::storage()->attach(Span::getInvalid()->storeInContext(Context::getCurrent()));
     }
 
     public function onStopped(WorkerStoppedEvent $event): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Messenger;
 
+use Generator;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextStamp;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
@@ -11,6 +12,7 @@ use Keboola\OpenTelemetryBundle\Tests\Support\Messenger\Ping;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Envelope;
@@ -73,6 +75,40 @@ class TraceContextListenerTest extends WorkerListenerTestCase
         $this->dispatcher->dispatch(new WorkerMessageReceivedEvent($envelope, 'async'));
 
         self::assertFalse(Span::getCurrent()->getContext()->isValid());
+    }
+
+    public static function noContextProvider(): Generator
+    {
+        yield 'no headers' => [self::message(null)];
+        yield 'an invalid header' => [new Envelope(new Ping(), [new TraceContextStamp(['traceparent' => 'garbage'])])];
+    }
+
+    #[DataProvider('noContextProvider')]
+    public function testAMessageWithoutContextNeverJoinsTheSpanAroundTheWorker(Envelope $envelope): void
+    {
+        $worker = $this->worker();
+        Context::storage()->attach($this->startSpan('command')->storeInContext(Context::getCurrent()));
+        $around = Context::storage()->scope();
+        $this->dispatcher->dispatch(new WorkerStartedEvent($worker));
+
+        $this->dispatcher->dispatch(new WorkerMessageReceivedEvent($envelope, 'async'));
+
+        self::assertFalse(Span::getCurrent()->getContext()->isValid());
+        $this->dispatcher->dispatch(new WorkerRunningEvent($worker, false));
+        self::assertSame($around, Context::storage()->scope());
+    }
+
+    public function testTheOutcomeOfAMessageWithoutContextNeverJoinsTheSpanAroundTheWorker(): void
+    {
+        $worker = $this->worker();
+        $this->probeOutcomes();
+        Context::storage()->attach($this->startSpan('command')->storeInContext(Context::getCurrent()));
+        $this->dispatcher->dispatch(new WorkerStartedEvent($worker));
+
+        // the flush of a batch handler while the worker is idle
+        $this->dispatcher->dispatch(self::failed(self::message(null)));
+
+        self::assertSame([str_repeat('0', 32)], array_column($this->seen, 0));
     }
 
     /**
@@ -159,9 +195,10 @@ class TraceContextListenerTest extends WorkerListenerTestCase
             $this->dispatcher->dispatch(new WorkerMessageReceivedEvent(self::message($traceId), 'async'));
             $this->dispatcher->dispatch(self::failed(self::message($traceId)));
             $this->dispatcher->dispatch(new WorkerRunningEvent($worker, false));
-            self::assertSame($this->baseline, Context::storage()->scope());
+            self::assertFalse(Span::getCurrent()->getContext()->isValid());
         }
         $this->dispatcher->dispatch(new WorkerStoppedEvent($worker));
+        self::assertSame($this->baseline, Context::storage()->scope());
 
         // the unit warns when something detached the scope on which it began
         self::assertSame([], $this->log->records);

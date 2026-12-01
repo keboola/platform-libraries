@@ -6,8 +6,11 @@ namespace Keboola\OpenTelemetryBundle\DependencyInjection;
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\SwapJsonFormatterPass;
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerializersPass;
 use Keboola\OpenTelemetryBundle\Log\TraceContextJsonFormatter;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
+use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
+use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
@@ -17,12 +20,20 @@ use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 
 class KeboolaOpenTelemetryExtension extends Extension
 {
     public const APP_NAME_PARAMETER = 'keboola_open_telemetry.app_name';
 
-    private const BUILD_TIME_SETTINGS = ['app_name', 'console.enabled', 'logs.processor', 'logs.swap_json_formatter'];
+    private const BUILD_TIME_SETTINGS = [
+        'app_name',
+        'console.enabled',
+        'messenger.enabled',
+        'messenger.propagation',
+        'logs.processor',
+        'logs.swap_json_formatter',
+    ];
 
     public function load(array $configs, ContainerBuilder $container): void
     {
@@ -33,6 +44,7 @@ class KeboolaOpenTelemetryExtension extends Extension
          * @var array{
          *     app_name: string,
          *     console: array{enabled: bool, untraced_commands: list<string>},
+         *     messenger: array{enabled: bool, propagation: bool},
          *     logs: array{processor: bool, swap_json_formatter: bool},
          * } $config
          */
@@ -40,6 +52,7 @@ class KeboolaOpenTelemetryExtension extends Extension
 
         $this->registerServices($config['app_name'], $container);
         $this->registerConsole($config['console'], $container);
+        $this->registerMessenger($config['messenger'], $container);
         $this->registerLogs($config['logs'], $container);
     }
 
@@ -52,6 +65,27 @@ class KeboolaOpenTelemetryExtension extends Extension
         if ($config['enabled'] && class_exists(ConsoleEvents::class)) {
             $container->register('keboola_open_telemetry.console_tracer', ConsoleTracer::class)
                 ->setArguments([$this->globalTracerProvider(), $config['untraced_commands']])
+                ->addTag('kernel.event_subscriber');
+        }
+    }
+
+    /**
+     * @param array{enabled: bool, propagation: bool} $config
+     */
+    private function registerMessenger(array $config, ContainerBuilder $container): void
+    {
+        $container->setParameter(WrapMessengerSerializersPass::ENABLED_PARAMETER, $config['propagation']);
+
+        // symfony/messenger is optional
+        if (!class_exists(WorkerRunningEvent::class)) {
+            return;
+        }
+        if ($config['enabled']) {
+            $container->register('keboola_open_telemetry.messenger_unit_listener', WorkerUnitListener::class)
+                ->addTag('kernel.event_subscriber');
+        }
+        if ($config['propagation']) {
+            $container->register('keboola_open_telemetry.messenger_trace_listener', TraceContextListener::class)
                 ->addTag('kernel.event_subscriber');
         }
     }

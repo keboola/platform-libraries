@@ -9,4 +9,8 @@ use OpenTelemetry\API\Globals;
 
 Globals::tracerProvider()->getTracer('test')->spanBuilder('plain')->startSpan()->end();
 
-echo json_encode(['pid' => getmypid(), 'apcu' => function_exists('apcu_enabled') && apcu_enabled()]);
+echo json_encode([
+    'pid' => getmypid(),
+    'apcu' => function_exists('apcu_enabled') && apcu_enabled(),
+    'extensions' => get_loaded_extensions(),
+]);

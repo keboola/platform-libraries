@@ -27,30 +27,33 @@ into it on every green build and force-pushes the result, so any commit made the
 ## Commands
 
 The library does **not** use the shared `dev82`/`dev84` images: it needs the `opentelemetry` extension, so it has
-its own `docker/Dockerfile` with the stages `unit`, `integration` and `web`.
-
-| Compose service | PHP | Extensions and tools | Runs |
-|---|---|---|---|
-| `dev-opentelemetry-bundle` | 8.2 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
-| `dev-opentelemetry-bundle-php84` | 8.4 | `opentelemetry`, `pcntl`, `sockets` | `composer ci` |
-| `dev-opentelemetry-bundle-integration` | 8.4 | also `protobuf`, `apcu`, `pdo_mysql`, `rr`; MySQL | `composer tests-integration` |
-| `dev-opentelemetry-bundle-web` | 8.4 | `opentelemetry`, `protobuf`, `apcu`, `sockets`, `pdo_mysql`; Apache and PHP-FPM; MySQL | `composer tests-web` |
+its own `docker/Dockerfile`. One Compose service, `dev-opentelemetry-bundle`, runs every suite. Its image is the
+`php:*-apache` one with PHP-FPM, RoadRunner (`rr`) and the extensions `opentelemetry`, `protobuf`, `apcu` (on in
+the command line too), `pcntl`, `sockets` and `pdo_mysql`. The `PHP_VERSION` variable of the shell selects the PHP
+version, 8.2 by default, and each version has its own image tag.
 
 ```bash
 docker compose build dev-opentelemetry-bundle
-docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer ci'
+docker compose run --rm --no-deps dev-opentelemetry-bundle bash -c 'composer install && composer ci'
+docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer tests-integration'
+docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer tests-web'
+
+PHP_VERSION=8.4 docker compose build dev-opentelemetry-bundle
+PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash -c 'composer update && composer ci'
 ```
 
+- The service depends on MySQL, which the `integration` and `web` suites need. `--no-deps` leaves it out for
+  `composer ci`.
 - `composer ci` runs validate, phpcs, PHPStan (level max) and the `unit` test suite. It does **not** run the
   integration suite.
-- The services share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
+- The PHP versions share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
 - The integration test of the installed package runs `composer install` and needs access to Packagist.
-- CI runs the unit job on PHP 8.2 and 8.4 with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP
-  8.4 with the lowest versions (`composer update --prefer-lowest`). That run sets
-  `COMPOSER_NO_SECURITY_BLOCKING=1`: without it Composer skips versions with security advisories and installs newer
-  ones than the declared floors. Locally, pass it the same way, with `-e`. Several `require-dev` entries are only
-  floors for that run: they keep out old versions of indirect dependencies that report deprecations on PHP 8.4, or
-  that the tests cannot use.
+- CI runs the integration job and the Apache and PHP-FPM job on PHP 8.4. It runs the unit job on PHP 8.2 and 8.4
+  with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP 8.4 with the lowest versions
+  (`composer update --prefer-lowest`). That run sets `COMPOSER_NO_SECURITY_BLOCKING=1`: without it Composer skips
+  versions with security advisories and installs newer ones than the declared floors. Locally, pass it the same way,
+  with `-e`. Several `require-dev` entries are only floors for that run: they keep out old versions of indirect
+  dependencies that report deprecations on PHP 8.4, or that the tests cannot use.
   Select a Symfony version locally with `-e SYMFONY_REQUIRE='6.4.*'`, then run `composer update`.
 - Symfony is selected with `^8.0`, not `8.0.*`: Composer blocks the 8.0 releases for security advisories.
 
@@ -84,13 +87,13 @@ docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && co
   8 differ in when they flush a batch handler and in how listeners declare priorities: run all three.
 - The transport packages in `require-dev` (SQS, Pub/Sub, Azure Service Bus) are only for the test that sends the
   headers through their code (record 0019).
-- The `integration` image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`:
-  a change there runs the tests of every library.
+- The image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`: a change there
+  runs the tests of every library. Every suite runs with every extension, so a test of the package without an
+  optional extension has to turn it off or replace the check itself.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull
   request as the code. This directory is published to a public repository: no private information.
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose
   (records 0008, 0009, 0022 and 0010). So is `spiral/roadrunner-http` 5 and newer: raise that limit only with the
   RoadRunner tests run on the new major (record 0018).
-- `tests/Web` runs Apache with mod_php and PHP-FPM. It has its own Compose service, `dev-opentelemetry-bundle-web`
-  (the `web` stage of the Dockerfile), and its own command, `composer tests-web`. It waits 30 s once, for the pause
-  of the export to end.
+- `tests/Web` runs Apache with mod_php and PHP-FPM, with its own command, `composer tests-web`. It waits 30 s once,
+  for the pause of the export to end.

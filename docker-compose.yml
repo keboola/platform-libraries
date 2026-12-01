@@ -125,52 +125,21 @@ services:
     environment:
       APP_ENV: dev
 
-  dev-opentelemetry-bundle: &dev-opentelemetry-bundle
+  dev-opentelemetry-bundle:
     <<: *dev82
-    image: keboola/opentelemetry-bundle
+    # a tag per PHP version, so that `run` never takes the image of another version
+    image: keboola/opentelemetry-bundle:php${PHP_VERSION:-8.2}
     working_dir: /code/libs/opentelemetry-bundle
     build:
       context: libs/opentelemetry-bundle/docker
-      target: unit
       args:
-        PHP_VERSION: "8.2"
-
-  dev-opentelemetry-bundle-php84:
-    <<: *dev-opentelemetry-bundle
-    image: keboola/opentelemetry-bundle:php84
-    build:
-      context: libs/opentelemetry-bundle/docker
-      target: unit
-      args:
-        PHP_VERSION: "8.4"
-
-  dev-opentelemetry-bundle-integration:
-    <<: *dev-opentelemetry-bundle
-    image: keboola/opentelemetry-bundle:integration
-    build:
-      context: libs/opentelemetry-bundle/docker
-      target: integration
-      args:
-        PHP_VERSION: "8.4"
-    environment: &dev-opentelemetry-bundle-database
+        PHP_VERSION: ${PHP_VERSION:-8.2}
+    environment:
       TEST_DATABASE_HOST: mysql
       TEST_DATABASE_USER: root
       TEST_DATABASE_PASSWORD: root
       TEST_DATABASE_PORT: 3306
       TEST_DATABASE_DB: testdatabase
-    depends_on:
-      mysql:
-        condition: service_healthy
-
-  dev-opentelemetry-bundle-web:
-    <<: *dev-opentelemetry-bundle
-    image: keboola/opentelemetry-bundle:web
-    build:
-      context: libs/opentelemetry-bundle/docker
-      target: web
-      args:
-        PHP_VERSION: "8.4"
-    environment: *dev-opentelemetry-bundle-database
     depends_on:
       mysql:
         condition: service_healthy

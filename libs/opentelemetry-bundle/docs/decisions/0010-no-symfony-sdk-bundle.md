@@ -20,8 +20,7 @@ Evaluated 0.5.0 on PHP 8.4, Symfony 7.4, sdk 1.17.0 and auto-symfony 1.7.1.
 - Next to auto-symfony it gave two server spans per request, and traces split between two providers and two
   `service.name` values.
 - Its propagator is a no-op unless the application defines one, so the incoming `traceparent` was dropped.
-- It has no Messenger propagation, flush per unit of work, scope reset, redaction, log integration or list of
-  untraced commands. Its HTTP listener puts the query string into `url.path`.
+- It has no Messenger propagation, flush per unit of work, scope reset, redaction or log integration. Its HTTP listener puts the query string into `url.path`.
 - Version 0.x since 2022. Its CI tests Symfony 4.4 to 6.x only.
 - A reported configuration bug,
   [opentelemetry-php#1146](https://github.com/open-telemetry/opentelemetry-php/issues/1146) (the configured

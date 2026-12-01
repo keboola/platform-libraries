@@ -22,8 +22,13 @@ each, as a way out for one service.
 | `OTEL_METRICS_EXPORTER` | `none` | the package handles traces only. The exporters of the SDK wait up to 10 s, retry, and do not redact |
 | `OTEL_LOGS_EXPORTER` | `none` | the same; services write their logs elsewhere |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` | records [0022](0022-auto-pdo-picked-auto-doctrine-blocked.md) and [0023](0023-drop-successful-pdo-helper-spans.md) |
-| `KEBOOLA_OTEL_PDO_DROP_HELPER_SPANS` | `true` | record 0023 |
+| `KBC_OTEL_PDO_DROP_HELPER_SPANS` | `true` | record 0023 |
+| `KBC_OTEL_TRACE_CLI` | `true` | record [0017](0017-console-root-spans.md) |
 
+- The switches of the package are named `KBC_OTEL_*`. They accept `true`/`false`, `on`/`off`, `1`/`0` and
+  `yes`/`no`, in any case. Another value gives one warning for each process, and the default. An empty value counts
+  as unset. One class parses them all. The `OTEL_*` settings keep the parser of the SDK, which accepts `true` and
+  `false` only, as the instrumentations read them with it.
 - The timeout is applied by the transport of the package. The other values are given to the SDK by a configuration
   resolver that the package adds behind those of the SDK. A value is used only while neither the environment nor
   php.ini has one, **at the time the setting is read**. So a value that a framework loads from a file such as `.env`
@@ -44,7 +49,8 @@ What the package cannot set, so the deployment or the service has to:
 | PHP extensions, the instrumentation packages | they belong to the image and to the root `composer.json` |
 
 A deployment that sets one of the defaults of the first table overrides the package without notice. Deployment
-templates should not set them.
+templates should not set them. The exception is `KBC_OTEL_TRACE_CLI`, which says what a deployment runs: the
+deployment of a consumer or another daemon turns it off.
 
 ## Why
 
@@ -65,6 +71,8 @@ Costs:
 
 ## Alternatives rejected
 
+- **The parser of the SDK for the switches of the package:** it reads `on` and `1` as false, so a switch that is on
+  by default would turn off for them.
 - **Defaults in deployment templates:** every deployment has to carry them, and a change means a change of each.
 - **Settings per service:** the same, and each service can forget one.
 - **Writing the values into the environment while the package loads:** a value from a `.env` file would no longer
@@ -74,4 +82,4 @@ Costs:
 
 ## Date
 
-2026-11-30
+2026-12-01

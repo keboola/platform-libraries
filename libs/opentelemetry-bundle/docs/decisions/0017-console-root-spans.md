@@ -12,8 +12,9 @@ processes have a root span already, started before the application runs.
 The bundle starts a `SERVER` span for every console command, named by the name of the command (never by an alias or
 by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.console`. It starts none:
 
-1. for a long-running command: `messenger:consume`, and the names and patterns (such as `app:worker:*`) of
-   `console.untraced_commands`;
+1. for a long-running command: `messenger:consume`, the names and patterns (such as `app:worker:*`) of
+   `console.untraced_commands`, and every command while `RR_MODE` is set (added by record
+   [0018](0018-roadrunner-unit-per-request.md));
 2. for `cache:*` and `assets:*`;
 3. while a valid span is current, so there is never a second root. This covers a command that another command runs.
 

@@ -140,19 +140,24 @@ one left are detached and its spans are exported
 ([record 0018](docs/decisions/0018-roadrunner-unit-per-request.md)). It detaches the scopes also when the SDK is
 disabled.
 
+A worker that runs as a console command needs no setup either: it gets no
+[console root span](#console-commands).
+
 Your runner:
 
 - calls `$kernel->terminate()` before it asks for the next request, also when sending the response failed. The span
   of a request ends there, and a span that is still open is not exported;
-- needs no export or scope reset of its own. One that calls `forceFlush()` does no harm: nothing is left to send
-  then.
+- needs no export or scope reset of its own: delete the flush and the scope reset from it. A `forceFlush()` left
+  behind costs nothing, because nothing is left to send then.
 
 If you replace your runtime with another one and delete yours, update the code that compares `APP_RUNTIME` with your
 class, for example to choose a log handler.
 
-Tested with `spiral/roadrunner-http` 4.0.0, 4.2.0 and 4.2.1; older majors are not tested. The package cannot be
-installed with 5.0 or newer until that has been tested. The minimum versions in `require-dev` are for the tests of
-the package only, not requirements of a service.
+Tested with `spiral/roadrunner-http` 3.6.0, 4.0.0, 4.1.0, 4.2.0 and 4.2.1, and on 3.6.0 also with the runtime of
+`runtime/roadrunner-symfony-nyholm` 1.0.0; other versions are not tested. By default Composer refuses to install
+4.2.0, because of a security advisory that matches a package it requires. The package cannot be installed with 5.0 or
+newer until that has been tested. The minimum versions in `require-dev` are for the tests of the package only, not
+requirements of a service.
 
 Not covered: a worker class that implements only `PSR7WorkerInterface` and does not use the HTTP worker of
 RoadRunner, and workers of other RoadRunner plugins, such as jobs or gRPC. Use a [unit of work](#units-of-work)
@@ -161,8 +166,9 @@ there.
 A request that ends with the process, for example by `SIGKILL`, by `exec_ttl` or after the grace period of a
 stopped server, loses its spans.
 
-An export takes place between two requests of a worker, so the next request of that worker can wait for it. With a
-collector that does not answer, a worker waits 200 ms once in 30 s.
+An export takes place between two requests of a worker, so the next request of that worker can wait for it. A
+request with more than 2048 spans exports during the request too. With a collector that does not answer, a worker
+waits 200 ms once in 30 s.
 
 ## Units of work
 
@@ -190,7 +196,8 @@ while ($job = $queue->next()) {
 - ends no span. End your spans before it: a span that is still open stays open;
 - never throws. A second call does nothing.
 
-End nested units in the reverse order of their start. For the requests of a [RoadRunner](#roadrunner) HTTP worker
+End nested units in the reverse order of their start. Otherwise `end()` can detach scopes of the caller. It logs a
+warning when the scope on which the unit began is gone. For the requests of a [RoadRunner](#roadrunner) HTTP worker
 the package does all this.
 
 ## Configuration
@@ -234,6 +241,8 @@ No root is started for:
 
 - long-running commands: `messenger:consume` and those in `console.untraced_commands`. **List every daemon of the
   service there**, otherwise all its work ends up in one trace;
+- every command in a [RoadRunner](#roadrunner) worker, which RoadRunner marks with the environment variable
+  `RR_MODE`. A process that a worker starts inherits it, so its commands get no root either;
 - `cache:*` and `assets:*`;
 - a command that runs while a span is already active, such as a command run by a command, or a process that started
   its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib

@@ -11,7 +11,9 @@ process that ends with its request do not happen there:
   a request that is not recorded: its hook on `HttpKernel::terminate` returns before the detach
   ([opentelemetry-php#2158](https://github.com/open-telemetry/opentelemetry-php/issues/2158)). Without an SDK, one
   scope stays per request. With a parent based sampler, one request of a caller that did not sample makes every later
-  request without a caller an unrecorded child of it.
+  request without a caller an unrecorded child of it. With the suppression strategy of the package, `spankind`, the
+  context that stays holds a server span, so no later request gets a server span, also not one of a caller that did
+  sample: its other spans hang under the span of the caller.
 
 The server span of a request that the kernel answers ends in that hook, so the request is complete only after
 `terminate()`. The loop that calls it belongs to the application: services have runners of their own, or take one
@@ -26,6 +28,8 @@ from a bundle.
   it ends the unit of the previous request and begins the next one. The hook is registered while Composer loads the
   package, also with `OTEL_SDK_DISABLED=true`.
 - The package has no RoadRunner runtime or runner. A service keeps its own and sets nothing.
+- The console tracer treats every command as long-running while the environment has `RR_MODE`, which RoadRunner sets
+  for its workers. This adds to rule 1 of record [0017](0017-console-root-spans.md).
 - The package conflicts with `spiral/roadrunner-http` 5.0 and newer. Lifting that needs a run of the tests of the
   package on the new major.
 
@@ -41,6 +45,8 @@ from a bundle.
   HTTP worker covers both, and runs once per wait.
 - Without an SDK the instrumentation still attaches its scope: in a worker without the reset, the number of attached
   scopes grew from 1 to 4 over four requests.
+- A root span of a command that runs a worker would be current under every request: with `spankind` no request
+  would get a server span (0 of 13 in a test), and all of them would be one trace.
 - The reset does not depend on why a scope stayed, so it stays useful when the upstream defect is fixed.
 - `end()` ends no span: a span belongs to the code that started it (record
   [0006](0006-span-ownership-and-naming.md)), and nothing can be ended twice. In the tested failures the server span
@@ -48,8 +54,13 @@ from a bundle.
   [0016](0016-status-on-abnormal-end.md)).
 
 Tests: RoadRunner 3.2.0, one worker, PHP 8.4, extension 1.5.0, sdk 1.18.0, auto-symfony 1.7.1, a collector on the
-same host, with `spiral/roadrunner-http` 4.0.0, 4.2.0 and 4.2.1, and with two runners that know nothing about the
-package: one on `PSR7Worker`, one on the HTTP worker.
+same host, with `spiral/roadrunner-http` 3.6.0, 4.0.0, 4.1.0, 4.2.0 and 4.2.1, and with two runners that know nothing
+about the package: one on `PSR7Worker`, one on the HTTP worker. With `runtime/roadrunner-symfony-nyholm` 1.0.0 on
+3.6.0 as the runtime, the cases of the unsampled caller, the exceptions, the fatal error, the long request, the
+stopped workers, the stalled collector and no SDK pass too. After a failure of `kernel.terminate` its runner answers
+the next request with that error. It also terminates the kernel only after the response was sent, so a request whose
+response fails loses its server span. Composer 2.11 refuses 4.2.0 by default: advisory `PKSA-xbp4-qwr2-cbjj` matches the
+`spiral/roadrunner` 3.x that it requires.
 
 | Case | Result |
 |---|---|
@@ -59,6 +70,9 @@ package: one on `PSR7Worker`, one on the HTTP worker.
 | Request of more than 5 s with 600 spans | nothing exported during the request, one export after it |
 | Worker stopped by `max_jobs`, `ttl`, `idle_ttl`, `max_worker_memory` or `exec_ttl` (passed after the response), or by `SIGTERM` during or after the work that follows a response | the last request is exported before the worker process ends, in all seven cases |
 | A runner that calls `forceFlush()` itself | one export per request |
+| A worker that runs as a console command with the console tracer, 13 requests | 13 server spans, none of the command |
+| RoadRunner as the first process of a container, `docker stop` during the work after a response, or while idle | the last request exported before the worker ended, exit code 0 |
+| The same with work that outlasts the grace period | exit code 137; that request is lost, the earlier ones are exported |
 | `OTEL_SDK_DISABLED=true`, or the SDK not turned on | one scope per request, none left over; nothing exported |
 
 Time after the response, as the next request of the same worker sees it (protobuf 5.36.2, `PSR7Worker`):
@@ -83,10 +97,14 @@ Costs:
   exported.
 - A worker takes its next request only after the export. Under load the time of an export adds to the time that
   requests wait for a worker.
-- A unit that is killed loses all its spans (record 0012). Not tested here: a request longer than the grace period
-  of a stopped server, and RoadRunner as the first process of a container.
-- A scope detached below the start of a unit by the code of the unit makes `end()` detach the scopes of the caller
-  too.
+- With `max_jobs`, RoadRunner answers the last job of a worker only after the worker has ended, so the work after
+  that response, the export included, is part of its response time. That happens without the SDK too: 2 s of work
+  after the response gave a response of 2.0 s. A collector that does not answer added about 0.2 s.
+- A request with more than 2048 spans exports during the request too (record 0012).
+- A unit that is killed loses all its spans (record 0012).
+- A scope detached below the start of a unit by the code of the unit, for example by nested units ended out of order,
+  makes `end()` detach the scopes of the caller too. It logs a warning when the scope on which it began is gone.
+- A command that a worker starts as a new process inherits `RR_MODE` and gets no console root span.
 
 ## Alternatives rejected
 

@@ -481,9 +481,14 @@ class WorkspaceProviderTest extends TestCase
         $componentsApiClient = $this->createMock(Components::class);
         $workspacesApiClient = $this->createMock(Workspaces::class);
         if ($configId !== null) {
-            $componentsApiClient->method('createConfigurationWorkspace')->willThrowException($refusal);
+            $componentsApiClient
+                ->expects(self::once())
+                ->method('createConfigurationWorkspace')
+                ->willThrowException($refusal);
+            $workspacesApiClient->expects(self::never())->method(self::anything());
         } else {
-            $workspacesApiClient->method('createWorkspace')->willThrowException($refusal);
+            $workspacesApiClient->expects(self::once())->method('createWorkspace')->willThrowException($refusal);
+            $componentsApiClient->expects(self::never())->method(self::anything());
         }
 
         $workspaceProvider = new WorkspaceProvider(
@@ -527,7 +532,7 @@ class WorkspaceProviderTest extends TestCase
     public function testCreateNewWorkspaceKeepsOtherErrors(ClientException $error): void
     {
         $workspacesApiClient = $this->createMock(Workspaces::class);
-        $workspacesApiClient->method('createWorkspace')->willThrowException($error);
+        $workspacesApiClient->expects(self::once())->method('createWorkspace')->willThrowException($error);
 
         $workspaceProvider = new WorkspaceProvider(
             $workspacesApiClient,
@@ -564,7 +569,10 @@ class WorkspaceProviderTest extends TestCase
     private function createBigQueryToken(): StorageApiToken
     {
         $storageApiToken = $this->createMock(StorageApiToken::class);
-        $storageApiToken->method('getTokenInfo')->willReturn(['owner' => ['hasBigquery' => true]]);
+        $storageApiToken
+            ->expects(self::once())
+            ->method('getTokenInfo')
+            ->willReturn(['owner' => ['hasBigquery' => true]]);
 
         return $storageApiToken;
     }

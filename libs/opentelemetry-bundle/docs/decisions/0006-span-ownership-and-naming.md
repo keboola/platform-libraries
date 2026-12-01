@@ -23,8 +23,7 @@ How the check reads the namespaces:
   not lowercased, so the keys of the attributes hold the name exactly as it is written. Semantic-convention names are
   lowercase, and backends compare keys with regard to case.
 - The first part of `app_name` is compared, so `http.my-app` is rejected and `example.http` is accepted.
-- The checks apply to the resolved name, wherever it comes from. They run when the container is built, so an
-  environment variable cannot set the name.
+- The checks apply to the resolved name, wherever it comes from. They run when the container is built.
 - A build fails when no namespace can be read.
 
 The naming helpers `Attr::app()` and `SpanName::known()` follow rules 3 and 4.
@@ -34,6 +33,12 @@ The naming helpers `Attr::app()` and `SpanName::known()` follow rules 3 and 4.
 nothing. `app_name` in the bundle configuration wins over it, and the build fails when neither is set. The prefix
 belongs to the code, so it is not taken from `service.name`, as one codebase runs as several services, such as an API
 and a consumer, and not from `service.namespace`, which holds the Kubernetes namespace.
+
+A parameter that holds an environment variable is resolved when the container is built, as `keboola/api-bundle` does.
+The compiled container keeps the value: a container compiled in the image build bakes it in, and another value at run
+time has no effect. The build fails, with a message that names the variable, when neither the variable nor a default of
+it is set. In the bundle configuration an environment variable is rejected, also one that comes through a parameter
+written there, such as `%app_name%`.
 
 ## Why
 
@@ -63,10 +68,9 @@ Limits:
 
 - **A required `app_name` in the bundle configuration:** an application that also uses `keboola/api-bundle` would
   have to name itself for each bundle.
-- **Reading an environment variable behind the parameter when the container is built, as `keboola/api-bundle` does:**
-  the compiled container keeps that value, so a different value at run time is ignored without notice, and a build
-  fails when neither the variable nor a default of it is set. A container is often built before the variables of the
-  deployment exist.
+- **Rejecting a parameter that holds an environment variable:** no value could be baked into the container, but an
+  application that names itself this way, and works with `keboola/api-bundle`, would have to configure this bundle.
+- **Reading the variable at run time:** a name that fails the checks would no longer fail the build.
 - **`updateName()` on contrib spans:** breaks rule 1.
 - **A fixed list of reserved namespaces:** it goes stale. It is only a fallback if the namespaces cannot be read
   from the package, and that needs a new decision.

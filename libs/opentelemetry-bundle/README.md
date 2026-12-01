@@ -215,8 +215,11 @@ the messages of a [Messenger](#symfony-messenger) worker the package does all th
 ## Configuration
 
 The defaults are shown, nothing is required. `app_name`, `console.enabled`, the `messenger` and the `logs` settings
-are read when the container is built, so an environment variable cannot set them. For `app_name` that also holds for
-the parameter: if the parameter `app_name` takes its value from one, write the name here.
+are read when the container is built, so an environment variable written here cannot set them.
+
+The parameter `app_name` can take its value from an environment variable. Then leave `app_name` out of this file. The
+variable is read when the container is built: a container built in the image build keeps that value, and the build
+fails when the variable and its default are not set.
 
 ```yaml
 # config/packages/keboola_open_telemetry.yaml

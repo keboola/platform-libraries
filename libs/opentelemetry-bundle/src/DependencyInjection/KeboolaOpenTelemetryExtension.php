@@ -20,6 +20,7 @@ use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Exception\EnvNotFoundException;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 
@@ -109,7 +110,9 @@ class KeboolaOpenTelemetryExtension extends Extension
                     $value = is_array($value) ? $value[$key] ?? null : null;
                 }
 
-                if ($this->usesEnvironmentVariable($value, $container)) {
+                $usedEnvironmentVariables = [];
+                $container->resolveEnvPlaceholders($value, null, $usedEnvironmentVariables);
+                if ($usedEnvironmentVariables !== []) {
                     throw new InvalidConfigurationException(sprintf(
                         'keboola_open_telemetry.%s is read when the container is built, '
                             . 'an environment variable cannot set it',
@@ -129,24 +132,16 @@ class KeboolaOpenTelemetryExtension extends Extension
             );
         }
 
-        $appName = $container->getParameterBag()->resolveValue(Configuration::DEFAULT_APP_NAME);
-        if ($this->usesEnvironmentVariable($appName, $container)) {
+        try {
+            return $container->resolveEnvPlaceholders(Configuration::DEFAULT_APP_NAME, true);
+        } catch (EnvNotFoundException $e) {
             throw new InvalidConfigurationException(
-                'keboola_open_telemetry.app_name is read when the container is built, and the parameter "app_name" '
-                    . 'holds an environment variable: set "app_name" in the "keboola_open_telemetry" config '
-                    . 'to the name',
+                'keboola_open_telemetry.app_name is read when the container is built, and the environment variable '
+                    . 'behind the parameter "app_name" is not set: set it for the build, or set "app_name" in the '
+                    . '"keboola_open_telemetry" config. ' . $e->getMessage(),
+                previous: $e,
             );
         }
-
-        return $appName;
-    }
-
-    private function usesEnvironmentVariable(mixed $value, ContainerBuilder $container): bool
-    {
-        $usedEnvironmentVariables = [];
-        $container->resolveEnvPlaceholders($value, null, $usedEnvironmentVariables);
-
-        return $usedEnvironmentVariables !== [];
     }
 
     private function registerServices(string $appName, ContainerBuilder $container): void

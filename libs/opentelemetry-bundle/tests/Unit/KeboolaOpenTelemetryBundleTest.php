@@ -72,9 +72,9 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
             'messenger.propagation',
         ];
         yield 'logs.processor' => [$app + ['logs' => ['processor' => '%env(bool:TEST_VALUE)%']], 'logs.processor'];
-        yield 'logs.swap_json_formatter' => [
-            $app + ['logs' => ['swap_json_formatter' => '%env(bool:TEST_VALUE)%']],
-            'logs.swap_json_formatter',
+        yield 'logs.decorate_json_formatter' => [
+            $app + ['logs' => ['decorate_json_formatter' => '%env(bool:TEST_VALUE)%']],
+            'logs.decorate_json_formatter',
         ];
         yield 'console.untraced_commands' => [
             $app + ['console' => ['untraced_commands' => ['%env(TEST_VALUE)%']]],

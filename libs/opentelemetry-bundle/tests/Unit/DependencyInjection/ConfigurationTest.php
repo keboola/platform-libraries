@@ -27,7 +27,7 @@ class ConfigurationTest extends TestCase
                 ],
                 'logs' => [
                     'processor' => true,
-                    'swap_json_formatter' => true,
+                    'decorate_json_formatter' => true,
                 ],
             ],
             $this->process(['app_name' => 'my-app']),
@@ -52,7 +52,7 @@ class ConfigurationTest extends TestCase
             ],
             'logs' => [
                 'processor' => false,
-                'swap_json_formatter' => false,
+                'decorate_json_formatter' => false,
             ],
         ];
 

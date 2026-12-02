@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Export;
 
 use Keboola\OpenTelemetryBundle\Redaction\ResourceRedactor;
+use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Common\Future\FutureInterface;
@@ -18,11 +19,34 @@ class RedactingSpanExporter implements SpanExporterInterface
 {
     use LogsMessagesTrait;
 
+    private static bool $warnedOff = false;
+
     private readonly ResourceRedactor $resourceRedactor;
 
     public function __construct(private readonly SpanExporterInterface $exporter)
     {
         $this->resourceRedactor = new ResourceRedactor();
+    }
+
+    /**
+     * The exporter itself while `KBC_OTEL_REDACTION` is off, with one warning for each process. Only for local
+     * debugging.
+     */
+    public static function wrap(SpanExporterInterface $exporter): SpanExporterInterface
+    {
+        if (Switches::isOn('KBC_OTEL_REDACTION', true)) {
+            return new self($exporter);
+        }
+
+        if (!self::$warnedOff) {
+            self::$warnedOff = true;
+            self::logWarning(
+                'KBC_OTEL_REDACTION is off, so redaction is off: secrets in URLs, SQL, headers and error messages '
+                    . 'are exported',
+            );
+        }
+
+        return $exporter;
     }
 
     /**

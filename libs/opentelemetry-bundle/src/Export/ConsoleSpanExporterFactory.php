@@ -15,6 +15,6 @@ class ConsoleSpanExporterFactory implements SpanExporterFactoryInterface
 {
     public function create(): SpanExporterInterface
     {
-        return new RedactingSpanExporter((new SdkConsoleSpanExporterFactory())->create());
+        return RedactingSpanExporter::wrap((new SdkConsoleSpanExporterFactory())->create());
     }
 }

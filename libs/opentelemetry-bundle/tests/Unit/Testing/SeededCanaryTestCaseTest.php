@@ -37,6 +37,23 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         $this->assertNoCanaryExported();
     }
 
+    public function testForcesRedactionOnWhateverTheEnvironmentSays(): void
+    {
+        $inherited = getenv('KBC_OTEL_REDACTION');
+        putenv('KBC_OTEL_REDACTION=off');
+        try {
+            $inheritedRun = $this->probe('url', $this->canary('inherited'));
+            $givenRun = $this->probe('url', $this->canary('given'), ['KBC_OTEL_REDACTION' => 'off']);
+        } finally {
+            putenv($inherited === false ? 'KBC_OTEL_REDACTION' : 'KBC_OTEL_REDACTION=' . $inherited);
+        }
+
+        self::assertSame(0, $inheritedRun->exitCode, $inheritedRun->errorOutput);
+        self::assertSame(0, $givenRun->exitCode, $givenRun->errorOutput);
+        self::assertStringNotContainsString('redaction is off', $inheritedRun->errorOutput . $givenRun->errorOutput);
+        $this->assertNoCanaryExported();
+    }
+
     public static function exportedPlaceProvider(): Generator
     {
         yield 'a span attribute' => ['attribute', '/v1/traces'];

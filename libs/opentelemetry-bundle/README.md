@@ -100,7 +100,7 @@ work. This one happens also with `OTEL_SDK_DISABLED=true`.
 Unless `OTEL_SDK_DISABLED=true`, it also:
 
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
-- replaces the `otlp` span exporter of the SDK with one that redacts secrets, makes one attempt of at most 200 ms,
+- replaces the `otlp` span exporter of the SDK with one that redacts secrets (unless `KBC_OTEL_REDACTION=off`), makes one attempt of at most 200 ms,
   and pauses for 30 s after a failed export;
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
@@ -127,6 +127,7 @@ there hides the default of the package ([record 0028](docs/decisions/0028-packag
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` |
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | `true` |
 | `KBC_OTEL_TRACE_CLI` | unset: every command gets a root span, except those of `console.untraced_commands` |
+| `KBC_OTEL_REDACTION` | `on` |
 | `KBC_OTEL_EXPORT_BREAKER` | `on` |
 | `KBC_OTEL_EXPORT_BREAKER_PAUSE` | `30` (seconds) |
 
@@ -134,6 +135,8 @@ there hides the default of the package ([record 0028](docs/decisions/0028-packag
   export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
 - `KBC_OTEL_TRACE_CLI` decides which console commands get a root span. Unset, the list `console.untraced_commands`
   decides; `on` traces every command and `off` none ([console commands](#console-commands)).
+- `KBC_OTEL_REDACTION=off` exports spans **without redaction**. It is for local debugging only, never for a
+  deployment ([redaction](#redaction)).
 - `KBC_OTEL_EXPORT_BREAKER` turns the circuit breaker of the export on or off, and `KBC_OTEL_EXPORT_BREAKER_PAUSE` is
   the pause after a failed export, in seconds ([export breaker](#export-breaker)).
 
@@ -165,6 +168,13 @@ logs a warning, and the default is used. The `OTEL_*` settings accept only what 
 host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
 errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
 and Keboola tokens are replaced. Tokens and URLs in the trace state that a caller sends are redacted in the export.
+
+**`KBC_OTEL_REDACTION=off` is for local debugging only, never for a deployment.** It removes redaction from the
+`otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, and changes nothing else.
+Secrets in URLs, SQL, headers and error messages are then exported, and the package logs one warning for each process
+when it builds the exporter. It is read at that time, so it works in every run mode, and an invalid value warns and
+leaves redaction on. The [canary tests](#check-your-service-for-leaked-secrets) start their processes with it on, whatever the
+environment says.
 
 **What your code puts into a span, and the headers that you tell an instrumentation to record, are your
 responsibility.**

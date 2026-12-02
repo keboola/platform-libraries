@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Testing;
 use Closure;
 use Generator;
 use InvalidArgumentException;
+use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
 use Keboola\OpenTelemetryBundle\Testing\PhpRun;
 use Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase;
 use LogicException;
@@ -52,6 +53,22 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         self::assertSame(0, $givenRun->exitCode, $givenRun->errorOutput);
         self::assertStringNotContainsString('redaction is off', $inheritedRun->errorOutput . $givenRun->errorOutput);
         $this->assertNoCanaryExported();
+    }
+
+    public function testTelemetryEnvironmentForcesRedactionOn(): void
+    {
+        self::assertSame('on', $this->telemetryEnvironment()['KBC_OTEL_REDACTION']);
+    }
+
+    public function testFailsWhenALogSaysThatRedactionWasOff(): void
+    {
+        $this->probe('url', $this->canary('webhook'));
+        $this->collectLog('[warning] KBC_OTEL_REDACTION is off, so ' . RedactingSpanExporter::OFF_WARNING);
+
+        self::assertStringContainsString(
+            'ran with redaction off',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
     }
 
     public static function exportedPlaceProvider(): Generator

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
-use Keboola\OpenTelemetryBundle\Sdk\Switches;
+use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use OpenTelemetry\Contrib\Otlp\SpanExporterFactory;
 use OpenTelemetry\SDK\Trace\SpanExporter\SpanExporterFactoryInterface;
 use OpenTelemetry\SDK\Trace\SpanExporterInterface;
@@ -23,16 +23,11 @@ class OtlpSpanExporterFactory implements SpanExporterFactoryInterface
                 (new SpanExporterFactory(new FailFastOtlpTransportFactory()))->create(),
             ),
         );
-        if (!Switches::isOn('KBC_OTEL_EXPORT_BREAKER', true)) {
+        $settings = ExportSettings::current();
+        if (!$settings->breaker) {
             return $exporter;
         }
 
-        return new CircuitBreakingSpanExporter(
-            $exporter,
-            Switches::positiveInteger(
-                'KBC_OTEL_EXPORT_BREAKER_PAUSE',
-                CircuitBreakingSpanExporter::DEFAULT_PAUSE_SECONDS,
-            ),
-        );
+        return new CircuitBreakingSpanExporter($exporter, $settings->breakerPauseSeconds);
     }
 }

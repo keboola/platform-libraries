@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Testing;
 
 use InvalidArgumentException;
+use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
 use LogicException;
 use Opentelemetry\Proto\Collector\Trace\V1\ExportTraceServiceRequest;
 use PHPUnit\Framework\Attributes\After;
@@ -180,7 +181,7 @@ abstract class SeededCanaryTestCase extends TestCase
     /**
      * Fails when a canary is in anything that was exported: spans with their resources and scopes, metrics and
      * log records. It also fails when no span arrived, and when a collected log has an error of OpenTelemetry,
-     * such as a failed export, as such a test proves nothing.
+     * such as a failed export, or the warning that redaction is off, as such a test proves nothing.
      *
      * Call it after the processes have ended, or have exported what they hold.
      *
@@ -205,6 +206,10 @@ abstract class SeededCanaryTestCase extends TestCase
                     . '"%s" in its logs',
                     self::SDK_ERROR,
                 ),
+            );
+            self::assertFalse(
+                str_contains($log, RedactingSpanExporter::OFF_WARNING),
+                'A process ran with redaction off, so this test proves nothing about redaction',
             );
         }
 

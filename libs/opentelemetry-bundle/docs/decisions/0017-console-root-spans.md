@@ -22,16 +22,18 @@ by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.co
 4. while a valid span is current, so there is never a second root. This covers a command that another command runs.
 
 **The switch wins over the list:** unset, the list decides; `on` traces every command, also those of the list; `off`
-traces none. The list is a setting of the bundle, `keboola_open_telemetry.console.untraced_commands`: names of
-commands, where `*` stands for any characters (`fnmatch`), matched against the name of the command, not an alias.
-The default is `['messenger:consume', 'cache:*', 'assets:*']`. A list in the configuration replaces the default, also
-when it comes from several files, and `[]` leaves no command out. The setting is read when the container is built,
-so an environment variable cannot set it (the same rule as for the other settings of the bundle).
+traces none. The list is a setting of the bundle, `keboola_open_telemetry.console.untraced_commands`: names of commands
+or shell patterns (`fnmatch`: `*`, `?` and `[…]`, case sensitive), matched against the whole name of the command, not an
+alias. The default is `['messenger:consume', 'cache:*', 'assets:*']`. A list in the configuration replaces the default,
+also when it comes from several files. `[]` leaves no command out, and so does an empty value (`~`): every command is
+then traced, `messenger:consume` included. An entry that is not a string is rejected when the container is built. The
+setting is read when the container is built, so an environment variable cannot set it (the same rule as for the other
+settings of the bundle).
 
-The switch is read when each command starts, from the environment or php.ini, in the forms of
-record [0028](0028-package-owns-its-otel-defaults.md). A value that is not a boolean counts as unset, with one
-warning. **The deployment of a daemon that is not in the list sets the switch to off.** When the switch cannot be
-read, the command gets a root: no command fails on it. The bundle registers the tracer whenever `symfony/console` is
+The switch is read when each command starts, from the environment or php.ini, in the forms of record
+[0028](0028-package-owns-its-otel-defaults.md). A value that is not a boolean counts as unset, with one warning. **The
+deployment of a daemon that is not in the list sets the switch to off.** When the switch cannot be read, the list
+decides, as with an unset switch: no command fails on it. The bundle registers the tracer whenever `symfony/console` is
 installed.
 
 The span gets `process.exit.code` and the exception of the command. Its status is ERROR when the exit code is not 0,
@@ -78,16 +80,16 @@ when detaching fails. The tracer flushes nothing: the SDK exports when the proce
 
 Limits:
 
-- **A daemon that is not in the list, with the switch not off, has one span over its whole life.** The work that it does joins
-  that trace, also each [unit of work](0018-roadrunner-unit-per-request.md) of a loop of its own. Only a Messenger
-  worker keeps its work out of it (record [0019](0019-messenger-trace-context-in-headers.md)). Stopped by a signal,
-  the span of such a daemon is ERROR.
+- **A daemon that is not in the list, with the switch not off, has one span over its whole life.** The work that it does
+  joins that trace, also each [unit of work](0018-roadrunner-unit-per-request.md) of a loop of its own. Only a Messenger
+  worker keeps its work out of it (record [0019](0019-messenger-trace-context-in-headers.md)). Stopped by a signal, the
+  span of such a daemon is ERROR.
 - With the switch off, no command of the process gets a root, also not those that a daemon runs. A process that
   inherits the environment inherits the switch.
 - A list that misses a daemon, or a pattern that is too wide, changes what is traced without a warning. The list
   holds the names of commands, not their aliases.
-- php.ini reads an unquoted `off`, `false` or `no` as an empty value, which leaves the switch on, with a warning.
-  Quote the word there, or write `0`.
+- php.ini reads an unquoted `off`, `false` or `no` as an empty value, which counts as unset, so the list decides,
+  with a warning. Quote the word there, or write `0`.
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.
 - A command that is not found gets no span.
 - A scope that the application activates and never detaches stays current after `$application->run()` returns, so

@@ -117,6 +117,12 @@ class ConfigurationTest extends TestCase
             'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => 'cache:*']],
             'expectedMessage' => 'Invalid type for path "keboola_open_telemetry.console.untraced_commands"',
         ];
+        foreach (['an int' => 123, 'a bool' => true, 'a float' => 1.5] as $case => $value) {
+            yield 'untraced_commands with ' . $case => [
+                'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => [$value]]],
+                'expectedMessage' => 'untraced_commands must hold strings',
+            ];
+        }
         yield 'untraced_commands with an empty pattern' => [
             'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['']]],
             'expectedMessage' => 'keboola_open_telemetry.console.untraced_commands',

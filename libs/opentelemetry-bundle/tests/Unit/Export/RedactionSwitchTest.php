@@ -6,6 +6,8 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
 use Generator;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
+use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
+use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
 use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
@@ -21,10 +23,18 @@ class RedactionSwitchTest extends TestCase
     use SetsEnvironment;
 
     private const CANARY = 'cnry0123456789abcdef01234567';
-    private const WARNING = 'redaction is off: secrets in URLs, SQL, headers and error messages are exported';
+    private const WARNING = RedactingSpanExporter::OFF_WARNING;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // the settings are read once, and the tests set them after that
+        ExportSettings::reset();
+    }
 
     protected function tearDown(): void
     {
+        ExportSettings::reset();
         Logging::reset();
         parent::tearDown();
     }

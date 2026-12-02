@@ -71,9 +71,9 @@ class Switches
     }
 
     /**
-     * A whole number above 0, such as a number of seconds.
+     * A whole number from 1 to $max, such as a number of seconds.
      */
-    public static function positiveInteger(string $name, int $default): int
+    public static function positiveInteger(string $name, int $default, int $max): int
     {
         if (!Configuration::has($name)) {
             return $default;
@@ -85,15 +85,16 @@ class Switches
             $value = get_cfg_var($name);
             $value = is_string($value) ? trim($value) : '';
         }
-        if (preg_match('/^\+?[1-9][0-9]*$/', $value) === 1) {
+        if (preg_match('/^\+?[1-9][0-9]{0,15}$/', $value) === 1 && (int) $value <= $max) {
             return (int) $value;
         }
         $key = $name . '=' . $value;
         if (!isset(self::$warned[$key])) {
             self::$warned[$key] = true;
             self::logWarning(sprintf(
-                'The value of %s is not a whole number above 0, so it is %d, its default.',
+                'The value of %s is not a whole number from 1 to %d, so it is %d, its default.',
                 $name,
+                $max,
                 $default,
             ));
         }

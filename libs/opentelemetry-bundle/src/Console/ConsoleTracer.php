@@ -208,8 +208,8 @@ class ConsoleTracer implements EventSubscriberInterface
         try {
             $switch = Switches::get(self::SWITCH_VARIABLE);
         } catch (Throwable) {
-            // tracing is best effort: no command may fail on it
-            return true;
+            // tracing is best effort: no command may fail on it, and the list still decides
+            return !$this->isListedAsUntraced($name);
         }
 
         return $switch ?? !$this->isListedAsUntraced($name);

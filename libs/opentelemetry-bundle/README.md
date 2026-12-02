@@ -100,8 +100,8 @@ work. This one happens also with `OTEL_SDK_DISABLED=true`.
 Unless `OTEL_SDK_DISABLED=true`, it also:
 
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
-- replaces the `otlp` span exporter of the SDK with one that redacts secrets (unless `KBC_OTEL_REDACTION=off`), makes one attempt of at most 200 ms,
-  and pauses for 30 s after a failed export;
+- replaces the `otlp` span exporter of the SDK with one that redacts secrets (unless `KBC_OTEL_REDACTION=off`),
+  makes one attempt of at most 200 ms, and pauses for 30 s after a failed export;
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
 - uses the wall clock for span times in command line processes;
@@ -112,6 +112,10 @@ Unless `OTEL_SDK_DISABLED=true`, it also:
 
 The environment and php.ini override each of them. **Leave them unset**, in deployment templates too: a value set
 there hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)).
+
+**The settings of the exporters are read once, when Composer loads the package:** `KBC_OTEL_REDACTION`,
+`KBC_OTEL_EXPORT_BREAKER` and `KBC_OTEL_EXPORT_BREAKER_PAUSE`. A `.env` file that your application loads later, and
+`putenv()` after that, do not count. Set them in the environment of the process or in php.ini.
 
 | Setting | Default of the package |
 |---|---|
@@ -149,11 +153,11 @@ its own.
 
 - `KBC_OTEL_EXPORT_BREAKER=off` removes the breaker. Every export then tries the collector, and a collector that does
   not answer costs each unit of work one wait. The transport stays bounded either way: 200 ms, no retries.
-- `KBC_OTEL_EXPORT_BREAKER_PAUSE` is the pause in seconds, a whole number above 0. Another value logs one warning for
-  each process, and the pause is 30 seconds.
+- `KBC_OTEL_EXPORT_BREAKER_PAUSE` is the pause in seconds, a whole number from 1 to 86400. Another value logs a
+  warning, and the pause is 30 seconds.
 
-Both are read when the exporter is built, which is when Composer loads the package, so they work in every run mode,
-a plain script too. The switch takes the values below.
+Both are read once, when Composer loads the package, so they work in every run mode, a plain script too. The switch
+takes the values below.
 
 The `KBC_OTEL_*` switches accept `true`/`false`, `on`/`off`, `1`/`0` and `yes`/`no`, in any case. Another value
 logs a warning, and the default is used. The `OTEL_*` settings accept only what the SDK accepts.
@@ -171,10 +175,14 @@ and Keboola tokens are replaced. Tokens and URLs in the trace state that a calle
 
 **`KBC_OTEL_REDACTION=off` is for local debugging only, never for a deployment.** It removes redaction from the
 `otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, and changes nothing else.
-Secrets in URLs, SQL, headers and error messages are then exported, and the package logs one warning for each process
-when it builds the exporter. It is read at that time, so it works in every run mode, and an invalid value warns and
-leaves redaction on. The [canary tests](#check-your-service-for-leaked-secrets) start their processes with it on, whatever the
-environment says.
+Secrets in URLs, SQL, headers and error messages are then exported. The package logs a warning when it builds the
+exporter: once for each process, or once for each request under a web server. It is a log of OpenTelemetry, so
+`OTEL_LOG_LEVEL=error` and `OTEL_PHP_LOG_DESTINATION=none` hide it.
+
+The switch is read once, when Composer loads the package, so it works in every run mode. A `.env` line cannot turn
+redaction off, and an invalid value warns and leaves it on. The
+[canary tests](#check-your-service-for-leaked-secrets) start their processes with it on, whatever the environment
+says, and fail when a log holds the warning.
 
 **What your code puts into a span, and the headers that you tell an instrumentation to record, are your
 responsibility.**
@@ -386,10 +394,12 @@ With a signal that nothing handles, a command that is killed exports no spans.
 | `on` | every command: the list is ignored |
 | `off` | no command |
 
-`console.untraced_commands` is a list of command names, where `*` stands for any characters. The default is
-`['messenger:consume', 'cache:*', 'assets:*']`. A list in the configuration replaces it, and `[]` leaves no command
-out. The list is read when the container is built, so an environment variable cannot set it. The switch is read when
-each command starts, so one image can run with different values.
+`console.untraced_commands` is a list of command names or shell patterns (`fnmatch`): `*`, `?` and `[…]`, matched
+against the whole name, in lower or upper case as written. The default is `['messenger:consume', 'cache:*',
+'assets:*']`. A list in the configuration replaces it. `[]` leaves no command out, and so does an empty value (`~`):
+every command is then traced, `messenger:consume` included. The list is read when the container is built, so an
+environment variable cannot set it. The switch is read when each command starts, so one image can run with different
+values.
 
 ```yaml
 keboola_open_telemetry:
@@ -492,8 +502,8 @@ the messages of a [Messenger](#symfony-messenger) worker the package does all th
 
 ## Configuration
 
-The defaults are shown, nothing is required. `app_name` and the `console`, `messenger` and `logs` settings are read when the
-container is built, so an environment variable written here cannot set them. The switch of the console tracer is not
+The defaults are shown, nothing is required. `app_name` and the `console`, `messenger` and `logs` settings are read when
+the container is built, so an environment variable written here cannot set them. The switch of the console tracer is not
 a setting here: see [`KBC_OTEL_TRACE_CLI`](#console-commands).
 
 The parameter `app_name` can take its value from an environment variable. Then leave `app_name` out of this file. The

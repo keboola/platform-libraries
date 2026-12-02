@@ -82,6 +82,27 @@ class MessengerProcessTest extends TestCase
     }
 
     #[DataProvider('transportProvider')]
+    public function testWithTheSwitchUnsetTheConsumerHasNoRootAndEachMessageStartsATraceOfItsOwn(
+        string $transport,
+    ): void {
+        $messages = ['one', 'two', 'three'];
+
+        $result = $this->produceAndConsume(
+            $transport,
+            'php',
+            $messages,
+            producerPropagation: false,
+            traceCli: null,
+        );
+
+        self::assertSame($messages, $result['handled']);
+        self::assertSame([], $this->spansOfScope('keboola.opentelemetry_bundle.console'));
+        $consumes = $this->spans('CONSUME ' . Ping::class, 3);
+        self::assertSame(['', '', ''], array_column($consumes, 'parentSpanId'));
+        self::assertCount(3, array_unique(array_column($consumes, 'traceId')));
+    }
+
+    #[DataProvider('transportProvider')]
     public function testWithCliTracingOnEachMessageWithoutHeadersStartsATraceOfItsOwn(string $transport): void
     {
         $messages = ['one', 'two', 'three'];
@@ -325,7 +346,7 @@ class MessengerProcessTest extends TestCase
         bool $producerPropagation = true,
         bool $consumerPropagation = true,
         bool $contribConsole = false,
-        bool $traceCli = false,
+        ?bool $traceCli = false,
         bool $consumerUnits = true,
     ): array {
         $dsn = match ($transport) {
@@ -341,8 +362,6 @@ class MessengerProcessTest extends TestCase
             $process = PhpProcess::run('messenger', [
                 'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
                 'OTEL_SERVICE_NAME' => 'test',
-                // off, as the deployment of a consumer sets it
-                'KBC_OTEL_TRACE_CLI' => $traceCli ? 'on' : 'off',
                 'OTEL_EXPORTER_OTLP_ENDPOINT' => $this->collector->url(),
                 // a slow test machine must not pause the export
                 'OTEL_EXPORTER_OTLP_TIMEOUT' => '5000',
@@ -351,7 +370,8 @@ class MessengerProcessTest extends TestCase
                 'MESSENGER_DSN' => $dsn,
                 'MESSENGER_SERIALIZER' => $serializer,
                 'MESSENGER_SETTINGS' => (string) json_encode(['propagation' => $propagation, 'enabled' => $units]),
-            ] + ($contribConsole ? ['MESSENGER_CONTRIB_CONSOLE' => '1'] : []), ['zend.assertions=1']);
+            ] + ($traceCli === null ? [] : ['KBC_OTEL_TRACE_CLI' => $traceCli ? 'on' : 'off'])
+                + ($contribConsole ? ['MESSENGER_CONTRIB_CONSOLE' => '1'] : []), ['zend.assertions=1']);
 
             self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
             // neither PHP nor the SDK, and so no scope that was detached out of order, nor a unit of work

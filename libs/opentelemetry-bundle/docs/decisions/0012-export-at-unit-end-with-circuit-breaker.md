@@ -13,8 +13,9 @@ connections and does not answer then blocks the work.
 - An OTLP transport with no retries and a 200 ms timeout when the environment sets none. The environment wins.
 - A circuit breaker pauses export for 30 s after a failure, then lets one export try. `KBC_OTEL_EXPORT_BREAKER`
   (`on` by default; `off` removes the breaker and keeps the 200 ms transport with no retries) and
-  `KBC_OTEL_EXPORT_BREAKER_PAUSE` (seconds, a whole number above 0, 30 by default) change it. An invalid pause
-  warns once for each process and gives the default. Both are read when the exporter is built.
+  `KBC_OTEL_EXPORT_BREAKER_PAUSE` (seconds, a whole number from 1 to 86400, 30 by default) change it. An invalid
+  pause warns and gives the default. Both are read once, when Composer loads the package: a `.env` file or
+  `putenv()` that comes later does not count (record [0028](0028-package-owns-its-otel-defaults.md)).
 - These are defaults of the package from the start. The environment overrides them
   (record [0028](0028-package-owns-its-otel-defaults.md)).
 
@@ -54,10 +55,12 @@ Costs:
 
 ## Why the breaker can be set
 
-- Whether a skipped export is worth a gap in the traces depends on the collector of the deployment, so the pause
-  and the breaker can differ per deployment without a change of the package.
-- The settings are read when the exporter is built, which is when Composer loads the package. That is the one place
-  that every run mode shares, a plain script too, so they need no container and no framework.
+- Whether a skipped export is worth a gap in the traces depends on the collector of the deployment, so a deployment
+  can change the pause or turn the breaker off as a way out, without a change of the package.
+- The settings are read when Composer loads the package. That is the one place that every run mode shares, a plain
+  script too, so they need no container and no framework.
+- The upper bound of the pause keeps the arithmetic of the breaker in range: a pause in nanoseconds by mistake would
+  otherwise stop tracing.
 - Off keeps the bounded transport: a collector that does not answer then costs each unit of work one 200 ms wait
   instead of one wait in each pause. A transport with no limit would be worse than no breaker.
 

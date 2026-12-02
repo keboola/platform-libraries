@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
 use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
+use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
@@ -23,11 +24,14 @@ class OtlpSpanExporterFactoryTest extends TestCase
     {
         parent::setUp();
         $this->clearSharedPause();
+        // the settings are read once, and the tests set them after that
+        ExportSettings::reset();
     }
 
     protected function tearDown(): void
     {
         $this->clearSharedPause();
+        ExportSettings::reset();
         Logging::reset();
         parent::tearDown();
     }
@@ -118,6 +122,18 @@ class OtlpSpanExporterFactoryTest extends TestCase
         usleep(1_100_000);
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
         self::assertSame(1, $server->countConnections());
+    }
+
+    public function testAPauseThatIsTooLongWarnsAndKeepsTheDefault(): void
+    {
+        $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER_PAUSE', '10000000000');
+        $log = new ArrayLogWriter();
+        Logging::setLogWriter($log);
+
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        self::assertInstanceOf(CircuitBreakingSpanExporter::class, $exporter);
+        self::assertSame(1, substr_count((string) json_encode($log->records), 'KBC_OTEL_EXPORT_BREAKER_PAUSE'));
     }
 
     public function testAnInvalidPauseWarnsAndKeepsThe30SecondDefault(): void

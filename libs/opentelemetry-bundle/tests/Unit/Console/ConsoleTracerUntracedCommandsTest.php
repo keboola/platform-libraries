@@ -9,8 +9,11 @@ use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SDK\Common\Configuration\Resolver\CompositeResolver;
+use OpenTelemetry\SDK\Common\Configuration\Resolver\ResolverInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -73,6 +76,37 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
         $this->setEnvironment(self::SWITCH, 'on');
 
         self::assertSame([], $this->runCommands([]));
+    }
+
+    public function testWhenTheSwitchCannotBeReadTheListDecides(): void
+    {
+        $resolver = new class () implements ResolverInterface {
+            public bool $isBroken = true;
+
+            public function hasVariable(string $variableName): bool
+            {
+                if ($this->isBroken && $variableName === 'KBC_OTEL_TRACE_CLI') {
+                    throw new RuntimeException('the configuration cannot be read');
+                }
+
+                return false;
+            }
+
+            public function retrieveValue(string $variableName): mixed
+            {
+                return null;
+            }
+        };
+        CompositeResolver::instance()->addResolver($resolver);
+
+        try {
+            $traced = $this->runCommands(['messenger:consume', 'cache:*', 'assets:*']);
+        } finally {
+            // the resolvers of the SDK cannot be removed
+            $resolver->isBroken = false;
+        }
+
+        self::assertSame(['app:report'], $traced);
     }
 
     public function testAnAliasDoesNotChangeWhichCommandItIs(): void

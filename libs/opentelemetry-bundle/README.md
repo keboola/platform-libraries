@@ -606,21 +606,24 @@ sampled. The package does this in two steps:
 
 ### Which formatters the package wraps
 
-When the container is built, the package looks at every `setFormatter()` call that refers to a formatter service.
-This includes the `formatter` key of a MonologBundle handler. It wraps the formatter when the class of the service
-is `Monolog\Formatter\JsonFormatter` or a subclass of it, for example `monolog.formatter.json`, a formatter of
-your application, or a formatter that a factory builds.
+The package looks at every service that has a `setFormatter()` call, which includes the handlers of MonologBundle.
+It adds a step that runs after the other configuration of the handler, including the `include_stacktraces` option of
+MonologBundle. When the service is created, the step checks the formatter of the handler. It wraps the formatter
+when it is `Monolog\Formatter\JsonFormatter` or a subclass of it, for example `monolog.formatter.json`, a formatter
+of your application, or a formatter that a factory builds. The class of the formatter at that moment decides, not the
+class that the service definition declares.
 
 The wrapper is `Keboola\OpenTelemetryBundle\Log\TraceContextFormatter`. The formatter inside formats the record
 without the two ids, so its output is its own. The wrapper adds `"trace_id":"…","span_id":"…"` before the closing
-brace of the JSON object. This holds for a single record and for both batch modes. The service of your formatter
-stays as it was, and the wrapper is a new service that refers to it.
+brace of the JSON object. For a formatter that does not override `formatBatch()`, a batch is what the inner formatter
+would give, with the ids at the root of each record, in both batch modes. The service of your formatter stays as it
+was.
 
 These stay as they are, and their ids stay under `extra`:
 
 - a formatter that is not a `JsonFormatter`, also the default `LineFormatter` of a handler without a formatter;
-- a formatter that is not a service reference, for example one that a handler creates itself;
-- the formatter of a handler that is defined inline inside another service definition.
+- a formatter whose output is not a JSON object that ends in a closing brace;
+- a handler that is defined inline inside another service definition.
 
 A `trace_id` or `span_id` string that another processor writes into `extra` moves to the root as well.
 

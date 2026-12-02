@@ -11,7 +11,8 @@ use Monolog\Utils;
 
 /**
  * Writes the trace ids of a record at the root of the JSON object that a JsonFormatter produces. The inner formatter
- * formats the record without the ids, so everything else in the output is its own.
+ * formats the record without the ids, so everything else in the output is its own. Output that is not a JSON object
+ * ending in a closing brace is the output of the inner formatter for the original record, with the ids in "extra".
  */
 class TraceContextFormatter implements FormatterInterface
 {
@@ -34,16 +35,18 @@ class TraceContextFormatter implements FormatterInterface
             return $this->inner->format($record);
         }
 
-        return $this->addToRoot($this->inner->format($record->with(extra: $extra)), $ids);
+        return $this->addToRoot($this->inner->format($record->with(extra: $extra)), $ids)
+            ?? $this->inner->format($record);
     }
 
     public function formatBatch(array $records): string
     {
+        $lines = array_map($this->formatWithoutNewline(...), $records);
+
         if ($this->inner->getBatchMode() === JsonFormatter::BATCH_MODE_NEWLINES) {
-            return implode("\n", array_map($this->formatWithoutNewline(...), $records));
+            return implode("\n", $lines);
         }
 
-        $lines = array_map($this->formatWithoutNewline(...), $records);
         if ($lines === []) {
             return $this->inner->formatBatch([]);
         }
@@ -64,12 +67,12 @@ class TraceContextFormatter implements FormatterInterface
     /**
      * @param array<string, string> $ids
      */
-    private function addToRoot(string $json, array $ids): string
+    private function addToRoot(string $json, array $ids): ?string
     {
-        $newline = $this->inner->isAppendingNewlines() ? "\n" : '';
+        $newline = str_ends_with($json, "\n") ? "\n" : '';
         $object = $newline === '' ? $json : substr($json, 0, -1);
-        if (!str_ends_with($object, '}')) {
-            return $json;
+        if (!str_starts_with($object, '{') || !str_ends_with($object, '}')) {
+            return null;
         }
         $object = substr($object, 0, -1);
 
@@ -79,10 +82,11 @@ class TraceContextFormatter implements FormatterInterface
             $object = substr($object, 0, -1);
         }
 
+        $separator = str_ends_with($object, '{') ? '' : ',';
         foreach ($ids as $key => $value) {
-            $object .= $pretty
-                ? ",\n    " . Utils::jsonEncode($key) . ': ' . Utils::jsonEncode($value, null, true)
-                : ',' . Utils::jsonEncode($key) . ':' . Utils::jsonEncode($value, null, true);
+            $object .= $separator . ($pretty ? "\n    " : '') . Utils::jsonEncode($key) . ($pretty ? ': ' : ':')
+                . Utils::jsonEncode($value, null, true);
+            $separator = ',';
         }
 
         return $object . ($pretty ? "\n}" : '}') . $newline;
@@ -92,6 +96,6 @@ class TraceContextFormatter implements FormatterInterface
     {
         $line = $this->format($record);
 
-        return $this->inner->isAppendingNewlines() ? substr($line, 0, -1) : $line;
+        return str_ends_with($line, "\n") ? substr($line, 0, -1) : $line;
     }
 }

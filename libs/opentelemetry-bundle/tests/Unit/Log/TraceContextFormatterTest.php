@@ -231,4 +231,79 @@ class TraceContextFormatterTest extends TestCase
         self::assertSame("a/\"b\n", $decoded['trace_id']);
         self::assertSame('ž', $decoded['span_id']);
     }
+
+    /**
+     * @return Generator<string, array{string}>
+     */
+    public static function validShapeProvider(): Generator
+    {
+        yield 'output without a newline' => [FixedShapeJsonFormatter::NO_NEWLINE];
+        yield 'output with trailing whitespace trimmed' => [FixedShapeJsonFormatter::RTRIM];
+    }
+
+    #[DataProvider('validShapeProvider')]
+    public function testOutputWithoutANewlineGetsTheIdsAtTheRoot(string $shape): void
+    {
+        $formatter = new TraceContextFormatter(new FixedShapeJsonFormatter($shape));
+        $record = self::records()['ids, exception, other extra'];
+
+        $single = json_decode($formatter->format($record), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($single);
+        self::assertSame(self::TRACE_ID, $single['trace_id']);
+        self::assertSame(self::SPAN_ID, $single['span_id']);
+        self::assertIsArray($single['extra']);
+        self::assertArrayNotHasKey('trace_id', $single['extra']);
+
+        foreach ([JsonFormatter::BATCH_MODE_NEWLINES, JsonFormatter::BATCH_MODE_JSON] as $mode) {
+            $inner = new FixedShapeJsonFormatter($shape, $mode);
+            $batch = (new TraceContextFormatter($inner))->formatBatch([$record, $record]);
+            $decoded = $mode === JsonFormatter::BATCH_MODE_JSON
+                ? json_decode($batch, true, flags: JSON_THROW_ON_ERROR)
+                : array_map(
+                    static fn(string $line): mixed => json_decode($line, true, flags: JSON_THROW_ON_ERROR),
+                    explode("\n", $batch),
+                );
+            self::assertIsArray($decoded);
+            self::assertCount(2, $decoded);
+            foreach ($decoded as $line) {
+                self::assertIsArray($line);
+                self::assertSame(self::TRACE_ID, $line['trace_id']);
+                self::assertIsArray($line['extra']);
+                self::assertArrayNotHasKey('trace_id', $line['extra']);
+            }
+        }
+    }
+
+    public function testEmptyObjectGetsTheIdsWithoutALeadingComma(): void
+    {
+        $formatter = new TraceContextFormatter(new FixedShapeJsonFormatter(FixedShapeJsonFormatter::EMPTY_OBJECT));
+
+        self::assertSame(
+            '{"trace_id":"' . self::TRACE_ID . '","span_id":"' . self::SPAN_ID . "\"}\n",
+            $formatter->format(self::records()['ids only']),
+        );
+    }
+
+    /**
+     * @return Generator<string, array{string}>
+     */
+    public static function unsupportedShapeProvider(): Generator
+    {
+        yield 'carriage return before the newline' => [FixedShapeJsonFormatter::CRLF];
+        yield 'list at the root' => [FixedShapeJsonFormatter::LIST];
+    }
+
+    #[DataProvider('unsupportedShapeProvider')]
+    public function testOutputThatIsNoJsonObjectKeepsTheIdsInExtra(string $shape): void
+    {
+        $inner = new FixedShapeJsonFormatter($shape, JsonFormatter::BATCH_MODE_NEWLINES);
+        $formatter = new TraceContextFormatter($inner);
+        $record = self::records()['ids, exception, other extra'];
+
+        self::assertSame($inner->format($record), $formatter->format($record));
+
+        $batch = $formatter->formatBatch([$record, $record]);
+        self::assertSame(2, substr_count($batch, self::TRACE_ID));
+        self::assertSame(2, substr_count($batch, rtrim($inner->format($record))));
+    }
 }

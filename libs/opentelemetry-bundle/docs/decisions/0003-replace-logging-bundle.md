@@ -15,12 +15,13 @@ nothing.
 - The formatter is a decorator, `TraceContextFormatter`. It wraps any formatter that is a Monolog `JsonFormatter` or a
   subclass of it. The inner formatter formats the record without the ids, and the decorator adds `trace_id` and
   `span_id` before the closing brace of the JSON object, before the newline that the inner formatter appends. A record
-  without ids is formatted by the inner formatter alone. `formatBatch()` gives what the inner formatter would give,
-  with the ids at the root of each record, for the JSON array and for new lines, with or without pretty print.
-- A compiler pass wraps that formatter. For every `setFormatter()` reference to a service whose class is a
-  `JsonFormatter` or a subclass, it registers a decorator service that refers to the formatter service, and points the
-  call at it. The service of the formatter stays as it is. A decorator is not a `JsonFormatter`, so the pass leaves it
-  alone.
+  without ids is formatted by the inner formatter alone. For a formatter that does not override `formatBatch()`,
+  `formatBatch()` gives what the inner formatter would give, with the ids at the root of each record, for the JSON
+  array and for new lines, with or without pretty print. A formatter that overrides it loses its own batch shape.
+- A compiler pass gives every service that has a `setFormatter()` call a configurator. It runs the configurator that
+  the service had, and then wraps the formatter of the handler when the formatter is a `JsonFormatter` or a subclass
+  of it. The check is `instanceof` at the time the handler is created, so the declared class of a formatter service
+  does not matter. A formatter that is not a `JsonFormatter` stays, and so does a decorator.
 - The bundle knows only Monolog. It names no class of another package, and it does not copy the output of one.
 - `logs.decorate_json_formatter: false` turns the wrapping off. An application that needs the decorator elsewhere
   registers `TraceContextFormatter` around its formatter.
@@ -37,12 +38,13 @@ nothing.
   output stay. Subclasses and formatters of an application keep their behaviour.
 - A decorator needs no class of an application or of another package, so the bundle depends on Monolog only.
 - The service of the formatter stays as it is for other users.
-- The declared class of the service decides, also for a service that a factory builds. A factory that returns
-  another class than it declares fails when the container creates the decorator. The pass cannot see the product of
-  a factory.
-- The decorator finds the closing brace of the JSON object in the output of the inner formatter. A subclass whose
-  output is not a JSON object keeps its output, without the ids. Pretty print is found by the line break before the
-  brace.
+- The wrapping happens after the configurator of MonologBundle, which calls `includeStacktraces()` only on a
+  `JsonFormatter` or a `LineFormatter`. It runs before the wrapping, so it sees the formatter that it configures.
+- The decision is made when the handler is created, by the class of the object. A factory that returns a formatter
+  of another class than it declares cannot break the logger.
+- The decorator finds the closing brace of the JSON object in the output of the inner formatter. When the output is
+  not a JSON object that ends in a closing brace, it is the output of the inner formatter for the original record, with
+  the ids in `extra`. Pretty print is found by the line break before the brace.
 - Handlers that buffer (`fingers_crossed`, `buffer`, `deduplication`) format records later, when another span or
   no span is active. A processor on a logger runs at log time. The tests log through `fingers_crossed` and
   `buffer` and flush under another span. They fail when the formatter reads the active span, and when the
@@ -55,6 +57,9 @@ nothing.
 - **Formatter only, reading the active span at format time:** wrong ids, or none, behind a buffering handler.
 - **Processor only:** the ids stay under `extra`, against the specification.
 - **Each application sets the formatter:** an application that misses the line has the ids under `extra`.
+- **Wrap in the definition, by the declared class:** MonologBundle configures only a `JsonFormatter` or a
+  `LineFormatter`, so a wrapper that is neither loses `include_stacktraces`. A factory that returns another class than
+  it declares breaks the logger.
 - **Swap the class of known formatters:** the bundle must know them, and it skips subclasses and custom formatters.
 - **Subclasses of `JsonFormatter` that move the ids in `normalizeRecord()`:** every formatter of an application
   would have to extend one of them.

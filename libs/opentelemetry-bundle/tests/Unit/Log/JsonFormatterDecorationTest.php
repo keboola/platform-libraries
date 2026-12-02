@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Log;
 
 use Closure;
+use DateTimeImmutable;
 use Generator;
 use Keboola\OpenTelemetryBundle\Log\TraceContextFormatter;
 use Monolog\Formatter\FormatterInterface;
@@ -12,7 +13,9 @@ use Monolog\Formatter\JsonFormatter;
 use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\FormattableHandlerInterface;
 use Monolog\Handler\TestHandler;
+use Monolog\Level;
 use Monolog\Logger;
+use Monolog\LogRecord;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -187,6 +190,112 @@ class JsonFormatterDecorationTest extends TestCase
         self::assertSame(JsonFormatter::class, $kernel->getContainer()->get('monolog.formatter.json')::class);
     }
 
+    #[DataProvider('includeStacktracesProvider')]
+    public function testStackTracesOfTheHandlerConfigurationStayOn(bool $decorate, bool $expectTrace): void
+    {
+        $line = $this->logLine(
+            static fn(): string => 'monolog.formatter.json',
+            ['logs' => ['decorate_json_formatter' => $decorate]],
+            ['include_stacktraces' => true],
+        );
+
+        self::assertInstanceOf(stdClass::class, $line->context);
+        self::assertInstanceOf(stdClass::class, $line->context->exception);
+        self::assertSame($expectTrace, isset($line->context->exception->trace));
+        self::assertSame($decorate ? self::TRACE_ID : null, $line->trace_id ?? null);
+    }
+
+    /**
+     * @return Generator<string, array{bool, bool}>
+     */
+    public static function includeStacktracesProvider(): Generator
+    {
+        yield 'decorated' => [true, true];
+        yield 'not decorated' => [false, true];
+    }
+
+    public function testFormatterBuiltByAFactoryThatIsNoJsonFormatterKeepsLogging(): void
+    {
+        $registerFormatter = static function (ContainerBuilder $container): string {
+            $container->register('app.formatter', JsonFormatter::class)
+                ->setFactory([PassThroughFormatter::class, 'line']);
+
+            return 'app.formatter';
+        };
+        $kernel = $this->bootKernel($registerFormatter);
+
+        $logger = $kernel->getContainer()->get('monolog.logger');
+        self::assertInstanceOf(Logger::class, $logger);
+        $this->inSpan(fn() => $logger->info('Hello'));
+        $logger->close();
+
+        self::assertInstanceOf(LineFormatter::class, $this->getHandlerFormatter($kernel));
+        self::assertStringContainsString(
+            self::TRACE_ID,
+            (string) file_get_contents($kernel->getOutputPath()),
+        );
+    }
+
+    public function testFormatterBuiltByAFactoryThatWrapsAJsonFormatterIsLeftAlone(): void
+    {
+        $kernel = $this->bootKernel(static function (ContainerBuilder $container): string {
+            $container->register('app.inner', JsonFormatter::class);
+            $container->register('app.formatter', JsonFormatter::class)
+                ->setFactory([PassThroughFormatter::class, 'around'])
+                ->setArguments([new Reference('app.inner')]);
+
+            return 'app.formatter';
+        });
+
+        self::assertSame(PassThroughFormatter::class, $this->getHandlerFormatter($kernel)::class);
+    }
+
+    public function testFormatterOfSeveralHandlersIsDecoratedForEach(): void
+    {
+        $kernel = $this->bootKernel(static function (ContainerBuilder $container): ?string {
+            foreach (['one', 'two'] as $name) {
+                $container->register('app.handler.' . $name, TestHandler::class)
+                    ->addMethodCall('setFormatter', [new Reference('monolog.formatter.json')])
+                    ->setPublic(true);
+            }
+
+            return null;
+        });
+
+        foreach (['one', 'two'] as $name) {
+            $handler = $kernel->getContainer()->get('app.handler.' . $name);
+            self::assertInstanceOf(FormattableHandlerInterface::class, $handler);
+            self::assertInstanceOf(TraceContextFormatter::class, $handler->getFormatter());
+        }
+    }
+
+    public function testConfiguratorOfAHandlerServiceStillRuns(): void
+    {
+        $kernel = $this->bootKernel(static function (ContainerBuilder $container): ?string {
+            $container->register('app.configurator', StacktraceConfigurator::class);
+            $container->register('app.handler', TestHandler::class)
+                ->addMethodCall('setFormatter', [new Reference('monolog.formatter.json')])
+                ->setConfigurator([new Reference('app.configurator'), '__invoke'])
+                ->setPublic(true);
+
+            return null;
+        });
+
+        $handler = $kernel->getContainer()->get('app.handler');
+
+        self::assertInstanceOf(FormattableHandlerInterface::class, $handler);
+        $formatter = $handler->getFormatter();
+        self::assertInstanceOf(TraceContextFormatter::class, $formatter);
+        $record = new LogRecord(
+            new DateTimeImmutable(),
+            'app',
+            Level::Error,
+            'm',
+            ['exception' => new RuntimeException('x')],
+        );
+        self::assertStringContainsString('"trace":', $formatter->format($record));
+    }
+
     public static function untouchedFormatterProvider(): Generator
     {
         yield 'other formatter' => [
@@ -255,10 +364,14 @@ class JsonFormatterDecorationTest extends TestCase
     /**
      * @param Closure(ContainerBuilder): ?string $registerFormatter
      * @param array<string, mixed> $bundleConfig
+     * @param array<string, mixed> $handlerOptions
      */
-    private function logLine(Closure $registerFormatter, array $bundleConfig = []): stdClass
-    {
-        $kernel = $this->bootKernel($registerFormatter, $bundleConfig);
+    private function logLine(
+        Closure $registerFormatter,
+        array $bundleConfig = [],
+        array $handlerOptions = [],
+    ): stdClass {
+        $kernel = $this->bootKernel($registerFormatter, $bundleConfig, $handlerOptions);
         $logger = $kernel->getContainer()->get('monolog.logger');
         self::assertInstanceOf(Logger::class, $logger);
 
@@ -276,13 +389,18 @@ class JsonFormatterDecorationTest extends TestCase
     /**
      * @param Closure(ContainerBuilder): ?string $registerFormatter
      * @param array<string, mixed> $bundleConfig
+     * @param array<string, mixed> $handlerOptions
      */
-    private function bootKernel(Closure $registerFormatter, array $bundleConfig = []): FormatterTestKernel
-    {
+    private function bootKernel(
+        Closure $registerFormatter,
+        array $bundleConfig = [],
+        array $handlerOptions = [],
+    ): FormatterTestKernel {
         $kernel = new FormatterTestKernel(
             ['app_name' => 'my-app'] + $bundleConfig,
             $this->workDir . '/' . count($this->kernels),
             $registerFormatter,
+            $handlerOptions,
         );
         $kernel->boot();
         $this->kernels[] = $kernel;

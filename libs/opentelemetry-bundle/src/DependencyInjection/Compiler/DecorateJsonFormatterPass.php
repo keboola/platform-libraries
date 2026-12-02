@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\DependencyInjection\Compiler;
 
-use Keboola\OpenTelemetryBundle\Log\TraceContextFormatter;
-use Monolog\Formatter\JsonFormatter;
+use Keboola\OpenTelemetryBundle\Log\TraceContextFormatterConfigurator;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\DependencyInjection\Definition;
 
 class DecorateJsonFormatterPass implements CompilerPassInterface
 {
@@ -21,40 +20,37 @@ class DecorateJsonFormatterPass implements CompilerPassInterface
         }
 
         foreach ($container->getDefinitions() as $definition) {
-            /** @var list<array{0: string, 1: array<mixed>, 2?: bool}> $calls */
-            $calls = $definition->getMethodCalls();
-            foreach ($calls as $index => [$method, $arguments]) {
-                if ($method !== 'setFormatter' || !($arguments[0] ?? null) instanceof Reference) {
-                    continue;
-                }
-
-                $decorator = $this->decorate($container, (string) $arguments[0]);
-                if ($decorator !== null) {
-                    $calls[$index][1] = [$decorator];
-                }
+            if ($this->setsFormatter($definition) && !$this->hasOwnConfigurator($definition)) {
+                $definition->setConfigurator([
+                    new Definition(
+                        TraceContextFormatterConfigurator::class,
+                        $definition->getConfigurator() === null ? [] : [$definition->getConfigurator()],
+                    ),
+                    '__invoke',
+                ]);
             }
-            $definition->setMethodCalls($calls);
         }
     }
 
-    private function decorate(ContainerBuilder $container, string $id): ?Reference
+    private function setsFormatter(Definition $definition): bool
     {
-        if (!$container->hasDefinition($id) && !$container->hasAlias($id)) {
-            return null;
+        /** @var list<array{0: string, 1: array<mixed>}> $calls */
+        $calls = $definition->getMethodCalls();
+        foreach ($calls as [$method]) {
+            if ($method === 'setFormatter') {
+                return true;
+            }
         }
 
-        $class = $container->getParameterBag()->resolveValue($container->findDefinition($id)->getClass());
-        if (!is_string($class) || !is_a($class, JsonFormatter::class, true)) {
-            return null;
-        }
+        return false;
+    }
 
-        $decoratorId = 'keboola_open_telemetry.trace_context_formatter.' . $id;
-        if (!$container->hasDefinition($decoratorId)) {
-            $container->register($decoratorId, TraceContextFormatter::class)
-                ->setArguments([new Reference($id)])
-                ->setPublic(false);
-        }
+    private function hasOwnConfigurator(Definition $definition): bool
+    {
+        $configurator = $definition->getConfigurator();
 
-        return new Reference($decoratorId);
+        return is_array($configurator)
+            && $configurator[0] instanceof Definition
+            && $configurator[0]->getClass() === TraceContextFormatterConfigurator::class;
     }
 }

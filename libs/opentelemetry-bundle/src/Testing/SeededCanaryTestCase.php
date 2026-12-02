@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Testing;
 
 use InvalidArgumentException;
+use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
 use LogicException;
 use Opentelemetry\Proto\Collector\Trace\V1\ExportTraceServiceRequest;
 use PHPUnit\Framework\Attributes\After;
@@ -75,6 +76,8 @@ abstract class SeededCanaryTestCase extends TestCase
             'OTEL_TRACES_SAMPLER' => 'always_on',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $url,
             'OTEL_PHP_LOG_DESTINATION' => 'stderr',
+            // a test that passes with redaction off proves nothing
+            'KBC_OTEL_REDACTION' => 'on',
             // Composer sets it for its scripts, such as `composer tests`, and the SDK does not start with it
             'COMPOSER_DEV_MODE' => '0',
         ];
@@ -91,7 +94,8 @@ abstract class SeededCanaryTestCase extends TestCase
 
     /**
      * Runs PHP in a new process and waits for its end. The process gets the environment of this one without its
-     * `OTEL_*` variables, then telemetryEnvironment(), then $environment. Its output counts as logs.
+     * `OTEL_*` variables, then telemetryEnvironment(), then $environment. `KBC_OTEL_REDACTION` is always `on`, so
+     * that a test cannot pass with redaction off. Its output counts as logs.
      *
      * @param list<string> $arguments of the `php` command, such as `['bin/console', 'app:import']`
      * @param array<string, string> $environment
@@ -107,7 +111,8 @@ abstract class SeededCanaryTestCase extends TestCase
             [1 => ['pipe', 'w'], 2 => $errorFile],
             $pipes,
             null,
-            $environment + $this->telemetryEnvironment() + self::environmentWithoutOtelSettings(),
+            ['KBC_OTEL_REDACTION' => 'on'] + $environment + $this->telemetryEnvironment()
+                + self::environmentWithoutOtelSettings(),
         );
         if ($process === false) {
             throw new RuntimeException('Cannot start PHP');
@@ -176,7 +181,7 @@ abstract class SeededCanaryTestCase extends TestCase
     /**
      * Fails when a canary is in anything that was exported: spans with their resources and scopes, metrics and
      * log records. It also fails when no span arrived, and when a collected log has an error of OpenTelemetry,
-     * such as a failed export, as such a test proves nothing.
+     * such as a failed export, or the warning that redaction is off, as such a test proves nothing.
      *
      * Call it after the processes have ended, or have exported what they hold.
      *
@@ -201,6 +206,10 @@ abstract class SeededCanaryTestCase extends TestCase
                     . '"%s" in its logs',
                     self::SDK_ERROR,
                 ),
+            );
+            self::assertFalse(
+                str_contains($log, RedactingSpanExporter::OFF_WARNING),
+                'A process ran with redaction off, so this test proves nothing about redaction',
             );
         }
 
@@ -292,7 +301,8 @@ abstract class SeededCanaryTestCase extends TestCase
         // one of them, such as a limit on the length of values, could hide a leak
         return array_filter(
             getenv(),
-            static fn(string $name): bool => !str_starts_with($name, 'OTEL_'),
+            static fn(string $name): bool => !str_starts_with($name, 'OTEL_')
+                && $name !== 'KBC_OTEL_REDACTION',
             ARRAY_FILTER_USE_KEY,
         );
     }

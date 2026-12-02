@@ -22,6 +22,9 @@ class ConfigurationTest extends TestCase
                     'enabled' => true,
                     'propagation' => true,
                 ],
+                'console' => [
+                    'untraced_commands' => ['messenger:consume', 'cache:*', 'assets:*'],
+                ],
                 'logs' => [
                     'processor' => true,
                     'decorate_json_formatter' => true,
@@ -44,6 +47,9 @@ class ConfigurationTest extends TestCase
                 'enabled' => false,
                 'propagation' => false,
             ],
+            'console' => [
+                'untraced_commands' => ['app:daemon', 'app:worker-*'],
+            ],
             'logs' => [
                 'processor' => false,
                 'decorate_json_formatter' => false,
@@ -51,6 +57,21 @@ class ConfigurationTest extends TestCase
         ];
 
         self::assertSame($config, $this->process($config));
+    }
+
+    public function testTheListOfUntracedCommandsIsReplacedNotExtended(): void
+    {
+        $first = ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['app:one']]];
+        $second = ['console' => ['untraced_commands' => ['app:two']]];
+
+        self::assertSame(['app:two'], $this->untracedCommands($this->process($first, $second)));
+    }
+
+    public function testTheListOfUntracedCommandsCanBeEmpty(): void
+    {
+        $config = ['app_name' => 'my-app', 'console' => ['untraced_commands' => []]];
+
+        self::assertSame([], $this->untracedCommands($this->process($config)));
     }
 
     public static function invalidConfigProvider(): Generator
@@ -92,6 +113,20 @@ class ConfigurationTest extends TestCase
                 'expectedMessage' => 'app_name ' . json_encode($name) . $format,
             ];
         }
+        yield 'untraced_commands that is not a list' => [
+            'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => 'cache:*']],
+            'expectedMessage' => 'Invalid type for path "keboola_open_telemetry.console.untraced_commands"',
+        ];
+        foreach (['an int' => 123, 'a bool' => true, 'a float' => 1.5] as $case => $value) {
+            yield 'untraced_commands with ' . $case => [
+                'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => [$value]]],
+                'expectedMessage' => 'untraced_commands must hold strings',
+            ];
+        }
+        yield 'untraced_commands with an empty pattern' => [
+            'config' => ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['']]],
+            'expectedMessage' => 'keboola_open_telemetry.console.untraced_commands',
+        ];
         yield 'unknown key' => [
             'config' => ['app_name' => 'my-app', 'tracing' => true],
             'expectedMessage' => 'Unrecognized option "tracing"',
@@ -131,5 +166,17 @@ class ConfigurationTest extends TestCase
     private function process(array ...$configs): array
     {
         return (new Processor())->processConfiguration(new Configuration(), $configs);
+    }
+
+    /**
+     * @param array<mixed> $config
+     * @return mixed
+     */
+    private function untracedCommands(array $config): mixed
+    {
+        $console = $config['console'];
+        assert(is_array($console));
+
+        return $console['untraced_commands'];
     }
 }

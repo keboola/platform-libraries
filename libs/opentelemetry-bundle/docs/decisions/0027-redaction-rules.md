@@ -11,6 +11,18 @@ The span exporters `otlp`, `console` and `otlp/stdout` of the package redact eve
 is a permanent part of the package. A span that cannot be processed is dropped, and a text that cannot be processed
 is replaced by `[redacted]`.
 
+**One switch, for local debugging only:** `KBC_OTEL_REDACTION` (`on` by default, the forms of
+record [0028](0028-package-owns-its-otel-defaults.md)) turns it off. It is read once, when Composer loads the package. A
+`.env` file that loads later, and `putenv()`, do not count: the SDK builds its exporter on first use, after Symfony
+Dotenv has filled `$_SERVER`, so a `.env` line could otherwise turn redaction off in a deployment while the canary
+tests pass. Off, the three exporters hand the spans on as they are: no span rule, no resource rule, no trace state
+rule. Nothing else changes. The package then logs a warning when it builds the exporter, once for each process or each
+request, "redaction is off: secrets in URLs, SQL, headers and error messages are exported". It is a log of
+OpenTelemetry, so `OTEL_LOG_LEVEL=error` and `OTEL_PHP_LOG_DESTINATION=none` hide it. An invalid value warns and
+leaves redaction on. The canary helper of the package starts its processes with the switch on and drops an inherited
+value, and `assertNoCanaryExported()` fails when a collected log holds the warning, so a test of a service cannot pass
+with redaction off.
+
 "Text" means the span name, the status description, event names, and the string values of span, event and link
 attributes, arrays included.
 
@@ -144,8 +156,22 @@ Costs:
 - `OTEL_CONFIG_FILE` is **not supported**: file based configuration does not use the factory of the package (not
   tested). The package logs a warning.
 
+## Why the switch exists
+
+- A developer who looks for a bug in a trace needs the real URL, statement or message. The alternative is a patched
+  copy of the package, which is how redaction ends up off by accident.
+- It is a setting of the environment like the breaker, read in the SDK layer when Composer loads the package, so it
+  works in every run mode and needs no container.
+- It must not be quiet: the warning says what leaves the service, and the README says it is not for deployments.
+  The package cannot tell a laptop from a deployment, so it does not try to.
+- The canary tests exist to prove that redaction works. A switch that could turn it off in them would let a test pass
+  for the wrong reason, so the helper forces it on.
+
 ## Alternatives rejected
 
+- **A configuration setting of the bundle:** the exporter is built by the SDK, before and without the container.
+  Plain scripts have no container.
+- **No switch:** see above.
 - **Redaction in the collector only:** the secret has then already left the service.
 - **Redaction per service:** each service would have to find the same cases.
 - **One regular expression after the other over a statement:** a quote of one kind inside a string of another kind

@@ -85,4 +85,48 @@ class SwitchesTest extends TestCase
         self::assertCount(1, $this->log->records);
         self::assertStringContainsString(self::NAME, (string) json_encode($this->log->records[0]));
     }
+
+    public static function positiveIntegerProvider(): Generator
+    {
+        yield 'plain' => ['2', 2];
+        yield 'with spaces around' => [' 45 ', 45];
+        yield 'large' => ['3600', 3600];
+    }
+
+    #[DataProvider('positiveIntegerProvider')]
+    public function testReadsAPositiveInteger(string $value, int $expected): void
+    {
+        $this->setEnvironment(self::NAME, $value);
+
+        self::assertSame($expected, Switches::positiveInteger(self::NAME, 30, 3600));
+        self::assertSame([], $this->log->records);
+    }
+
+    public function testAPositiveIntegerUsesTheDefaultWithoutAValue(): void
+    {
+        self::assertSame(30, Switches::positiveInteger(self::NAME, 30, 3600));
+        $this->setEnvironment(self::NAME, '');
+        self::assertSame(30, Switches::positiveInteger(self::NAME, 30, 3600));
+        self::assertSame([], $this->log->records);
+    }
+
+    public static function invalidIntegerProvider(): Generator
+    {
+        $invalid = ['0', '-5', '1.5', 'abc', '1e3', '10s', '+0', '3601', '9223372036', '10000000000'];
+        foreach ([...$invalid, '99999999999999999999'] as $value) {
+            yield 'value ' . $value => [$value];
+        }
+    }
+
+    #[DataProvider('invalidIntegerProvider')]
+    public function testAnInvalidPositiveIntegerUsesTheDefaultAndWarnsOnce(string $value): void
+    {
+        $this->setEnvironment(self::NAME, $value);
+
+        self::assertSame(30, Switches::positiveInteger(self::NAME, 30, 3600));
+        self::assertSame(30, Switches::positiveInteger(self::NAME, 30, 3600));
+
+        self::assertCount(1, $this->log->records);
+        self::assertStringContainsString(self::NAME, (string) json_encode($this->log->records[0]));
+    }
 }

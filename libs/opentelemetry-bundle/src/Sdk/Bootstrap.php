@@ -52,6 +52,7 @@ class Bootstrap
         }
 
         CompositeResolver::instance()->addResolver(new PackageDefaults());
+        ExportSettings::read();
         self::registerSpanSuppression();
         // each replaces the factory of the SDK or exporter-otlp, whichever of the two registers first
         Registry::registerSpanExporterFactory('otlp', OtlpSpanExporterFactory::class, true);

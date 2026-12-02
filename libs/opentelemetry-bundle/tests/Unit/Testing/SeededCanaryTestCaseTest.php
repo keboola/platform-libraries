@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Testing;
 use Closure;
 use Generator;
 use InvalidArgumentException;
+use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
 use Keboola\OpenTelemetryBundle\Testing\PhpRun;
 use Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase;
 use LogicException;
@@ -35,6 +36,39 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         self::assertSame('done', $run->output);
         self::assertSame(['probe span'], $this->exportedSpanNames());
         $this->assertNoCanaryExported();
+    }
+
+    public function testForcesRedactionOnWhateverTheEnvironmentSays(): void
+    {
+        $inherited = getenv('KBC_OTEL_REDACTION');
+        putenv('KBC_OTEL_REDACTION=off');
+        try {
+            $inheritedRun = $this->probe('url', $this->canary('inherited'));
+            $givenRun = $this->probe('url', $this->canary('given'), ['KBC_OTEL_REDACTION' => 'off']);
+        } finally {
+            putenv($inherited === false ? 'KBC_OTEL_REDACTION' : 'KBC_OTEL_REDACTION=' . $inherited);
+        }
+
+        self::assertSame(0, $inheritedRun->exitCode, $inheritedRun->errorOutput);
+        self::assertSame(0, $givenRun->exitCode, $givenRun->errorOutput);
+        self::assertStringNotContainsString('redaction is off', $inheritedRun->errorOutput . $givenRun->errorOutput);
+        $this->assertNoCanaryExported();
+    }
+
+    public function testTelemetryEnvironmentForcesRedactionOn(): void
+    {
+        self::assertSame('on', $this->telemetryEnvironment()['KBC_OTEL_REDACTION']);
+    }
+
+    public function testFailsWhenALogSaysThatRedactionWasOff(): void
+    {
+        $this->probe('url', $this->canary('webhook'));
+        $this->collectLog('[warning] KBC_OTEL_REDACTION is off, so ' . RedactingSpanExporter::OFF_WARNING);
+
+        self::assertStringContainsString(
+            'ran with redaction off',
+            $this->failureOf(fn() => $this->assertNoCanaryExported()),
+        );
     }
 
     public static function exportedPlaceProvider(): Generator

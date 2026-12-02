@@ -45,8 +45,14 @@ class ConsoleTracer implements EventSubscriberInterface
     /** @var list<TracedCommand> the commands that are running, the innermost last */
     private array $running = [];
 
-    public function __construct(private readonly TracerProviderInterface $tracerProvider)
-    {
+    /**
+     * @param list<string> $untracedCommands names or `*` patterns of the commands that get no root span while
+     *     the switch is unset
+     */
+    public function __construct(
+        private readonly TracerProviderInterface $tracerProvider,
+        private readonly array $untracedCommands = [],
+    ) {
     }
 
     public static function getSubscribedEvents(): array
@@ -170,7 +176,7 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
-        $isUntraced = getenv('RR_MODE') !== false || !$this->isSwitchedOn();
+        $isUntraced = getenv('RR_MODE') !== false || !$this->isTraced($name);
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {
@@ -196,14 +202,28 @@ class ConsoleTracer implements EventSubscriberInterface
         return new TracedCommand($command, $span, true, $this->activate($span->storeInContext(Context::getCurrent())));
     }
 
-    private function isSwitchedOn(): bool
+    // the switch wins over the list: on traces every command, off none
+    private function isTraced(string $name): bool
     {
         try {
-            return Switches::isOn(self::SWITCH_VARIABLE, true);
+            $switch = Switches::get(self::SWITCH_VARIABLE);
         } catch (Throwable) {
-            // tracing is best effort: no command may fail on it
-            return true;
+            // tracing is best effort: no command may fail on it, and the list still decides
+            return !$this->isListedAsUntraced($name);
         }
+
+        return $switch ?? !$this->isListedAsUntraced($name);
+    }
+
+    private function isListedAsUntraced(string $name): bool
+    {
+        foreach ($this->untracedCommands as $pattern) {
+            if (fnmatch($pattern, $name)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // not Context::activate(): while assertions are on, its scopes report any other order of detaching as an error,

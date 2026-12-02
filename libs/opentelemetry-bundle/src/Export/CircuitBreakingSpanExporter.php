@@ -12,13 +12,15 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use Throwable;
 
 /**
- * Drops spans without calling the wrapped exporter for a while after an export failed (record 0012).
+ * Drops spans without calling the wrapped exporter for a pause after an export failed (record 0012).
  */
 class CircuitBreakingSpanExporter implements SpanExporterInterface
 {
     public const SHARED_STATE_KEY = 'keboola.opentelemetry.span_export_paused_until';
 
-    private const COOL_DOWN_NANOS = 30 * 1_000_000_000;
+    public const DEFAULT_PAUSE_SECONDS = 30;
+
+    private readonly int $pauseNanos;
 
     /** @var Closure(): int monotonic time in nanoseconds */
     private readonly Closure $nanoTime;
@@ -33,8 +35,10 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
      */
     public function __construct(
         private readonly SpanExporterInterface $exporter,
+        int $pauseSeconds = self::DEFAULT_PAUSE_SECONDS,
         ?Closure $nanoTime = null,
     ) {
+        $this->pauseNanos = $pauseSeconds * 1_000_000_000;
         $this->nanoTime = $nanoTime ?? static fn(): int => (int) hrtime(true);
     }
 
@@ -103,7 +107,7 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
 
         // Whoever moves the expired pause on first probes. The others stay paused until the probe ends,
         // so they do not all wait for the timeout.
-        $this->probing = apcu_cas(self::SHARED_STATE_KEY, $sharedPausedUntil, $now + self::COOL_DOWN_NANOS);
+        $this->probing = apcu_cas(self::SHARED_STATE_KEY, $sharedPausedUntil, $now + $this->pauseNanos);
 
         return !$this->probing;
     }
@@ -111,7 +115,7 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
     private function pause(): void
     {
         $this->probing = false;
-        $this->pausedUntil = ($this->nanoTime)() + self::COOL_DOWN_NANOS;
+        $this->pausedUntil = ($this->nanoTime)() + $this->pauseNanos;
 
         if ($this->isSharedStateAvailable()) {
             // No TTL: an expired entry is what tells the next exporter that a probe is due.

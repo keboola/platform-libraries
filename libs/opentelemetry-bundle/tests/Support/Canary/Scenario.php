@@ -159,19 +159,19 @@ class Scenario
         $job->report(
             $this->url('report', 'attribute'),
             sprintf("SELECT '%s'", Canaries::get('attribute.sql')),
-            'kbc_sapi_' . Canaries::get('attribute.token'),
+            Canaries::tokens('attribute'),
             Canaries::get('attribute.plain'),
         );
         $job->step(
             sprintf(
-                'step %s kbc_sapi_%s %s',
+                'step %s %s %s',
                 $this->url('step', 'name'),
-                Canaries::get('name.token'),
+                Canaries::tokens('name'),
                 Canaries::get('name.plain'),
             ),
             [
                 'my-app.target' => $this->url('step', 'traced'),
-                'my-app.token' => 'kbc_sapi_' . Canaries::get('traced.token'),
+                'my-app.token' => Canaries::tokens('traced'),
                 'db.query.text' => sprintf("SELECT '%s'", Canaries::get('traced.sql')),
                 'my-app.note' => Canaries::get('traced.plain'),
             ],
@@ -188,9 +188,9 @@ class Scenario
             ->addLink($linked, ['my-app.url' => $this->url('link', 'link')])
             ->startSpan();
         $span->addEvent(sprintf(
-            'sent %s kbc_sapi_%s',
+            'sent %s %s',
             $this->url('event', 'event'),
-            Canaries::get('event.token'),
+            Canaries::tokens('event'),
         ));
         $span->end();
     }
@@ -210,9 +210,9 @@ class Scenario
             $connection->insert('canary', ['email' => Canaries::get('db.final')]);
         } catch (Throwable $e) {
             throw new RuntimeException(sprintf(
-                'Import from %s with kbc_sapi_%s failed for %s',
+                'Import from %s with %s failed for %s',
                 $this->url('import', 'exception'),
-                Canaries::get('exception.token'),
+                Canaries::tokens('exception'),
                 Canaries::get('exception.plain'),
             ), 0, $e);
         }

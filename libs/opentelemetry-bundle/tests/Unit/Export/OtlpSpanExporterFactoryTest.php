@@ -79,4 +79,63 @@ class OtlpSpanExporterFactoryTest extends TestCase
         self::assertLessThan($first + 0.05, $both);
         self::assertSame(1, $server->countConnections());
     }
+
+    public function testWithTheBreakerOffEveryExportWaitsForAStalledCollector(): void
+    {
+        $server = new StalledServer();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
+        $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER', 'off');
+        Logging::setLogWriter(new ArrayLogWriter());
+        $recorder = new SpanRecorder();
+        $recorder->span('work')->startSpan()->end();
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        $start = hrtime(true);
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        $both = (hrtime(true) - $start) / 1_000_000_000;
+
+        self::assertSame(2, $server->countConnections());
+        // the bounded transport still applies: 200 ms each, no retries
+        self::assertGreaterThanOrEqual(0.38, $both);
+        self::assertLessThan(0.9, $both);
+    }
+
+    public function testThePauseComesFromTheEnvironment(): void
+    {
+        $server = new StalledServer();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
+        $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER_PAUSE', '1');
+        Logging::setLogWriter(new ArrayLogWriter());
+        $recorder = new SpanRecorder();
+        $recorder->span('work')->startSpan()->end();
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        self::assertSame(1, $server->countConnections());
+
+        usleep(1_100_000);
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        self::assertSame(1, $server->countConnections());
+    }
+
+    public function testAnInvalidPauseWarnsAndKeepsThe30SecondDefault(): void
+    {
+        $server = new StalledServer();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
+        $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER_PAUSE', 'soon');
+        $log = new ArrayLogWriter();
+        Logging::setLogWriter($log);
+        $recorder = new SpanRecorder();
+        $recorder->span('work')->startSpan()->end();
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        usleep(300_000);
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+
+        self::assertSame(1, $server->countConnections());
+        self::assertStringContainsString('KBC_OTEL_EXPORT_BREAKER_PAUSE', (string) json_encode($log->records));
+    }
 }

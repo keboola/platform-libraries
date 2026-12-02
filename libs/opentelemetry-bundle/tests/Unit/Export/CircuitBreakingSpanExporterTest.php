@@ -70,6 +70,25 @@ class CircuitBreakingSpanExporterTest extends TestCase
         self::assertSame(5, $inner->calls);
     }
 
+    public function testThePauseIsConfigurable(): void
+    {
+        $inner = new ScriptedSpanExporter([false, true]);
+        $exporter = new CircuitBreakingSpanExporter(
+            $inner,
+            pauseSeconds: 2,
+            nanoTime: Closure::fromCallable(fn (): int => $this->now),
+        );
+
+        self::assertFalse($exporter->export([])->await());
+        $this->now = self::SECOND;
+        self::assertFalse($exporter->export([])->await());
+        self::assertSame(1, $inner->calls);
+
+        $this->now = 2 * self::SECOND;
+        self::assertTrue($exporter->export([])->await());
+        self::assertSame(2, $inner->calls);
+    }
+
     public static function exceptionProvider(): Generator
     {
         yield 'failed future' => [false];

@@ -1,4 +1,4 @@
-# 0017. A root span for every console command, with one switch per deployment
+# 0017. A root span for console commands, with a list of exceptions and one switch per deployment
 
 ## Context
 
@@ -7,23 +7,32 @@ HTTP call of a cron job is a trace of its own. A root span does harm over a cons
 its work into one trace. Some processes have a root span already, started before the application runs.
 
 Whether a command is a job or a daemon depends on how it is deployed, and one image often runs as several
-deployments.
+deployments. Some commands are never worth a trace of their own: the consumer of Messenger, whose messages have
+traces already, and the housekeeping of a build or a deployment.
 
 ## Decision
 
-The bundle starts a `SERVER` span for every console command, named by the name of the command (never by an alias or
-by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.console`. No command is special:
-`messenger:consume`, `cache:*` and `assets:*` get one too. It starts none:
+The bundle starts a `SERVER` span for a console command, named by the name of the command (never by an alias or
+by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.console`. It starts none:
 
-1. while the switch `KBC_OTEL_TRACE_CLI` is off;
-2. while the environment has `RR_MODE`, which RoadRunner sets for its workers
-   (record [0018](0018-roadrunner-unit-per-request.md)), whatever the switch says;
-3. while a valid span is current, so there is never a second root. This covers a command that another command runs.
+1. while the environment has `RR_MODE`, which RoadRunner sets for its workers
+   (record [0018](0018-roadrunner-unit-per-request.md)), whatever the switch and the list say;
+2. while the switch `KBC_OTEL_TRACE_CLI` is off;
+3. while the switch is unset and the command is in the list `console.untraced_commands`;
+4. while a valid span is current, so there is never a second root. This covers a command that another command runs.
 
-The switch is on by default. It is read when each command starts, from the environment or php.ini, in the forms of
-record [0028](0028-package-owns-its-otel-defaults.md). **The deployment of a consumer or another daemon turns it
-off.** When the switch cannot be read, the command gets a root: no command fails on it. The bundle has no setting
-for the console tracer, and registers it whenever `symfony/console` is installed.
+**The switch wins over the list:** unset, the list decides; `on` traces every command, also those of the list; `off`
+traces none. The list is a setting of the bundle, `keboola_open_telemetry.console.untraced_commands`: names of
+commands, where `*` stands for any characters (`fnmatch`), matched against the name of the command, not an alias.
+The default is `['messenger:consume', 'cache:*', 'assets:*']`. A list in the configuration replaces the default, also
+when it comes from several files, and `[]` leaves no command out. The setting is read when the container is built,
+so an environment variable cannot set it (the same rule as for the other settings of the bundle).
+
+The switch is read when each command starts, from the environment or php.ini, in the forms of
+record [0028](0028-package-owns-its-otel-defaults.md). A value that is not a boolean counts as unset, with one
+warning. **The deployment of a daemon that is not in the list sets the switch to off.** When the switch cannot be
+read, the command gets a root: no command fails on it. The bundle registers the tracer whenever `symfony/console` is
+installed.
 
 The span gets `process.exit.code` and the exception of the command. Its status is ERROR when the exit code is not 0,
 with the message of the exception, or `Exit code <code>` without one. A signal changes the status as described in
@@ -36,7 +45,7 @@ the local root span, and records no exception event there. A local root span of 
 exit code and no status from the command; only a signal marks it, as above. It is never renamed
 (record [0006](0006-span-ownership-and-naming.md)).
 
-**For a command without a root by rule 1 or 2**, a signal is the normal way to stop. It sets no status, on no span,
+**For a command without a root by rule 1, 2 or 3**, a signal is the normal way to stop. It sets no status, on no span,
 and the exit code of a command that a signal ended counts as success. The same holds for the commands that it runs.
 Any other exit code but 0 still fails the span of the process.
 
@@ -45,9 +54,16 @@ when detaching fails. The tracer flushes nothing: the SDK exports when the proce
 
 ## Why
 
-- Tracing every command, and listing the exceptions, needs no setup for a job and misses no new one.
-- One switch lets each deployment of an image decide, without a rebuild: on for a cron job, off for a consumer.
-  `DD_TRACE_CLI_ENABLED` of dd-trace-php switches in the same place.
+- Tracing every command except a list needs no setup for a job and misses no new one. The default list holds what
+  is noise or a daemon in every service, so the common deployments set nothing.
+- The list is configuration, so a service adds its own daemons in one file and can replace the whole list.
+- One switch lets each deployment of an image overrule the list, without a rebuild: `on` where a command of the list
+  is wanted, `off` for a daemon that the list does not know. `DD_TRACE_CLI_ENABLED` of dd-trace-php switches in the
+  same place.
+- `on` is safe for `messenger:consume`: the Messenger layer gives each message without a trace context a trace of
+  its own, so the messages do not join the trace of the command (record
+  [0019](0019-messenger-trace-context-in-headers.md)). A test consumes three messages without headers with the
+  switch on, and gets three traces.
 - A test runs a real command in its own process and receives its spans at an OTLP endpoint: the root and its child
   arrive without any flush by the tracer, also when a signal ends the process.
 - Symfony Console handles SIGINT, SIGTERM, SIGUSR1 and SIGUSR2 (and more in later versions) when `pcntl` is loaded,
@@ -62,12 +78,14 @@ when detaching fails. The tracer flushes nothing: the SDK exports when the proce
 
 Limits:
 
-- **A daemon whose deployment leaves the switch on has one span over its whole life.** The work that it does joins
+- **A daemon that is not in the list, with the switch not off, has one span over its whole life.** The work that it does joins
   that trace, also each [unit of work](0018-roadrunner-unit-per-request.md) of a loop of its own. Only a Messenger
   worker keeps its work out of it (record [0019](0019-messenger-trace-context-in-headers.md)). Stopped by a signal,
   the span of such a daemon is ERROR.
 - With the switch off, no command of the process gets a root, also not those that a daemon runs. A process that
   inherits the environment inherits the switch.
+- A list that misses a daemon, or a pattern that is too wide, changes what is traced without a warning. The list
+  holds the names of commands, not their aliases.
 - php.ini reads an unquoted `off`, `false` or `no` as an empty value, which leaves the switch on, with a warning.
   Quote the word there, or write `0`.
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.
@@ -86,14 +104,14 @@ Limits:
 
 ## Alternatives rejected
 
-- **Lists of commands without a root** (`messenger:consume`, `cache:*` and `assets:*` built in, and a bundle setting
-  for the daemons of a service): the container holds the lists, so two deployments of one image cannot differ without
-  another build; a daemon that nobody listed puts all its work into one trace; and which commands are noise differs
-  between services.
-- **A bundle setting beside the switch** (`console.enabled`): two ways to do one thing, and the setting is fixed
-  when the container is built. An image that has to be off everywhere sets the variable.
-- **`messenger:consume` without a root by itself:** a rule for one kind of daemon. The switch covers all of them, and
-  the Messenger layer protects the messages of a consumer that forgot it.
+- **Lists built into the package only:** a service could not add its own daemons, nor remove a command. The list is
+  therefore a setting, with the common commands as its default.
+- **A list without a switch:** two deployments of one image could not differ without another build, and an unlisted
+  daemon would put all its work into one trace. The switch stays above the list.
+- **A bundle setting that turns tracing on or off** (`console.enabled`): two ways to do one thing, and the setting
+  is fixed when the container is built. An image that has to be off everywhere sets the variable.
+- **`messenger:consume` without a root by a rule of the code:** the same result as the default list, but it cannot be
+  replaced. The list can, and the Messenger layer still protects the messages when a deployment turns the switch on.
 - **A list of traced commands, such as `app:*`:** each service would have to configure it, and a new command is
   silently untraced.
 - **The transaction span of the SDK:** it is named after the script, does not record the error of the command, and

@@ -33,6 +33,7 @@ class KeboolaOpenTelemetryExtension extends Extension
         'app_name',
         'messenger.enabled',
         'messenger.propagation',
+        'console.untraced_commands',
         'logs.processor',
         'logs.swap_json_formatter',
     ];
@@ -52,23 +53,27 @@ class KeboolaOpenTelemetryExtension extends Extension
          * @var array{
          *     app_name: string,
          *     messenger: array{enabled: bool, propagation: bool},
+         *     console: array{untraced_commands: list<string>},
          *     logs: array{processor: bool, swap_json_formatter: bool},
          * } $config
          */
         $config = $this->processConfiguration(new Configuration(), $configs);
 
         $this->registerServices($config['app_name'], $container);
-        $this->registerConsole($container);
+        $this->registerConsole($config['console'], $container);
         $this->registerMessenger($config['messenger'], $container);
         $this->registerLogs($config['logs'], $container);
     }
 
-    private function registerConsole(ContainerBuilder $container): void
+    /**
+     * @param array{untraced_commands: list<string>} $config
+     */
+    private function registerConsole(array $config, ContainerBuilder $container): void
     {
         // symfony/console is optional
         if (class_exists(ConsoleEvents::class)) {
             $container->register('keboola_open_telemetry.console_tracer', ConsoleTracer::class)
-                ->setArguments([$this->globalTracerProvider()])
+                ->setArguments([$this->globalTracerProvider(), $config['untraced_commands']])
                 ->addTag('kernel.event_subscriber');
         }
     }

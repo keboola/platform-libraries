@@ -13,6 +13,8 @@ class Configuration implements ConfigurationInterface
 {
     public const DEFAULT_APP_NAME = '%app_name%';
 
+    public const DEFAULT_UNTRACED_COMMANDS = ['messenger:consume', 'cache:*', 'assets:*'];
+
     public function getConfigTreeBuilder(): TreeBuilder
     {
         $treeBuilder = new TreeBuilder('keboola_open_telemetry');
@@ -51,6 +53,16 @@ class Configuration implements ConfigurationInterface
                     ->children()
                         ->booleanNode('enabled')->defaultTrue()->end()
                         ->booleanNode('propagation')->defaultTrue()->end()
+                    ->end()
+                ->end()
+                ->arrayNode('console')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->arrayNode('untraced_commands')
+                            ->performNoDeepMerging()
+                            ->defaultValue(self::DEFAULT_UNTRACED_COMMANDS)
+                            ->scalarPrototype()->cannotBeEmpty()->end()
+                        ->end()
                     ->end()
                 ->end()
                 ->arrayNode('logs')

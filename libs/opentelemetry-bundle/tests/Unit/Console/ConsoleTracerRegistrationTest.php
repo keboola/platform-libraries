@@ -47,7 +47,8 @@ class ConsoleTracerRegistrationTest extends TestCase
 
     public static function switchProvider(): Generator
     {
-        yield 'nothing set' => [null, ['app:report', 'messenger:consume']];
+        yield 'nothing set' => [null, ['app:report']];
+        yield 'switched on' => ['on', ['app:report', 'messenger:consume', 'cache:clear', 'assets:install']];
         yield 'switched off' => ['off', []];
     }
 
@@ -57,7 +58,30 @@ class ConsoleTracerRegistrationTest extends TestCase
     #[DataProvider('switchProvider')]
     public function testTracesTheCommandsOfAnApplication(?string $switch, array $traced): void
     {
-        $kernel = new ConsoleTestKernel(['app_name' => 'my-app'], $this->workDir);
+        $this->traceCommands(['app_name' => 'my-app'], $switch, $traced);
+    }
+
+    public function testTheListOfUntracedCommandsComesFromTheConfig(): void
+    {
+        $config = ['app_name' => 'my-app', 'console' => ['untraced_commands' => ['app:*']]];
+
+        $this->traceCommands($config, null, ['messenger:consume', 'cache:clear', 'assets:install']);
+    }
+
+    public function testAnEmptyListUntracesNothing(): void
+    {
+        $config = ['app_name' => 'my-app', 'console' => ['untraced_commands' => []]];
+
+        $this->traceCommands($config, null, ['app:report', 'messenger:consume', 'cache:clear', 'assets:install']);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @param list<string> $traced
+     */
+    private function traceCommands(array $config, ?string $switch, array $traced): void
+    {
+        $kernel = new ConsoleTestKernel($config, $this->workDir);
         $kernel->boot();
         // after the container is built, which therefore cannot hold the value
         if ($switch !== null) {
@@ -70,7 +94,7 @@ class ConsoleTracerRegistrationTest extends TestCase
         $application->setAutoExit(false);
         $application->setSignalsToDispatchEvent();
 
-        foreach (['app:report', 'messenger:consume'] as $name) {
+        foreach (['app:report', 'messenger:consume', 'cache:clear', 'assets:install'] as $name) {
             $command = new Command($name);
             $command->setCode(static fn(): int => 0);
             $application->addCommands([$command]);

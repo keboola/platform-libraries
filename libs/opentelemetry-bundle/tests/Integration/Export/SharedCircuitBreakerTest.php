@@ -81,8 +81,33 @@ class SharedCircuitBreakerTest extends TestCase
         self::assertSame(0, $other->calls);
     }
 
-    private function createBreaker(ScriptedSpanExporter $inner): CircuitBreakingSpanExporter
+    public function testTheSharedPauseUsesThePauseOfTheExporter(): void
     {
-        return new CircuitBreakingSpanExporter($inner, nanoTime: Closure::fromCallable(fn (): int => $this->now));
+        self::assertFalse($this->createBreaker(new ScriptedSpanExporter([false]), 2)->export([])->await());
+
+        $this->now = self::SECOND;
+        $early = new ScriptedSpanExporter([true]);
+        self::assertFalse($this->createBreaker($early, 2)->export([])->await());
+        self::assertSame(0, $early->calls);
+
+        $this->now = 2 * self::SECOND;
+        $probing = new ScriptedSpanExporter([false]);
+        self::assertFalse($this->createBreaker($probing, 2)->export([])->await());
+        self::assertSame(1, $probing->calls);
+
+        // the failed probe paused again for 2 s, not for 30 s
+        $this->now = 4 * self::SECOND;
+        $after = new ScriptedSpanExporter([true]);
+        self::assertTrue($this->createBreaker($after, 2)->export([])->await());
+        self::assertSame(1, $after->calls);
+    }
+
+    private function createBreaker(ScriptedSpanExporter $inner, int $pauseSeconds = 30): CircuitBreakingSpanExporter
+    {
+        return new CircuitBreakingSpanExporter(
+            $inner,
+            pauseSeconds: $pauseSeconds,
+            nanoTime: Closure::fromCallable(fn (): int => $this->now),
+        );
     }
 }

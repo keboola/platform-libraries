@@ -23,8 +23,12 @@ each, as a way out for one service.
 | `OTEL_LOGS_EXPORTER` | `none` | the same; services write their logs elsewhere |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` | records [0022](0022-auto-pdo-picked-auto-doctrine-blocked.md) and [0023](0023-drop-successful-pdo-helper-spans.md) |
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | `true` | record 0023 |
-| `KBC_OTEL_TRACE_CLI` | `true` | record [0017](0017-console-root-spans.md) |
+| `KBC_OTEL_TRACE_CLI` | unset: the list `console.untraced_commands` decides | record [0017](0017-console-root-spans.md) |
+| `KBC_OTEL_EXPORT_BREAKER` | `on` | record 0012 |
+| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | `30` seconds | record 0012 |
 
+- `KBC_OTEL_EXPORT_BREAKER_PAUSE` is a whole number above 0. Another value, `0` included, gives one warning for each
+  process, and the default.
 - The switches of the package are named `KBC_OTEL_*`. They accept `true`/`false`, `on`/`off`, `1`/`0` and
   `yes`/`no`, in any case, with or without spaces around. Another value gives one warning for each process, and the
   default. An empty value counts as unset; one in php.ini, which is what an unquoted `off` becomes there, gives a
@@ -52,8 +56,8 @@ What the package cannot set, so the deployment or the service has to:
 | PHP extensions, the instrumentation packages | they belong to the image and to the root `composer.json` |
 
 A deployment that sets one of the defaults of the first table overrides the package without notice. Deployment
-templates should not set them. The exception is `KBC_OTEL_TRACE_CLI`, which says what a deployment runs: the
-deployment of a consumer or another daemon turns it off.
+templates should not set them. The exception is `KBC_OTEL_TRACE_CLI`, which says what a deployment runs: it forces tracing of every command on,
+or of none.
 
 ## Why
 

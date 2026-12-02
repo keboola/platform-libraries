@@ -103,6 +103,12 @@ jobs:
     uses: ./.github/workflows/lib-messenger-bundle.yml
     secrets: inherit
 
+  opentelemetry-bundle:
+    needs: [detect-changes]
+    if: contains(needs.detect-changes.outputs.libs, '"opentelemetry-bundle"')
+    uses: ./.github/workflows/lib-opentelemetry-bundle.yml
+    secrets: inherit
+
   output-mapping:
     needs: [detect-changes]
     if: contains(needs.detect-changes.outputs.libs, '"output-mapping"')
@@ -195,6 +201,7 @@ jobs:
       - key-generator
       - logging-bundle
       - messenger-bundle
+      - opentelemetry-bundle
       - output-mapping
       - permission-checker
       - php-api-client-base

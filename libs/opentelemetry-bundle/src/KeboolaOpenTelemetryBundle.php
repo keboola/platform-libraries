@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle;
+
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\BuildWarningsPass;
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\DecorateJsonFormatterPass;
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerializersPass;
+use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
+use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\HttpKernel\Bundle\Bundle;
+
+class KeboolaOpenTelemetryBundle extends Bundle
+{
+    public function boot(): void
+    {
+        parent::boot();
+
+        // A container that was cached before the bundle was added has no such parameter. Booting it must not
+        // fail, so that cache:clear can build the new one.
+        if ($this->container?->hasParameter(KeboolaOpenTelemetryExtension::APP_NAME_PARAMETER) !== true) {
+            return;
+        }
+
+        /** @var string $appName */
+        $appName = $this->container->getParameter(KeboolaOpenTelemetryExtension::APP_NAME_PARAMETER);
+        Attr::setAppName($appName);
+    }
+
+    public function build(ContainerBuilder $container): void
+    {
+        parent::build($container);
+
+        $container->addCompilerPass(new BuildWarningsPass());
+        $container->addCompilerPass(new WrapMessengerSerializersPass());
+        // a child definition has no class before the optimization passes
+        $container->addCompilerPass(new DecorateJsonFormatterPass(), PassConfig::TYPE_BEFORE_REMOVING);
+    }
+}

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         cacheDirectory="/tmp/phpunit-opentelemetry-bundle"
+         defaultTestSuite="unit"
+         failOnDeprecation="true"
+         failOnRisky="true"
+         failOnWarning="true">
+    <php>
+        <!-- booting a kernel warns about the setup of the test image; a test that reads the log sets its own writer -->
+        <env name="OTEL_PHP_LOG_DESTINATION" value="none"/>
+    </php>
+    <testsuites>
+        <testsuite name="unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
+        <testsuite name="web">
+            <directory>tests/Web</directory>
+        </testsuite>
+    </testsuites>
+    <source ignoreSuppressionOfDeprecations="true">
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
+</phpunit>

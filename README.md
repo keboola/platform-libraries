@@ -25,6 +25,7 @@ A monorepo containing 20+ PHP libraries for the Keboola platform. All libraries 
 - **messenger-bundle** - Symfony Messenger bundle with Azure Service Bus support
 - **doctrine-retry-bundle** - Database retry logic for Doctrine
 - **logging-bundle** - Logging configuration bundle
+- **opentelemetry-bundle** - Shared OpenTelemetry bundle for PHP services (0.x, in development)
 
 ### Utilities
 - **configuration-variables-resolver** - Resolves configuration variables

@@ -135,7 +135,7 @@ Limits:
 
 ## Alternatives rejected
 
-- **A built-in `SerializerStamp` with a key of the package** (the plan until this record): the Symfony Serializer
+- **A built-in `SerializerStamp` with a key of the package**: the Symfony Serializer
   uses such stamps itself. It encodes the message body with the context of the last one and decodes with that of the
   first, so a stamp of the package has to be merged with those of the application, or it changes how the message is
   written. Serializers that keep no stamps lose it. A header touches neither the body nor the stamps.

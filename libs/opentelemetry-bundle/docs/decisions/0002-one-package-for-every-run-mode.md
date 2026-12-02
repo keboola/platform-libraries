@@ -37,4 +37,4 @@ yet: it is a long running mode, which would need a reset and an export after eac
 
 ## Date
 
-2026-11-27, FrankenPHP modes added 2026-12-01
+2026-11-27

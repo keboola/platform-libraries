@@ -23,8 +23,7 @@ by the raw input), in the instrumentation scope `keboola.opentelemetry_bundle.co
 The switch is on by default. It is read when each command starts, from the environment or php.ini, in the forms of
 record [0028](0028-package-owns-its-otel-defaults.md). **The deployment of a consumer or another daemon turns it
 off.** When the switch cannot be read, the command gets a root: no command fails on it. The bundle has no setting
-for the console tracer, and registers it whenever `symfony/console` is installed. A configuration with the removed
-`console` key fails the build of the container, with a message that names the switch.
+for the console tracer, and registers it whenever `symfony/console` is installed.
 
 The span gets `process.exit.code` and the exception of the command. Its status is ERROR when the exit code is not 0,
 with the message of the exception, or `Exit code <code>` without one. A signal changes the status as described in

@@ -110,7 +110,7 @@ Costs:
 
 ## Alternatives rejected
 
-- **A runtime and a runner in the package, selected with `APP_RUNTIME`** (the plan until this record): every service
+- **A runtime and a runner in the package, selected with `APP_RUNTIME`**: every service
   has to set the variable and delete its own copy, and a service with another runner is not covered.
 - **The package selects such a runtime itself:** a file that Composer loads can set `$_SERVER['APP_RUNTIME']` in a
   worker that RoadRunner marks with `RR_MODE=http`, because `autoload_runtime.php` of `symfony/runtime` 6.4 and 8.2

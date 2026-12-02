@@ -107,4 +107,4 @@ system kills for its memory.
 
 ## Date
 
-2026-11-30, FrankenPHP added 2026-12-01
+2026-11-30

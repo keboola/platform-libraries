@@ -180,7 +180,8 @@ the php.ini of the command line, which can differ from the one of the web server
 ### Environment and php.ini
 
 Each name is read from the environment of the process or from php.ini. The names that are read while Composer loads
-cannot come from `.env`: Symfony reads it later. The column **Read** says when.
+cannot come from `.env`: Symfony reads it later. The names that are read later can, such as
+`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME`. The column **Read** says when.
 
 | Name | Values | Default | Set by | Read | What it does |
 |---|---|---|---|---|---|

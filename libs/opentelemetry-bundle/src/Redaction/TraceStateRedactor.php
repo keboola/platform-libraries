@@ -11,6 +11,8 @@ use OpenTelemetry\API\Trace\TraceState;
 /**
  * Removes tokens and the secrets of URLs from the trace state of a span context, which a caller writes. The
  * result is for the export only: the context that a process propagates stays as it came (record 0027).
+ *
+ * @internal
  */
 class TraceStateRedactor
 {

@@ -11,6 +11,8 @@ use Monolog\Handler\HandlerInterface;
 /**
  * Runs the configurator that the handler had, then wraps the formatter of the handler when it is a JsonFormatter.
  * The wrapping is the last step, so the configurator of MonologBundle still sees the formatter that it configures.
+ *
+ * @internal
  */
 class TraceContextFormatterConfigurator
 {

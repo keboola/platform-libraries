@@ -9,6 +9,8 @@ use OpenTelemetry\SDK\Trace\SpanDataInterface;
 
 /**
  * Applies the rules of record 0027 to the texts of one span. Which rules apply depends on the span.
+ *
+ * @internal
  */
 class SpanRedactor
 {

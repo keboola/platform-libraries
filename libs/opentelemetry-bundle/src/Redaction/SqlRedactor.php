@@ -9,6 +9,8 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
  *
  * The statement is read once, left to right: a quote inside a string, a comment or a quoted name must not
  * start a string of its own, or literals after it would be read as SQL and kept.
+ *
+ * @internal
  */
 class SqlRedactor
 {

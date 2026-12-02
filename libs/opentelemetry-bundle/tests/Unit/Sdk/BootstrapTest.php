@@ -132,6 +132,13 @@ class BootstrapTest extends TestCase
         );
     }
 
+    public function testDoesNotWarnAboutAConfigurationFileWhileTracingIsOff(): void
+    {
+        $process = PhpProcess::run('bootstrap', ['OTEL_CONFIG_FILE' => '/nonexistent/otel.yaml']);
+
+        self::assertStringNotContainsString('OTEL_CONFIG_FILE', $process->errorOutput);
+    }
+
     /**
      * @param array<string, string> $environment
      */

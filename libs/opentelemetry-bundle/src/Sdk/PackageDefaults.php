@@ -11,6 +11,8 @@ use OpenTelemetry\SDK\Common\Configuration\Resolver\ResolverInterface;
  *
  * Added behind the resolvers of the SDK, so a value is used only while neither the environment nor php.ini
  * has one, at the time the setting is read. Nothing is written to the environment.
+ *
+ * @internal
  */
 class PackageDefaults implements ResolverInterface
 {

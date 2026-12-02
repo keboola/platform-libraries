@@ -126,6 +126,7 @@ class OtlpSpanExporterFactoryTest extends TestCase
 
     public function testAPauseThatIsTooLongWarnsAndKeepsTheDefault(): void
     {
+        $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', 'true');
         $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER_PAUSE', '10000000000');
         $log = new ArrayLogWriter();
         Logging::setLogWriter($log);
@@ -140,6 +141,7 @@ class OtlpSpanExporterFactoryTest extends TestCase
     {
         $server = new StalledServer();
         $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
+        $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', 'true');
         $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER_PAUSE', 'soon');
         $log = new ArrayLogWriter();
         Logging::setLogWriter($log);

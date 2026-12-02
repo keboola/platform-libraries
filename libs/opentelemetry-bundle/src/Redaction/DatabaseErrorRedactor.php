@@ -6,6 +6,8 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
 
 /**
  * Removes the values a database repeats in its error messages (record 0027).
+ *
+ * @internal
  */
 class DatabaseErrorRedactor
 {

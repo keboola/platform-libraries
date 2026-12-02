@@ -14,6 +14,8 @@ use Throwable;
 
 /**
  * Hands only redacted spans to the wrapped exporter (record 0027).
+ *
+ * @internal
  */
 class RedactingSpanExporter implements SpanExporterInterface
 {

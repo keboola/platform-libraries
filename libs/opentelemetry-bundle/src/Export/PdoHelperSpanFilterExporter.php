@@ -14,6 +14,8 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 
 /**
  * Drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans of auto-pdo (record 0023).
+ *
+ * @internal
  */
 class PdoHelperSpanFilterExporter implements SpanExporterInterface
 {

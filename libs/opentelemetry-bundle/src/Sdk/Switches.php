@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Sdk;
 
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
+use OpenTelemetry\SDK\Common\Configuration\Variables;
 use Throwable;
 
 /**
@@ -89,7 +90,7 @@ class Switches
             return (int) $value;
         }
         $key = $name . '=' . $value;
-        if (!isset(self::$warned[$key])) {
+        if (self::isTracingOn() && !isset(self::$warned[$key])) {
             self::$warned[$key] = true;
             self::logWarning(sprintf(
                 'The value of %s is not a whole number from 1 to %d, so it is %d, its default.',
@@ -102,6 +103,14 @@ class Switches
         return $default;
     }
 
+    /**
+     * A deployment that leaves tracing off gets no warning about its settings.
+     */
+    private static function isTracingOn(): bool
+    {
+        return Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false);
+    }
+
     private static function warnOnce(
         string $name,
         string $value,
@@ -109,7 +118,7 @@ class Switches
         ?bool $default,
         string $hint = '',
     ): void {
-        if (isset(self::$warned[$name . '=' . $value])) {
+        if (!self::isTracingOn() || isset(self::$warned[$name . '=' . $value])) {
             return;
         }
         self::$warned[$name . '=' . $value] = true;

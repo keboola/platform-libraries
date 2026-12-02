@@ -13,6 +13,8 @@ use Throwable;
 
 /**
  * Drops spans without calling the wrapped exporter for a pause after an export failed (record 0012).
+ *
+ * @internal
  */
 class CircuitBreakingSpanExporter implements SpanExporterInterface
 {

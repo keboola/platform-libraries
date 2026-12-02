@@ -26,6 +26,8 @@ use OpenTelemetry\SDK\Sdk;
 /**
  * Sets up the SDK. Runs while Composer loads the autoloader, after the SDK and before it builds its providers,
  * which it does on first use.
+ *
+ * @internal
  */
 class Bootstrap
 {
@@ -89,7 +91,7 @@ class Bootstrap
         if ($transactionSpan !== null) {
             $unsupported[] = $transactionSpan;
         }
-        if (Configuration::has(Variables::OTEL_CONFIG_FILE)) {
+        if (self::isAutoloadOn() && Configuration::has(Variables::OTEL_CONFIG_FILE)) {
             $unsupported[] = Variables::OTEL_CONFIG_FILE;
         }
 
@@ -104,12 +106,17 @@ class Bootstrap
         }
     }
 
+    private static function isAutoloadOn(): bool
+    {
+        return Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false);
+    }
+
     /**
      * The switch that makes the SDK start a span while it is loaded, by the rule of its AutoRootSpan.
      */
     private static function enabledTransactionSpan(): ?string
     {
-        if (!Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false)) {
+        if (!self::isAutoloadOn()) {
             return null;
         }
 

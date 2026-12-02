@@ -10,6 +10,8 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 
 /**
  * The `otlp/stdout` span exporter of the package: its output reaches the logs of a service.
+ *
+ * @internal
  */
 class OtlpStdoutSpanExporterFactory implements SpanExporterFactoryInterface
 {

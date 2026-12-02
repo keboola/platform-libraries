@@ -10,6 +10,8 @@ use RuntimeException;
 
 /**
  * The first part of every attribute name of the installed `open-telemetry/sem-conv` (record 0006).
+ *
+ * @internal
  */
 class SemanticConventionNamespaces
 {

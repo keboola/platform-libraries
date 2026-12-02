@@ -13,6 +13,8 @@ use Symfony\Component\Messenger\Worker;
 
 /**
  * Makes each message of a Messenger worker one unit of work (record 0031).
+ *
+ * @internal
  */
 class WorkerUnitListener implements EventSubscriberInterface
 {

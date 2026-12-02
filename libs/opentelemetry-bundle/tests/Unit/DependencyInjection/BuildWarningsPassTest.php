@@ -21,6 +21,10 @@ class BuildWarningsPassTest extends TestCase
     private const PROTOBUF = 'The PHP extension protobuf is not loaded, the export of spans costs much more CPU';
     private const GUZZLE = 'guzzlehttp/guzzle is installed without open-telemetry/opentelemetry-auto-guzzle: '
         . 'Guzzle calls get no span and send no trace headers';
+    private const NO_FACTORIES = 'No PSR-17 HTTP factories are installed, such as nyholm/psr7 or guzzlehttp/psr7: '
+        . 'the SDK cannot start and no span is exported';
+    private const NO_CLIENT = 'No PSR-18 HTTP client is installed, such as guzzlehttp/guzzle or symfony/http-client: '
+        . 'the SDK cannot start and no span is exported';
 
     private ArrayLogWriter $log;
 
@@ -124,12 +128,52 @@ class BuildWarningsPassTest extends TestCase
         self::assertSame([], $this->log->records);
     }
 
+    public static function httpProvider(): Generator
+    {
+        yield 'a client and factories' => [true, true, []];
+        yield 'no factories' => [false, true, [self::NO_FACTORIES]];
+        yield 'no client' => [true, false, [self::NO_CLIENT]];
+        yield 'neither' => [false, false, [self::NO_FACTORIES, self::NO_CLIENT]];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('httpProvider')]
+    public function testWarnsWhenTheExportHasNoHttpClientOrFactories(
+        bool $hasFactories,
+        bool $hasClient,
+        array $expected,
+    ): void {
+        $pass = new BuildWarningsPass(
+            static fn(): bool => true,
+            static fn(): bool => false,
+            static fn(): bool => false,
+            static fn(): bool => $hasFactories,
+            static fn(): bool => $hasClient,
+        );
+
+        $pass->process(new ContainerBuilder());
+
+        self::assertSame($expected, array_column($this->log->records, 'message'));
+    }
+
+    public function testFindsTheHttpClientAndFactoriesOfTheLibrary(): void
+    {
+        (new BuildWarningsPass(static fn(): bool => true, static fn(): bool => false))
+            ->process(new ContainerBuilder());
+
+        self::assertSame([], $this->log->records);
+    }
+
     private function pass(bool $turnedOff): BuildWarningsPass
     {
         return new BuildWarningsPass(
             static fn(): bool => true,
             static fn(): bool => false,
             static fn(): bool => $turnedOff,
+            static fn(): bool => true,
+            static fn(): bool => true,
         );
     }
 

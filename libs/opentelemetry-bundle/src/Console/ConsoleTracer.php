@@ -31,6 +31,8 @@ use const SIGTERM;
 
 /**
  * The root span of a console command, so that the work of the command is one trace (record 0017).
+ *
+ * @internal
  */
 class ConsoleTracer implements EventSubscriberInterface
 {

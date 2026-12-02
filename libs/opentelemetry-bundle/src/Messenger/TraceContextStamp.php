@@ -8,6 +8,8 @@ use Symfony\Component\Messenger\Stamp\NonSendableStampInterface;
 
 /**
  * The trace context that a received message carried.
+ *
+ * @internal
  */
 class TraceContextStamp implements NonSendableStampInterface
 {

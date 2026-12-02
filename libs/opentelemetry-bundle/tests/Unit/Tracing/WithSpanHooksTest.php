@@ -133,7 +133,18 @@ class WithSpanHooksTest extends TestCase
 
         self::assertFalse($result['enabled']);
         self::assertNull($result['loadedEarly']);
-        // for a deployment that turns the attributes on in php.ini and wires its own tracer provider
+        self::assertSame(self::SDK_PRE, $result['pre']);
+        self::assertSame(self::SDK_POST, $result['post']);
+    }
+
+    /**
+     * For a deployment that turns the attributes on in php.ini and wires its own tracer provider.
+     */
+    public function testSetsTheHandlersWhilePhpIniTurnsTheAttributesOnWithTracingOff(): void
+    {
+        $result = PhpProcess::run('attr-hooks', [], ['opentelemetry.attr_hooks_enabled=On'])->result();
+
+        self::assertTrue($result['enabled']);
         self::assertSame(self::OWN_PRE, $result['pre']);
         self::assertSame(self::OWN_POST, $result['post']);
     }

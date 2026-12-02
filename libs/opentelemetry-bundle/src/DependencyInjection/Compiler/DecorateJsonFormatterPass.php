@@ -9,6 +9,9 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 
+/**
+ * @internal
+ */
 class DecorateJsonFormatterPass implements CompilerPassInterface
 {
     public const ENABLED_PARAMETER = 'keboola_open_telemetry.logs.decorate_json_formatter';

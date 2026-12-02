@@ -6,7 +6,8 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Log;
 
 use Closure;
 use Generator;
-use Keboola\OpenTelemetryBundle\Log\TraceContextJsonFormatter;
+use Keboola\OpenTelemetryBundle\Log\TraceContextFormatter;
+use Monolog\Formatter\FormatterInterface;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\FormattableHandlerInterface;
@@ -21,21 +22,19 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Filesystem\Filesystem;
 
-class FormatterSwapTest extends TestCase
+class JsonFormatterDecorationTest extends TestCase
 {
     use ActiveSpan;
 
-    private const ERROR_CONTROL_FORMATTER = 'Keboola\ErrorControl\Monolog\Formatter\JsonFormatter';
-
     private string $workDir;
-    /** @var list<FormatterSwapTestKernel> */
+    /** @var list<FormatterTestKernel> */
     private array $kernels = [];
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $this->workDir = sys_get_temp_dir() . '/' . uniqid('otel-bundle-swap-', true);
+        $this->workDir = sys_get_temp_dir() . '/' . uniqid('otel-bundle-formatter-', true);
         (new Filesystem())->mkdir($this->workDir);
     }
 
@@ -98,32 +97,31 @@ class FormatterSwapTest extends TestCase
      * @param Closure(ContainerBuilder): string $registerFormatter
      */
     #[DataProvider('jsonFormatterProvider')]
-    public function testSwappedFormatterOnlyMovesTheIds(Closure $registerFormatter): void
+    public function testDecoratedFormatterOnlyMovesTheIds(Closure $registerFormatter): void
     {
         // one call site for both, so the stack traces are equal
-        [$original, $swapped] = array_map(
+        [$original, $decorated] = array_map(
             fn(bool $enabled): stdClass => $this->logLine(
                 $registerFormatter,
-                ['logs' => ['swap_json_formatter' => $enabled]],
+                ['logs' => ['decorate_json_formatter' => $enabled]],
             ),
             [false, true],
         );
 
-        self::assertSame(self::TRACE_ID, $swapped->trace_id ?? null);
-        self::assertSame(self::SPAN_ID, $swapped->span_id ?? null);
+        self::assertSame(self::TRACE_ID, $decorated->trace_id ?? null);
+        self::assertSame(self::SPAN_ID, $decorated->span_id ?? null);
 
         self::assertInstanceOf(stdClass::class, $original->extra);
         self::assertSame(self::TRACE_ID, $original->extra->trace_id ?? null);
         unset($original->extra->trace_id, $original->extra->span_id, $original->datetime);
-        unset($swapped->trace_id, $swapped->span_id, $swapped->datetime);
-        self::assertSame(json_encode($original), json_encode($swapped));
+        unset($decorated->trace_id, $decorated->span_id, $decorated->datetime);
+        self::assertSame(json_encode($original), json_encode($decorated));
     }
 
-    public function testErrorControlFormatterIsSwappedWithStackTraceStrings(): void
+    public function testFormatterWithStackTraceStringsKeepsThem(): void
     {
-        // the class is not installed, so only a swapped container can create the handler
         $line = $this->logLine(static function (ContainerBuilder $container): string {
-            $container->register('app.formatter', self::ERROR_CONTROL_FORMATTER);
+            $container->register('app.formatter', StringTraceJsonFormatter::class);
 
             return 'app.formatter';
         });
@@ -134,7 +132,39 @@ class FormatterSwapTest extends TestCase
         self::assertIsString($line->context->exception->trace);
     }
 
-    public function testSetFormatterCallOfOwnHandlerServiceIsSwapped(): void
+    public function testSubclassOfTheJsonFormatterIsDecorated(): void
+    {
+        $line = $this->logLine(static function (ContainerBuilder $container): string {
+            $container->register('app.formatter', CustomJsonFormatter::class);
+
+            return 'app.formatter';
+        });
+
+        self::assertSame(self::TRACE_ID, $line->trace_id ?? null);
+        self::assertSame(self::SPAN_ID, $line->span_id ?? null);
+        self::assertInstanceOf(stdClass::class, $line->extra);
+        self::assertObjectNotHasProperty('trace_id', $line->extra);
+    }
+
+    public function testFormatterBuiltByAFactoryIsDecorated(): void
+    {
+        $registerFormatter = static function (ContainerBuilder $container): string {
+            $container->register('app.formatter', JsonFormatter::class)
+                ->setFactory([CustomJsonFormatter::class, 'create'])
+                ->setPublic(true);
+
+            return 'app.formatter';
+        };
+        $kernel = $this->bootKernel($registerFormatter);
+
+        $formatter = $this->getHandlerFormatter($kernel);
+
+        self::assertInstanceOf(TraceContextFormatter::class, $formatter);
+        self::assertSame($kernel->getContainer()->get('app.formatter')::class, CustomJsonFormatter::class);
+        self::assertSame(self::TRACE_ID, $this->logLine($registerFormatter)->trace_id ?? null);
+    }
+
+    public function testSetFormatterCallOfOwnHandlerServiceIsDecorated(): void
     {
         $kernel = $this->bootKernel(static function (ContainerBuilder $container): ?string {
             $container->register('app.handler', TestHandler::class)
@@ -147,20 +177,18 @@ class FormatterSwapTest extends TestCase
         $handler = $kernel->getContainer()->get('app.handler');
 
         self::assertInstanceOf(FormattableHandlerInterface::class, $handler);
-        self::assertNotSame(JsonFormatter::class, $handler->getFormatter()::class);
-        self::assertInstanceOf(JsonFormatter::class, $handler->getFormatter());
+        self::assertInstanceOf(TraceContextFormatter::class, $handler->getFormatter());
+    }
+
+    public function testTheServiceOfTheFormatterStaysTheJsonFormatter(): void
+    {
+        $kernel = $this->bootKernel(static fn(): string => 'monolog.formatter.json');
+
+        self::assertSame(JsonFormatter::class, $kernel->getContainer()->get('monolog.formatter.json')::class);
     }
 
     public static function untouchedFormatterProvider(): Generator
     {
-        yield 'subclass of the JSON formatter' => [
-            static function (ContainerBuilder $container): string {
-                $container->register('app.formatter', CustomJsonFormatter::class);
-
-                return 'app.formatter';
-            },
-            CustomJsonFormatter::class,
-        ];
         yield 'other formatter' => [
             static fn(): string => 'monolog.formatter.line',
             LineFormatter::class,
@@ -169,9 +197,14 @@ class FormatterSwapTest extends TestCase
             static fn(): ?string => null,
             LineFormatter::class,
         ];
-        yield 'formatter of the bundle' => [
-            static fn(): string => 'keboola_open_telemetry.log_formatter',
-            TraceContextJsonFormatter::class,
+        yield 'formatter that already writes the ids' => [
+            static function (ContainerBuilder $container): string {
+                $container->register('app.formatter', TraceContextFormatter::class)
+                    ->setArguments([new Reference('monolog.formatter.json')]);
+
+                return 'app.formatter';
+            },
+            TraceContextFormatter::class,
         ];
     }
 
@@ -184,41 +217,39 @@ class FormatterSwapTest extends TestCase
     {
         $kernel = $this->bootKernel($registerFormatter);
 
-        self::assertSame($expectedClass, $this->getHandlerFormatterClass($kernel));
+        self::assertSame($expectedClass, $this->getHandlerFormatter($kernel)::class);
     }
 
-    public function testHandlerKeepsTheFormatterBuiltByAFactory(): void
+    public function testFormatterThatAlreadyWritesTheIdsWritesThemOnce(): void
     {
-        $kernel = $this->bootKernel(static function (ContainerBuilder $container): string {
-            $container->register('app.formatter', JsonFormatter::class)
-                ->setFactory([CustomJsonFormatter::class, 'create'])
-                ->setPublic(true);
+        $line = $this->logLine(static function (ContainerBuilder $container): string {
+            $container->register('app.formatter', TraceContextFormatter::class)
+                ->setArguments([new Reference('monolog.formatter.json')]);
 
             return 'app.formatter';
         });
 
-        $handler = $kernel->getContainer()->get('monolog.handler.main');
-
-        self::assertInstanceOf(FormattableHandlerInterface::class, $handler);
-        self::assertSame($kernel->getContainer()->get('app.formatter'), $handler->getFormatter());
+        self::assertSame(self::TRACE_ID, $line->trace_id ?? null);
+        self::assertInstanceOf(stdClass::class, $line->extra);
+        self::assertObjectNotHasProperty('trace_id', $line->extra);
     }
 
-    public function testSwapCanBeTurnedOff(): void
+    public function testDecorationCanBeTurnedOff(): void
     {
         $kernel = $this->bootKernel(
             static fn(): string => 'monolog.formatter.json',
-            ['logs' => ['swap_json_formatter' => false]],
+            ['logs' => ['decorate_json_formatter' => false]],
         );
 
-        self::assertSame(JsonFormatter::class, $this->getHandlerFormatterClass($kernel));
+        self::assertSame(JsonFormatter::class, $this->getHandlerFormatter($kernel)::class);
     }
 
-    private function getHandlerFormatterClass(FormatterSwapTestKernel $kernel): string
+    private function getHandlerFormatter(FormatterTestKernel $kernel): FormatterInterface
     {
         $handler = $kernel->getContainer()->get('monolog.handler.main');
         self::assertInstanceOf(FormattableHandlerInterface::class, $handler);
 
-        return $handler->getFormatter()::class;
+        return $handler->getFormatter();
     }
 
     /**
@@ -246,9 +277,9 @@ class FormatterSwapTest extends TestCase
      * @param Closure(ContainerBuilder): ?string $registerFormatter
      * @param array<string, mixed> $bundleConfig
      */
-    private function bootKernel(Closure $registerFormatter, array $bundleConfig = []): FormatterSwapTestKernel
+    private function bootKernel(Closure $registerFormatter, array $bundleConfig = []): FormatterTestKernel
     {
-        $kernel = new FormatterSwapTestKernel(
+        $kernel = new FormatterTestKernel(
             ['app_name' => 'my-app'] + $bundleConfig,
             $this->workDir . '/' . count($this->kernels),
             $registerFormatter,

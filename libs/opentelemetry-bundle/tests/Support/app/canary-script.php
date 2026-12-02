@@ -6,12 +6,13 @@ declare(strict_types=1);
 // application should not put there.
 require dirname(__DIR__, 3) . '/vendor/autoload.php';
 
-use Keboola\OpenTelemetryBundle\Log\TraceContextJsonFormatter;
+use Keboola\OpenTelemetryBundle\Log\TraceContextFormatter;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Process\ProcessSpan;
 use Keboola\OpenTelemetryBundle\Process\SignalExit;
 use Keboola\OpenTelemetryBundle\Tests\Support\Canary\Canaries;
 use Keboola\OpenTelemetryBundle\Tests\Support\Canary\Scenario;
+use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\StreamHandler;
 use Monolog\Logger;
 use OpenTelemetry\API\Globals;
@@ -26,7 +27,7 @@ $span = ProcessSpan::start(sprintf(
 ));
 
 $handler = new StreamHandler('php://stderr');
-$handler->setFormatter(new TraceContextJsonFormatter());
+$handler->setFormatter(new TraceContextFormatter(new JsonFormatter(includeStacktraces: true)));
 Scenario::register();
 
 // what the script sends on to the services it calls

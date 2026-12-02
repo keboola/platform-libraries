@@ -16,7 +16,8 @@ carries the SQL, the time of the statement and its error.
 - On by default. `KBC_OTEL_PDO_DROP_HELPER_SPANS=false` turns it off. It takes the forms of the switches of the
   package, such as `off` and `0` (record [0028](0028-package-owns-its-otel-defaults.md)).
 - The switch is read from the environment or php.ini, not from the bundle configuration: the exporter is built
-  before the container.
+  before the container. It is read at each export, and only the `otlp` span exporter drops spans: `console` and
+  `otlp/stdout` export them all.
 - The spans are dropped before redaction, so no time is spent on them.
 
 This is the first and only case where the package removes spans of an instrumentation. It does not rename any

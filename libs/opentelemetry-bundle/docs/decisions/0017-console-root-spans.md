@@ -42,7 +42,7 @@ record [0016](0016-status-on-abnormal-end.md): SIGINT, SIGQUIT and SIGTERM, also
 any signal that ends the command. After such a signal, the spans that are still open when the process ends get the
 same status, whoever started them.
 
-**Under a root span of the process** (rule 3), the outermost command puts `process.exit.code` and the same status on
+**Under a root span of the process** (rule 4), the outermost command puts `process.exit.code` and the same status on
 the local root span, and records no exception event there. A local root span of a contrib instrumentation gets no
 exit code and no status from the command; only a signal marks it, as above. It is never renamed
 (record [0006](0006-span-ownership-and-naming.md)).

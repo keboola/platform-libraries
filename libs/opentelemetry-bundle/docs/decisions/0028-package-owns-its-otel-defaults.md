@@ -32,7 +32,8 @@ each, as a way out for one service.
   `KBC_OTEL_EXPORT_BREAKER` and `KBC_OTEL_EXPORT_BREAKER_PAUSE`. A `.env` file and `putenv()` that come later do not
   count. The SDK builds its exporter on first use, after Symfony Dotenv has filled `$_SERVER`, which its environment
   resolver reads. Read at that time, a `.env` line could turn redaction off in a deployment, and a canary test, which
-  starts its processes with the real environment, would still pass.
+  starts its processes with the real environment, would still pass. `KBC_OTEL_PDO_DROP_HELPER_SPANS` is read at each
+  export, and only by the `otlp` span exporter.
 - `KBC_OTEL_EXPORT_BREAKER_PAUSE` is a whole number from 1 to 86400. Another value, `0` included, gives a warning
   and the default. A number too large for the arithmetic of the breaker would otherwise stop tracing.
 - The switches of the package are named `KBC_OTEL_*`. They accept `true`/`false`, `on`/`off`, `1`/`0` and `yes`/`no`, in

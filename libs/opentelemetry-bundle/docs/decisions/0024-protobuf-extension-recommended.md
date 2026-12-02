@@ -16,6 +16,8 @@ extension `protobuf` is loaded. The export runs in the process of the service, a
   roughly 28 times less. A request with many database spans pays that for each of them.
 - Without the extension the export is slower but complete, so the package must not refuse to install.
 - A build is where somebody can still change the image. A message at run time would repeat in every process.
+- The warnings of the build do not depend on `OTEL_PHP_AUTOLOAD_ENABLED`. The container is built in the image, where
+  the environment of the deployment is not set, so a condition on it would hide them every time.
 
 Limits:
 

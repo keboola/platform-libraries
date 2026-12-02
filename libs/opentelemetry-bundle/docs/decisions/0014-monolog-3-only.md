@@ -13,10 +13,12 @@ upgrade before they adopt it.
 
 - One code path for the processor and the formatter, tested once.
 - Only a few services use Monolog 2, and they have to upgrade anyway.
-- Before Monolog 3.8.0, `JsonFormatter` formats a JSON batch without `normalizeRecord()`, the method that moves
-  the trace ids to the root of the line ([record 0003](0003-replace-logging-bundle.md)).
-- Monolog 3.8.0 documents the return type of `normalizeException()` as `array|string`, against its native `array`.
-  PHPStan 2.1.0 then rejects the override of the formatter. 3.9.0 documents an array.
+- Before Monolog 3.8.0, `JsonFormatter` writes a batch in another shape than a single record: `datetime` as an
+  object, no `level_name`, and an empty `context` or `extra` as `[]` where a single record has `{}`.
+  `TraceContextFormatter` formats the records of a batch one by one ([record 0003](0003-replace-logging-bundle.md)),
+  so its batch equals the batch of the inner formatter only from 3.8.0.
+- The lowest version that the tests run on is 3.9.0 (`composer update --prefer-lowest`). A lower floor would promise
+  versions that nothing tests.
 - On Symfony 7.4, `symfony/monolog-bundle` 3.9.0 and 3.10.0 load their services from XML, which Symfony deprecates,
   and the tests that boot the bundle fail. 3.8.0 reports deprecations on Symfony 6.4 as well. With 3.11.0 the tests
   pass on both.

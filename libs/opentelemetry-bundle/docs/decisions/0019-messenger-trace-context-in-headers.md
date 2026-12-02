@@ -66,9 +66,10 @@ What the traces look like, with the defaults of the package:
   dispatched, so they have a `SEND` span, a child of the span of the message that failed.
 - A message without a context gets no parent from the package: it starts a new trace, whatever runs the worker, a
   command with a root span included. A message with a context continues the trace of its sender.
-- The deployment of a consumer turns `KBC_OTEL_TRACE_CLI` off. One that forgets gets a span over the whole command,
-  which without the rule above would take every message without a context, and every query of the transport, into one
-  trace. A span of the context stays out of the way also when something else than the console tracer started it.
+- `messenger:consume` is in the default list of commands without a root span (record
+  [0017](0017-console-root-spans.md)). A deployment that traces it, with `KBC_OTEL_TRACE_CLI` on or a list without
+  it, gets a span over the whole command, which without the rule above would take every message without a context,
+  and every query of the transport, into one trace. A span of the context stays out of the way also when something else than the console tracer started it.
 - A root context instead of removing the span would drop the other values of the context for every message, such as
   a configuration of the SDK that the application holds there. In a test of the listener that holds the propagator in
   the context, the context of the sender was then no longer read.

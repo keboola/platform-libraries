@@ -21,15 +21,21 @@ class DownloadFilesBranchTest extends AbstractDownloadFilesTest
         $clientWrapper = $this->initClient($this->devBranchId);
         $root = $this->temp->getTmpFolder();
         file_put_contents($root . '/upload', 'test');
+        $tag1 = sprintf('%s-tag-1', $this->testFileTagForBranch);
+        $tag2 = sprintf('%s-tag-2', $this->testFileTagForBranch);
 
         $file1 = new FileUploadOptions();
-        $file1->setTags(['tag-1']);
+        $file1->setTags([$this->testFileTagForBranch, $tag1]);
 
         $file2 = new FileUploadOptions();
-        $file2->setTags([sprintf('%s-tag-1', $this->devBranchId), sprintf('%s-tag-2', $this->devBranchId)]);
+        $file2->setTags([
+            $this->testFileTagForBranch,
+            sprintf('%s-%s', $this->devBranchId, $tag1),
+            sprintf('%s-%s', $this->devBranchId, $tag2),
+        ]);
 
         $file3 = new FileUploadOptions();
-        $file3->setTags(['tag-1', sprintf('%s-tag-2', $this->devBranchId)]);
+        $file3->setTags([$this->testFileTagForBranch, $tag1, sprintf('%s-%s', $this->devBranchId, $tag2)]);
 
         $id1 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file1);
         $id2 = $clientWrapper->getTableAndFileStorageClient()->uploadFile($root . '/upload', $file2);
@@ -42,11 +48,11 @@ class DownloadFilesBranchTest extends AbstractDownloadFilesTest
                 'source' => [
                     'tags' => [
                         [
-                            'name' => 'tag-1',
+                            'name' => $tag1,
                             'match' => 'include',
                         ],
                         [
-                            'name' => 'tag-2',
+                            'name' => $tag2,
                             'match' => 'include',
                         ],
                     ],
@@ -75,14 +81,15 @@ class DownloadFilesBranchTest extends AbstractDownloadFilesTest
         self::assertTrue(
             $this->testHandler->hasInfoThatContains(
                 sprintf(
-                    'Using dev source tags "%s" instead of "tag-1, tag-2".',
+                    'Using dev source tags "%s" instead of "%s".',
                     implode(
                         ', ',
                         [
-                            sprintf('%s-tag-1', $this->devBranchId),
-                            sprintf('%s-tag-2', $this->devBranchId),
+                            sprintf('%s-%s', $this->devBranchId, $tag1),
+                            sprintf('%s-%s', $this->devBranchId, $tag2),
                         ],
                     ),
+                    implode(', ', [$tag1, $tag2]),
                 ),
             ),
         );
@@ -192,18 +199,20 @@ class DownloadFilesBranchTest extends AbstractDownloadFilesTest
 
         $root = $this->temp->getTmpFolder();
         file_put_contents($root . '/upload', 'test');
+        $tag1 = sprintf('%s-tag-1', $this->testFileTagForBranch);
+        $tag2 = sprintf('%s-tag-2', $this->testFileTagForBranch);
 
         $file1Id = $clientWrapper->getBasicClient()->uploadFile(
             $root . '/upload',
-            (new FileUploadOptions())->setTags([$this->testFileTagForBranch, 'tag-1']),
+            (new FileUploadOptions())->setTags([$this->testFileTagForBranch, $tag1]),
         );
         $file2Id = $clientWrapper->getBasicClient()->uploadFile(
             $root . '/upload',
-            (new FileUploadOptions())->setTags([$this->testFileTagForBranch, 'tag-2']),
+            (new FileUploadOptions())->setTags([$this->testFileTagForBranch, $tag2]),
         );
         $file3Id = $clientWrapper->getBranchClient()->uploadFile(
             $root . '/upload',
-            (new FileUploadOptions())->setTags([$this->testFileTagForBranch, 'tag-2']),
+            (new FileUploadOptions())->setTags([$this->testFileTagForBranch, $tag2]),
         );
         sleep(5);
 
@@ -218,11 +227,11 @@ class DownloadFilesBranchTest extends AbstractDownloadFilesTest
 
         $configuration = [
             [
-                'tags' => ['tag-1'],
+                'tags' => [$tag1],
                 'overwrite' => true,
             ],
             [
-                'tags' => ['tag-2'],
+                'tags' => [$tag2],
                 'overwrite' => true,
             ],
         ];
@@ -241,26 +250,28 @@ class DownloadFilesBranchTest extends AbstractDownloadFilesTest
         self::assertArrayHasKey('id', $manifest1);
         self::assertArrayHasKey('tags', $manifest1);
         self::assertEquals($file1Id, $manifest1['id']);
-        self::assertEquals([$this->testFileTagForBranch, 'tag-1'], $manifest1['tags']);
+        self::assertEquals([$this->testFileTagForBranch, $tag1], $manifest1['tags']);
 
         $manifest3 = $adapter->readFromFile($root . '/download/' . $file3Id . '_upload.manifest');
 
         self::assertArrayHasKey('id', $manifest3);
         self::assertArrayHasKey('tags', $manifest3);
         self::assertEquals($file3Id, $manifest3['id']);
-        self::assertEquals([$this->testFileTagForBranch, 'tag-2'], $manifest3['tags']);
+        self::assertEquals([$this->testFileTagForBranch, $tag2], $manifest3['tags']);
 
         self::assertTrue($this->testHandler->hasInfoThatContains(
             sprintf(
-                'Using files from default branch "%s" for tags "tag-1".',
+                'Using files from default branch "%s" for tags "%s".',
                 $clientWrapper->getDefaultBranch()->id,
+                $tag1,
             ),
         ));
 
         self::assertTrue($this->testHandler->hasInfoThatContains(
             sprintf(
-                'Using files from development branch "%s" for tags "tag-2".',
+                'Using files from development branch "%s" for tags "%s".',
                 $clientWrapper->getClientOptionsReadOnly()->getBranchId(),
+                $tag2,
             ),
         ));
     }

@@ -784,7 +784,9 @@ Both are read once, when Composer loads the package, so they work in every run m
 [Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: URLs are reduced to their scheme,
 host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
 errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
-and Keboola tokens are replaced. Tokens and URLs in the trace state that a caller sends are redacted in the export.
+and Keboola tokens are replaced: prefixed tokens (`kbc_…`), classic Storage API tokens (digits, a dash, digits, a
+dash, 40 letters or digits) and Manage API tokens (digits, a dash, 40 letters or digits). Tokens and URLs in the
+trace state that a caller sends are redacted in the export.
 
 **`KBC_OTEL_REDACTION=off` is for local debugging only, never for a deployment.** It removes redaction from the
 `otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, and changes nothing else.

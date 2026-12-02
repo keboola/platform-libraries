@@ -19,10 +19,10 @@ use OpenTelemetry\API\Globals;
 
 SignalExit::install();
 $span = ProcessSpan::start(sprintf(
-    'import https://user:%s@files.example.com/%s kbc_sapi_%s %s',
+    'import https://user:%s@files.example.com/%s %s %s',
     Canaries::get('process.userinfo'),
     Canaries::get('process.path'),
-    Canaries::get('process.token'),
+    Canaries::tokens('process'),
     Canaries::get('process.plain'),
 ));
 

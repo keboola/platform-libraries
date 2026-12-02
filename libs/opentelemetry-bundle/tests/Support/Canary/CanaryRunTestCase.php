@@ -16,7 +16,10 @@ use Symfony\Component\Filesystem\Filesystem;
  */
 abstract class CanaryRunTestCase extends SeededCanaryTestCase
 {
-    protected const ROOT_ERROR = 'Import from http://%s with [redacted] failed for %s';
+    protected const ROOT_ERROR = 'Import from http://%s with [redacted] [redacted] [redacted] failed for %s';
+
+    /** What a prefixed token, a classic token and a Manage token become, with spaces between them. */
+    protected const REDACTED_TOKENS = '[redacted] [redacted] [redacted]';
 
     /** Places of the scenario that are exported, by their canary, with the record that documents the limit. */
     private const SCENARIO_KNOWN_LEAKS = [
@@ -43,10 +46,12 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         'sql.single', 'sql.double', 'sql.comment', 'sql.line_comment', 'sql.prepared', 'sql.parameter',
         'db.password', 'db.duplicate', 'db.syntax', 'db.integer', 'db.truncated', 'db.other', 'db.final',
         'echo.syntax', 'echo.integer', 'echo.truncated',
-        'attribute.sql', 'attribute.token', 'attribute.plain', 'name.token', 'name.plain',
-        'traced.token', 'traced.sql', 'traced.plain', 'exception.token', 'exception.plain',
-        'log.message', 'log.context', 'resource.token', 'resource.plain', 'client.body', 'event.token',
+        'attribute.sql', 'attribute.plain', 'name.plain',
+        'traced.sql', 'traced.plain', 'exception.plain',
+        'log.message', 'log.context', 'resource.plain', 'client.body',
     ];
+
+    private const TOKEN_PLACES = ['attribute', 'name', 'traced', 'exception', 'resource', 'event'];
 
     /** @var array<string, string> */
     private array $planted = [];
@@ -61,6 +66,7 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
             $this->plant($place . '.userinfo', $place . '.path', $place . '.query');
         }
         $this->plant(...self::SINGLE_CANARIES);
+        $this->plantTokens(...self::TOKEN_PLACES);
         $this->planted['sql.hex'] = $this->watchSecret('sql.hex', bin2hex(random_bytes(12)));
         $this->planted['sql.number'] = $this->watchSecret('sql.number', (string) random_int(10 ** 14, 10 ** 15 - 1));
 
@@ -83,6 +89,23 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
     {
         foreach ($labels as $label) {
             $this->planted[$label] = $this->canary($label);
+        }
+    }
+
+    /**
+     * A canary for a prefixed token, a classic Storage API token and a Manage API token of each place. The secrets of
+     * the last two have the 40 characters of a real one.
+     */
+    final protected function plantTokens(string ...$places): void
+    {
+        foreach ($places as $place) {
+            $this->plant($place . '.token');
+            foreach (['classic', 'manage'] as $shape) {
+                $this->planted[$place . '.' . $shape] = $this->watchSecret(
+                    $place . '.' . $shape,
+                    'cnry' . bin2hex(random_bytes(18)),
+                );
+            }
         }
     }
 
@@ -111,8 +134,8 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
             'CANARY_TARGET' => substr($this->target->url(), strlen('http://')),
             'CANARY_APP' => $this->appDirectory,
             'OTEL_RESOURCE_ATTRIBUTES' => sprintf(
-                'my-app.owner=kbc_sapi_%s,my-app.note=%s',
-                $this->planted('resource.token'),
+                'my-app.owner=%s,my-app.note=%s',
+                Canaries::tokensOf($this->planted, 'resource'),
                 $this->planted('resource.plain'),
             ),
             'OTEL_INSTRUMENTATION_HTTP_CLIENT_CAPTURE_REQUEST_HEADERS'
@@ -220,12 +243,12 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         $recorded = $byName['event and link'] ?? null;
         self::assertNotNull($recorded, $names);
         self::assertSame(
-            [["sent $origin [redacted]"], [['my-app.url' => $origin]]],
+            [[sprintf('sent %s %s', $origin, self::REDACTED_TOKENS)], [['my-app.url' => $origin]]],
             [$recorded['eventNames'], $recorded['links']],
         );
         $report = $byName['job report']['attributes'] ?? [];
         self::assertSame(
-            [$origin, 'SELECT ?', '[redacted]', $this->planted('attribute.plain')],
+            [$origin, 'SELECT ?', self::REDACTED_TOKENS, $this->planted('attribute.plain')],
             [
                 $report['my-app.callback'] ?? null,
                 $report['db.query.text'] ?? null,
@@ -233,10 +256,10 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
                 $report['my-app.note'] ?? null,
             ],
         );
-        $step = $byName[sprintf('step %s [redacted] %s', $origin, $this->planted('name.plain'))] ?? null;
+        $step = $byName[sprintf('step %s %s %s', $origin, self::REDACTED_TOKENS, $this->planted('name.plain'))] ?? null;
         self::assertNotNull($step, $names);
         self::assertSame(
-            [$origin, '[redacted]', 'SELECT ?'],
+            [$origin, self::REDACTED_TOKENS, 'SELECT ?'],
             [
                 $step['attributes']['my-app.target'] ?? null,
                 $step['attributes']['my-app.token'] ?? null,
@@ -276,7 +299,7 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         // the resource
         $resource = $roots[0]['resource'];
         self::assertSame(
-            ['[redacted]', $this->planted('resource.plain'), false, false],
+            [self::REDACTED_TOKENS, $this->planted('resource.plain'), false, false],
             [
                 $resource['my-app.owner'] ?? null,
                 $resource['my-app.note'] ?? null,
@@ -291,12 +314,13 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
      */
     final protected function traceState(): string
     {
-        $this->plant('tracestate', 'tracestate.token', 'tracestate.userinfo', 'tracestate.path');
+        $this->plant('tracestate', 'tracestate.userinfo', 'tracestate.path');
+        $this->plantTokens('tracestate');
 
         return sprintf(
-            'vendor=%s,token=kbc_sapi_%s,hook=https://user:%s@files.example.com/%s',
+            'vendor=%s,token=%s,hook=https://user:%s@files.example.com/%s',
             $this->planted('tracestate'),
-            $this->planted('tracestate.token'),
+            Canaries::tokensOf($this->planted, 'tracestate'),
             $this->planted('tracestate.userinfo'),
             $this->planted('tracestate.path'),
         );
@@ -304,7 +328,11 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
 
     final protected function exportedTraceState(): string
     {
-        return sprintf('vendor=%s,token=[redacted],hook=https://files.example.com', $this->planted('tracestate'));
+        return sprintf(
+            'vendor=%s,token=%s,hook=https://files.example.com',
+            $this->planted('tracestate'),
+            self::REDACTED_TOKENS,
+        );
     }
 
     /**

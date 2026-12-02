@@ -41,10 +41,23 @@ there, not all of them.
 | SERVER, INTERNAL and CONSUMER spans | `url.full`, `url.query`, `http.url`, `url.original`, `http.target` | the path stays; user info is removed; values of secret query keys are replaced; a URL inside a value is reduced |
 | All spans | any URL in a text | scheme, host and port only |
 | All spans | `http.request.header.*`, `http.response.header.*` whose name contains `auth`, `cookie`, `credential`, `jwt`, `passw`, `pwd`, `token`, `secret`, `apikey` or `signature`, or names a key or a session (`-` and `_` ignored) | replaced |
-| All spans | Keboola tokens (`kbc_…`) in a text | replaced |
+| All spans | Keboola tokens in a text (shapes below) | replaced |
 | Resource | `process.command_args`, `process.command_line`; `process.command` outside the command line | removed |
-| Resource | Keboola tokens in a text | replaced |
+| Resource | Keboola tokens in a text (shapes below) | replaced |
 | The trace state of a span, of its parent and of its links | Keboola tokens and URLs in the value of a member | the rules for a text; a member with a token in its key is removed |
+
+A **Keboola token** is one of these shapes. A text can hold any number of them, and the rule replaces each match:
+
+- a prefixed token: `kbc_`, one to eight lower case letters, `_`, then letters, digits, `_` or `-`, such as
+  `kbc_at_…` and `kbc_pat_…`;
+- a classic Storage API token: digits, `-`, digits, `-`, then 40 letters or digits;
+- a Manage API token: digits, `-`, then 40 letters or digits.
+
+The classic and Manage shapes start where no letter or digit comes before and end where no letter or digit follows,
+so a hash, an identifier or a longer run of letters and digits is not a token. A UUID, a date, a version, two or three
+numbers joined by dashes, a git SHA alone, a Kubernetes pod name and a trace id are no token. A 40-character hash that
+follows one or two numbers and dashes has the shape of a token and is replaced. A token of another shape, and a
+secret without a shape, are not found.
 
 The trace state comes from outside: a caller, a message or an environment variable writes it. Only the exported copy
 changes. What the process sends on stays as it came. When a changed member is no longer valid, the SDK drops the

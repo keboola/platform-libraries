@@ -17,9 +17,9 @@ class ScriptCanaryTest extends CanaryRunTestCase
             'argument',
             'process.userinfo',
             'process.path',
-            'process.token',
             'process.plain',
         );
+        $this->plantTokens('process');
 
         $traceState = $this->traceState();
 
@@ -40,7 +40,11 @@ class ScriptCanaryTest extends CanaryRunTestCase
             'process.plain' => 'record 0027: plain secrets in span names',
             'tracestate' => 'record 0027: a plain value in the trace state',
         ]);
-        $name = sprintf('import https://files.example.com [redacted] %s', $this->planted('process.plain'));
+        $name = sprintf(
+            'import https://files.example.com %s %s',
+            self::REDACTED_TOKENS,
+            $this->planted('process.plain'),
+        );
         $this->assertScenarioWasRecorded($name);
         self::assertSame($this->exportedTraceState(), array_column($this->spans(), null, 'name')[$name]['traceState']);
         // the package changes the exported copy only

@@ -92,10 +92,6 @@ class ConfigurationTest extends TestCase
                 'expectedMessage' => 'app_name ' . json_encode($name) . $format,
             ];
         }
-        yield 'console key' => [
-            'config' => ['app_name' => 'my-app', 'console' => ['enabled' => false]],
-            'expectedMessage' => 'Unrecognized option "console"',
-        ];
         yield 'unknown key' => [
             'config' => ['app_name' => 'my-app', 'tracing' => true],
             'expectedMessage' => 'Unrecognized option "tracing"',

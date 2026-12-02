@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\DependencyInjection;
 
 use Generator;
+use Http\Discovery\ClassDiscovery;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\BuildWarningsPass;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Import;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Job as MarkedService;
 use Keboola\OpenTelemetryBundle\Tests\Unit\TestKernel;
 use OpenTelemetry\API\Behavior\Internal\Logging;
+use OpenTelemetry\SDK\Common\Http\Psr\Client\Discovery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -22,9 +25,9 @@ class BuildWarningsPassTest extends TestCase
     private const GUZZLE = 'guzzlehttp/guzzle is installed without open-telemetry/opentelemetry-auto-guzzle: '
         . 'Guzzle calls get no span and send no trace headers';
     private const NO_FACTORIES = 'No PSR-17 HTTP factories are installed, such as nyholm/psr7 or guzzlehttp/psr7: '
-        . 'the SDK cannot start and no span is exported';
+        . 'the otlp span export cannot start';
     private const NO_CLIENT = 'No PSR-18 HTTP client is installed, such as guzzlehttp/guzzle or symfony/http-client: '
-        . 'the SDK cannot start and no span is exported';
+        . 'the otlp span export cannot start';
 
     private ArrayLogWriter $log;
 
@@ -156,6 +159,27 @@ class BuildWarningsPassTest extends TestCase
         $pass->process(new ContainerBuilder());
 
         self::assertSame($expected, array_column($this->log->records, 'message'));
+    }
+
+    public function testWarnsWhenDiscoveryFindsNothing(): void
+    {
+        $strategies = new ReflectionProperty(ClassDiscovery::class, 'strategies');
+        $installed = $strategies->getValue();
+
+        try {
+            $strategies->setValue(null, []);
+            ClassDiscovery::clearCache();
+            Discovery::setDiscoverers([]);
+
+            (new BuildWarningsPass(static fn(): bool => true, static fn(): bool => false))
+                ->process(new ContainerBuilder());
+        } finally {
+            $strategies->setValue(null, $installed);
+            ClassDiscovery::clearCache();
+            Discovery::reset();
+        }
+
+        self::assertSame([self::NO_FACTORIES, self::NO_CLIENT], array_column($this->log->records, 'message'));
     }
 
     public function testFindsTheHttpClientAndFactoriesOfTheLibrary(): void

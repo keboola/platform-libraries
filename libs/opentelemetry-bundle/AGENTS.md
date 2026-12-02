@@ -61,7 +61,7 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 
 - `register.php` runs in every PHP process that loads Composer, **PHPUnit included**: it hooks the RoadRunner worker
   and, unless `OTEL_SDK_DISABLED=true`, it registers the setting defaults, the three span exporter factories, the span
-  suppression, a shutdown function, the handlers of `#[WithSpan]` and, in the command line, the clock. A test that needs another
+  suppression, a shutdown function, the handlers of `#[WithSpan]` (only while tracing is on or php.ini turns the attributes on) and, in the command line, the clock. A test that needs another
   environment or an untouched SDK starts a new process (`tests/Support/PhpProcess.php`).
 - Inside this repository the package is the root package, whose `autoload.files` load last. What depends on the load
   order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).

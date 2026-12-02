@@ -68,11 +68,12 @@ needs `app_name`.
     `protobuf` makes the export much cheaper. `apcu` is for Apache, PHP-FPM and FrankenPHP. `pcntl` is for commands
     and scripts. See [Requirements](#requirements).
 
-3. Say in the root `composer.json` what to do with the two Composer plugins that the packages bring. This stops
-   Composer from asking:
+3. Tell Composer what to do with the two Composer plugins that the packages bring. This stops Composer from
+   asking. The commands add to the `allow-plugins` that the skeleton already has, and Symfony Flex stays allowed:
 
-    ```json
-    { "config": { "allow-plugins": { "php-http/discovery": false, "tbachert/spi": true } } }
+    ```bash
+    composer config allow-plugins.php-http/discovery false
+    composer config allow-plugins.tbachert/spi true
     ```
 
     The package works whether `tbachert/spi` is allowed or not: it registers what it needs from the SDK itself.
@@ -90,7 +91,7 @@ needs `app_name`.
     ```
 
     The export needs a PSR-18 client **and** PSR-17 factories. `symfony/http-client` alone is not enough. Without
-    them the SDK does not start, nothing is exported, and the process still ends with 0
+    them the `otlp` export does not start, nothing is exported, and the process still ends with 0
     ([Troubleshooting](#troubleshooting)). The build of the container warns about it.
 
 5. Without Flex, register the bundle in `config/bundles.php`:
@@ -118,6 +119,9 @@ needs `app_name`.
     ```bash
     OTEL_PHP_AUTOLOAD_ENABLED=true OTEL_TRACES_EXPORTER=console bin/console about
     ```
+
+    The `console` exporter needs no HTTP client, so this does not prove the `otlp` export. Read the warnings of
+    the build too: `bin/console cache:clear` prints one when step 4 is incomplete.
 
 After you add the bundle to an application that has a cached container, clear `var/cache`.
 
@@ -186,14 +190,14 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | Name | Values | Default | Set by | Read | What it does |
 |---|---|---|---|---|---|
 | `OTEL_PHP_AUTOLOAD_ENABLED` | `true`, `false` | `false` | the deployment | when Composer loads | Turns the SDK on. The on/off switch of a deployment ([Turn it off](#turn-it-off)). |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | URL | `http://localhost:4318` (SDK) | the deployment | at the first export | The collector. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | URL | `http://localhost:4318` (SDK) | the deployment | when the SDK builds its exporter | The collector. |
 | `OTEL_SERVICE_NAME` | string | `unknown_service:php` (SDK) | the deployment | at the first span | `service.name` of the resource. It is not `app_name`. |
 | `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server | when Composer loads | Requests without the SDK, such as health checks. Example: `/health-check$`. |
 | `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | when Composer loads | `true` turns off the SDK and the SDK layer of the package ([Turn it off](#turn-it-off)). |
 | `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` decides. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
 | `KBC_OTEL_REDACTION` | boolean¹ | `on` | a developer | once, when Composer loads² | `off` exports secrets. Only for local debugging, never in a deployment. It logs a warning ([redaction](#redaction)). |
 | `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after a failed one ([export breaker](#export-breaker)). |
-| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after a failed one. Another value warns and gives 30. |
+| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after a failed one. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 30. |
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | boolean¹ | `on` | the deployment | at every export | Drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans, in the `otlp` exporter only. It has no effect while `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` is false ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)). |
 | `OTEL_PROPAGATORS` | list | `tracecontext` (SDK: `tracecontext,baggage`) | the package | when the SDK builds its providers | Leave unset: a value in a deployment template hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)). |
 | `OTEL_TRACES_SAMPLER` | sampler | `always_on` (SDK: `parentbased_always_on`) | the package | the same | Leave unset. |
@@ -203,17 +207,17 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | number | `2048` (SDK: `512`) | the package | the same | Leave unset. |
 | `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | exporter | `none` (SDK: `otlp`) | the package | the same | Leave unset. The package handles traces only. |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true`, `false` | `true` (SDK: `false`) | the package | the same | Leave unset. |
-| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | `200` while neither is set (SDK: `10000`) | the package | at the first export | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset. |
-| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf`, `http/json` | `http/protobuf` | the deployment | at the first export | The protocol of the `otlp` exporter. The package wraps the transport that it selects. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | `200` while neither is set (SDK: `10000`) | the package | when the SDK builds its exporter | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf`, `http/json` | `http/protobuf` | the deployment | when the SDK builds its exporter | The protocol of the `otlp` exporter. The package wraps the transport that it selects. |
 | `OTEL_TRACES_EXPORTER` | `otlp`, `console`, `none` | `otlp` | a developer | when the SDK builds its exporter | `console` prints the spans on standard output, redacted. |
 | `OTEL_PHP_LOG_DESTINATION` | `default` (PHP `error_log()`), `error_log`, `stderr`, `stdout`, `none` | `default` | a developer | when the first warning is written | Where the warnings of the SDK and of the package go ([Troubleshooting](#troubleshooting)). |
 | `OTEL_LOG_LEVEL` | `debug` to `emergency`, `none` | `info` | a developer | when the first warning is written | The lowest level of those warnings. |
 | `TRACEPARENT`, `TRACESTATE` | W3C trace context | none | whoever starts a command line script | when the script starts | `ProcessSpan::start()` continues that trace. |
 | `RR_MODE` | any | none | RoadRunner, for its workers and their child processes | when each command starts | No command there gets a root span. |
 | `opentelemetry.attr_hooks_enabled` (php.ini only) | `On`, `Off` | turned on by the package while `OTEL_PHP_AUTOLOAD_ENABLED` is on | the deployment | when Composer loads | `#[WithSpan]` and `#[SpanAttribute]`. Set it to `Off` with `php_admin_value`, or in php.ini, to turn them off; a `php_value` of `Off` is overridden. |
-| `opentelemetry.attr_pre_handler_function`, `opentelemetry.attr_post_handler_function` (php.ini only) | function names | the handlers of the package | nobody | when Composer loads | Leave them unset. When php.ini names one, the package sets neither ([record 0011](docs/decisions/0011-method-tracing.md)). |
+| `opentelemetry.attr_pre_handler_function`, `opentelemetry.attr_post_handler_function` (php.ini only) | function names | the handlers of the package, while the attributes are on | nobody | when Composer loads | Leave them unset. When php.ini names one, the package sets neither ([record 0011](docs/decisions/0011-method-tracing.md)). |
 
-¹ `true`/`false`, `on`/`off`, `1`/`0`, `yes`/`no`, in any case. Another value logs a warning, and the default is used.
+¹ `true`/`false`, `on`/`off`, `1`/`0`, `yes`/`no`, in any case. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value logs a warning, and the default is used.
 In php.ini, quote the word (`"off"`) or write `0`: php.ini makes an unquoted `off` empty, which counts as unset and logs
 a warning.
 
@@ -326,8 +330,8 @@ Your runner:
 If your runner replaces another runtime, update the code that compares `APP_RUNTIME` with the class of the runtime,
 for example to choose a log handler.
 
-The tested versions of `spiral/roadrunner-http` are in the record. The package cannot be installed with 5.0 or newer
-until that has been tested. The minimum versions in `require-dev` are for the tests of the package only.
+The tested versions of `spiral/roadrunner-http` are in the record. The package cannot be installed with 5.0 or newer,
+which is not tested. The minimum versions in `require-dev` are for the tests of the package only.
 
 An export takes place between two requests of a worker, so the next request of that worker can wait for it. A
 request with more than 2048 spans exports during the request too.
@@ -517,7 +521,7 @@ class Importer
   are recorded, and only for arguments that the call passes. A variadic method records no argument at all, unless an
   interface declares it.
 - While `OTEL_PHP_AUTOLOAD_ENABLED` is on, the package turns `opentelemetry.attr_hooks_enabled` on. A service that
-  sets up its own tracer provider without that variable turns the switch on in php.ini.
+  sets up its own tracer provider without that variable turns the switch on in php.ini or with `php_admin_value`.
 - To turn the attributes off, set the switch to `Off` in php.ini, with `php_admin_value` (Apache, or an FPM pool) or
   with `php_ini` in the Caddyfile of FrankenPHP, which counts as php.ini. **A `php_value` of `Off` is overridden.**
 - Leave the two handler settings of php.ini unset ([environment and php.ini](#environment-and-phpini)): the handlers
@@ -653,9 +657,10 @@ Custom attributes start with the app name, and a span name holds only values tha
 ```php
 use Keboola\OpenTelemetryBundle\Naming\Attr;
 use Keboola\OpenTelemetryBundle\Naming\SpanName;
+use OpenTelemetry\API\Trace\Span;
 
 $name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); // "process job.created" or "process"
-$span->setAttribute(Attr::app('event'), $eventName);                            // "my-app.event"
+Span::getCurrent()->setAttribute(Attr::app('event'), $eventName);            // "my-app.event"
 ```
 
 `Attr::app()` works after the kernel has booted. The prefix belongs to the code: it is not `service.name`, as one
@@ -676,6 +681,7 @@ Add attributes to the span of a request, command or message and never rename it.
 - Other clients get no span. Composer refuses `open-telemetry/opentelemetry-auto-curl` and
   `open-telemetry/opentelemetry-auto-psr18` next to the package
   ([record 0008](docs/decisions/0008-block-auto-curl.md), [record 0009](docs/decisions/0009-block-auto-psr18.md)).
+  It refuses `open-telemetry/symfony-sdk-bundle` too ([record 0010](docs/decisions/0010-no-symfony-sdk-bundle.md)).
 - **Every outgoing call sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
   ([record 0005](docs/decisions/0005-trace-headers-to-external-hosts.md)).
 - The span keeps only the scheme, host and port of the URL, and no exception message ([redaction](#redaction)).
@@ -785,7 +791,7 @@ and Keboola tokens are replaced. Tokens and URLs in the trace state that a calle
 Secrets in URLs, SQL, headers and error messages are then exported. The package logs a warning when it builds the
 exporter: once for each process, or once for each request under a web server. It is a log of OpenTelemetry, so
 `OTEL_LOG_LEVEL=error` and `OTEL_PHP_LOG_DESTINATION=none` hide it. A `.env` line cannot turn redaction off, and an
-invalid value warns and leaves it on. The [canary tests](#check-your-service-for-leaked-secrets) start their processes
+invalid value leaves it on (and warns while `OTEL_PHP_AUTOLOAD_ENABLED` is on). The [canary tests](#check-your-service-for-leaked-secrets) start their processes
 with it on, whatever the environment says, and fail when a log holds the warning.
 
 **What your code puts into a span, and the headers that you tell an instrumentation to record, are your
@@ -875,7 +881,7 @@ because Composer loads it with the package. Removing the package with Composer r
   - A serializer of your own is wrapped too. A result without a string `body`, or with `headers` that are no array, is
     left alone.
   - **SQS FIFO queue with Symfony 6.4 or 7.4:** without a deduplication id of your own, the transport makes one from
-    the body and the headers, so with the headers of the package identical messages are no longer deduplicated. Add an
+    the body and the headers, so with the headers of the package identical messages are not deduplicated. Add an
     `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
     all transports.
   - **SQS** allows 10 message attributes, and each header of a message is one.
@@ -896,9 +902,10 @@ Check in this order:
 
 1. `OTEL_PHP_AUTOLOAD_ENABLED=true` is in the environment of the PHP process or in php.ini. It is not in `.env`.
    Under PHP-FPM, the pool keeps `clear_env = no`.
-2. The process has a PSR-18 client and PSR-17 factories ([Installation](#installation), step 4). Without them the SDK
-   does not start, and the process still ends with 0. The only sign is this warning in the log of PHP:
-   `Error during opentelemetry initialization: No PSR-17 url factory found`.
+2. The process has a PSR-18 client and PSR-17 factories ([Installation](#installation), step 4). Without them the `otlp`
+   export cannot start, and the process still ends with 0. The build of the container (`bin/console cache:clear`)
+   warns `No PSR-17 HTTP factories are installed` or `No PSR-18 HTTP client is installed`. At run time, the log of
+   PHP has `Error during opentelemetry initialization: No PSR-17 url factory found`.
 3. `OTEL_SDK_DISABLED` is not `true`, and the URL does not match `OTEL_PHP_EXCLUDED_URLS`.
 4. The command has a root span: see `KBC_OTEL_TRACE_CLI` and `console.untraced_commands`. A process that a Composer
    script starts has no SDK, because the SDK does not start while `COMPOSER_DEV_MODE=1`.

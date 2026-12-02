@@ -76,13 +76,13 @@ class BuildWarningsPass implements CompilerPassInterface
         if (!($this->areHttpFactoriesFound)()) {
             self::logWarning(
                 'No PSR-17 HTTP factories are installed, such as nyholm/psr7 or guzzlehttp/psr7: '
-                    . 'the SDK cannot start and no span is exported',
+                    . 'the otlp span export cannot start',
             );
         }
         if (!($this->isHttpClientFound)()) {
             self::logWarning(
                 'No PSR-18 HTTP client is installed, such as guzzlehttp/guzzle or symfony/http-client: '
-                    . 'the SDK cannot start and no span is exported',
+                    . 'the otlp span export cannot start',
             );
         }
 

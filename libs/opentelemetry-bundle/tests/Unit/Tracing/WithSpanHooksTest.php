@@ -149,6 +149,18 @@ class WithSpanHooksTest extends TestCase
         self::assertSame(self::OWN_POST, $result['post']);
     }
 
+    /**
+     * The php_admin_value of an FPM pool or of Apache is not in php.ini: only ini_get() sees it.
+     */
+    public function testSetsTheHandlersWhileAnAdminValueTurnsTheAttributesOnWithTracingOff(): void
+    {
+        $result = PhpProcess::run('attr-hooks', ['TEST_RUNTIME_INI' => 'opentelemetry.attr_hooks_enabled=1'])->result();
+
+        self::assertTrue($result['enabled']);
+        self::assertSame(self::OWN_PRE, $result['pre']);
+        self::assertSame(self::OWN_POST, $result['post']);
+    }
+
     public function testChangesNothingWithADisabledSdk(): void
     {
         $result = PhpProcess::run('attr-hooks', self::ENVIRONMENT + ['OTEL_SDK_DISABLED' => 'true'])->result();

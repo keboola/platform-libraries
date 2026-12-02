@@ -29,8 +29,9 @@ class WithSpanHooks
 
         $isTracingOn = Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false);
         $iniValue = get_cfg_var(self::ENABLED);
-        // a service that wires its own tracer provider turns the attributes on in php.ini, without autoload
-        $areAttributesOn = $isTracingOn || ($iniValue !== false && filter_var($iniValue, FILTER_VALIDATE_BOOL));
+        // a service that wires its own tracer provider turns the attributes on, without autoload: in php.ini, with -d
+        // or with a php_admin_value, which only ini_get() sees
+        $areAttributesOn = $isTracingOn || filter_var(ini_get(self::ENABLED), FILTER_VALIDATE_BOOL);
 
         if ($areAttributesOn && get_cfg_var(self::PRE_HANDLER) === false && get_cfg_var(self::POST_HANDLER) === false) {
             self::setHandlers();

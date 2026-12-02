@@ -14,6 +14,8 @@ use Symfony\Component\Messenger\Event\WorkerStoppedEvent;
 /**
  * Removes the span around a Messenger worker, such as that of messenger:consume, from the context while the worker
  * runs, so that its messages and the polling of its transport do not join one trace (record 0019).
+ *
+ * @internal
  */
 class WorkerContextListener implements EventSubscriberInterface
 {

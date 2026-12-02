@@ -16,7 +16,7 @@ connections and does not answer then blocks the work.
   `KBC_OTEL_EXPORT_BREAKER_PAUSE` (seconds, a whole number from 1 to 86400, 30 by default) change it. An invalid
   pause warns and gives the default. Both are read once, when Composer loads the package: a `.env` file or
   `putenv()` that comes later does not count (record [0028](0028-package-owns-its-otel-defaults.md)).
-- These are defaults of the package from the start. The environment overrides them
+- These are defaults of the package. The environment overrides them
   (record [0028](0028-package-owns-its-otel-defaults.md)).
 
 ## Why

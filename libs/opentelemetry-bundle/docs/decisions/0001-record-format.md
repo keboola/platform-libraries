@@ -14,7 +14,8 @@ rejected · Date**.
 - A record stands alone. It links only to public sources and to other records.
 - The package is published from a public repository. A record holds no private information.
 - Numbers are not reused. A gap in the numbering is normal.
-- A changed decision gets a new record, and the old one says which record replaces it.
+- A changed decision gets a new record, and the old one says which record replaces it. The rule applies from the
+  release 0.1.0: until then a record can be edited.
 
 ## Why
 

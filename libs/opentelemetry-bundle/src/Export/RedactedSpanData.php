@@ -27,6 +27,8 @@ use OpenTelemetry\SDK\Trace\StatusDataInterface;
  *
  * Everything that is redacted is computed in the constructor, so a failure happens there and not while the
  * span is being serialized.
+ *
+ * @internal
  */
 class RedactedSpanData implements SpanDataInterface
 {

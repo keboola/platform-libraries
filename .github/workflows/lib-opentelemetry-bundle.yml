@@ -20,6 +20,7 @@ jobs:
           - { php: '8.4', symfony: '6.4.*' }
           - { php: '8.4', symfony: '7.4.*' }
           - { php: '8.4', symfony: '^8.0' }
+          - { php: '8.2', symfony: '6.4.*', deps: lowest }
           - { php: '8.4', symfony: '6.4.*', deps: lowest }
     env:
       PHP_VERSION: ${{ matrix.php }}

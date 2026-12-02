@@ -13,6 +13,8 @@ use OpenTelemetry\API\Common\Time\ClockInterface;
  * The SDK clock reads the wall clock once and then adds the monotonic counter, so a process that lives long
  * keeps the error of a paused machine or a stepped clock. This clock never goes back, because a span must
  * not end before it started.
+ *
+ * @internal
  */
 class WallClock implements ClockInterface
 {

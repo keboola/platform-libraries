@@ -11,6 +11,8 @@ use function OpenTelemetry\Instrumentation\hook;
 
 /**
  * Makes each request of a RoadRunner worker one unit of work, whatever runs the worker (record 0018).
+ *
+ * @internal
  */
 final class WorkerLoopHook
 {

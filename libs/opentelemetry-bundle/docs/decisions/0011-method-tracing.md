@@ -174,7 +174,7 @@ attributes itself and ignores those of the extension.
 
 **Only marked methods get a span.** The extension keeps the hook that it makes for a marked method also for
 subclasses. An override without the attribute was traced when the parent method ran first in the process, and not
-otherwise. The handler checks the declaration of the method, so the order no longer matters. For closures the same
+otherwise. The handler checks the declaration of the method, so the order does not matter. For closures the same
 mechanism is worse: by the source, PHP 8.2 and 8.3 name every closure of a namespace alike, so one marked closure
 would hook the others. The handler cannot tell them apart and traces none.
 

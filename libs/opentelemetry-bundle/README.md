@@ -1,210 +1,242 @@
 # Keboola OpenTelemetry Bundle
 
 One shared OpenTelemetry package for the PHP services of Keboola: web requests under Apache with mod_php, PHP-FPM,
-FrankenPHP (classic mode) and RoadRunner, Symfony Messenger consumers, console commands and command line scripts. See
-[Run modes](#run-modes).
+FrankenPHP (classic mode) and RoadRunner, Symfony Messenger consumers, console commands and command line scripts. The
+package sets up the OpenTelemetry SDK, redacts secrets, exports the spans at the end of each unit of work, links the
+spans of a Messenger message to its sender, and writes the trace ids into the logs. See [Run modes](#run-modes).
+
+## Contents
+
+- [Status](#status)
+- [Installation](#installation)
+- [Requirements](#requirements)
+- [Configuration](#configuration): [Symfony](#symfony-configuration), [environment and php.ini](#environment-and-phpini)
+- [Run modes](#run-modes) and [units of work](#units-of-work)
+- [Spans of your code](#spans-of-your-code)
+- [HTTP client and database spans](#http-client-and-database-spans)
+- [Logs](#logs)
+- [How it works](#how-it-works)
+- [Check your service for leaked secrets](#check-your-service-for-leaked-secrets)
+- [Turn it off](#turn-it-off)
+- [Limits](#limits)
+- [Troubleshooting](#troubleshooting)
+- [Public API](#public-api)
+- [Design decisions, development, license](#design-decisions)
 
 ## Status
 
-**0.x, in development. Do not use it in a service yet.**
+**0.x: settings and API can change in a minor version. Require `^0.1`.**
 
-- Built: the SDK layer, which sets up the SDK when Composer loads the package. See [What it does](#what-it-does).
-- Built: one export per request under [Apache with mod_php](#apache-with-mod_php), [PHP-FPM](#php-fpm),
+What a service gets:
+
+- One export per request under [Apache with mod_php](#apache-with-mod_php), [PHP-FPM](#php-fpm),
   [FrankenPHP](#frankenphp) in classic mode and [RoadRunner](#roadrunner).
-- Built: the export after each [Symfony Messenger](#symfony-messenger) message, the link from the sender of a message
-  to its consumer, and the [unit of work](#units-of-work) for your own worker loop.
-- Built: a root span for [console commands](#console-commands), and one with signal handling for
-  [command line scripts](#command-line-scripts).
-- Built in the Symfony bundle: the trace ids in logs, the services and naming helpers.
-- Built: [spans for your methods](#method-tracing), with `Spans::traceMethod()` and `#[WithSpan]`.
-- Built: a [test case](#check-your-service-for-leaked-secrets) that proves which secrets a service exports.
-- Not supported yet: the worker mode of FrankenPHP.
+- The export after each [Symfony Messenger](#symfony-messenger) message, and the link from the sender of a message to
+  its consumer.
+- A root span for [console commands](#console-commands) and for [command line scripts](#command-line-scripts), with
+  signal handling.
+- [Spans for your methods](#spans-of-your-code), a [unit of work](#units-of-work) for your own worker loop, and
+  [HTTP client and database spans](#http-client-and-database-spans).
+- [Redaction](#redaction) of secrets in every span before the export, and a
+  [test case](#check-your-service-for-leaked-secrets) that proves which secrets a service exports.
+- The trace ids in the [JSON logs](#logs).
 
-## Design decisions
+## Installation
 
-Every design decision, with its reasons, is a record in [`docs/decisions/`](docs/decisions/).
+Do the steps in this order. Symfony Flex registers the bundle while `composer require` runs, and the container then
+needs `app_name`.
 
-## Requirements
-
-- PHP 8.2 or newer
-- Symfony 6.4.3 or newer 6.4, 7.4 or 8
-- Monolog 3.9 or newer
-- The PHP extension `opentelemetry`. The package cannot be installed without it
-  ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
-- A PSR-18 HTTP client that the SDK can configure, such as Guzzle or Symfony HttpClient. With another one, the
-  export timeout is not applied.
-- Recommended PHP extensions: `protobuf` (makes the export much cheaper, see
-  [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (web servers except RoadRunner: shares
-  the pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
-  lost).
-
-## Service setup
-
-1. Optional: say in the root `composer.json` what to do with the two Composer plugins that the packages bring:
-
-    ```json
-    {
-        "config": {
-            "allow-plugins": {
-                "php-http/discovery": false,
-                "tbachert/spi": true
-            }
-        }
-    }
-    ```
-
-    The package works whether `tbachert/spi` is allowed or not: it registers what it needs from the SDK itself
-    (tested with Composer 2.11, also without any entry for the plugin). An entry stops Composer from asking about it.
-
-2. Require the package and the instrumentations that the service needs:
-
-    ```bash
-    composer require keboola/opentelemetry-bundle
-    composer require open-telemetry/opentelemetry-auto-guzzle:^1.5  # a service that uses Guzzle
-    composer require open-telemetry/opentelemetry-auto-pdo:^0.6     # a service with a database
-    ```
-
-3. Register the bundle in `config/bundles.php`:
-
-    ```php
-    Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::class => ['all' => true],
-    ```
-
-    There is nothing to set if your app defines the container parameter `app_name`, the prefix of your
-    [custom attributes](#names):
+1. Name the application. The name is the prefix of your [custom attributes](#names-and-attributes). Add the container
+   parameter to `config/services.yaml`:
 
     ```yaml
     parameters:
         app_name: my-app
     ```
 
-    Without that parameter, set `app_name` in the [configuration](#configuration) of the bundle.
+    Use the parameter, not the bundle configuration. A `config/packages/keboola_open_telemetry.yaml` that exists
+    before the bundle is registered fails the build of the container.
 
-4. In the deployment, tell the SDK to run, where to send the data and who the service is:
+2. In the image, install the PHP extensions **before** `composer install`. The package requires `opentelemetry`, so
+   Composer refuses to install it without the extension:
+
+    ```dockerfile
+    COPY --from=ghcr.io/mlocati/php-extension-installer:2.13.4 /usr/bin/install-php-extensions /usr/local/bin/
+    RUN install-php-extensions @composer-2 opentelemetry protobuf apcu pcntl
+    ```
+
+    `protobuf` makes the export much cheaper. `apcu` is for Apache, PHP-FPM and FrankenPHP. `pcntl` is for commands
+    and scripts. See [Requirements](#requirements).
+
+3. Tell Composer what to do with the two Composer plugins that the packages bring. This stops Composer from
+   asking. The commands add to the `allow-plugins` that the skeleton already has, and Symfony Flex stays allowed:
+
+    ```bash
+    composer config allow-plugins.php-http/discovery false
+    composer config allow-plugins.tbachert/spi true
+    ```
+
+    The package works whether `tbachert/spi` is allowed or not: it registers what it needs from the SDK itself.
+
+4. Require the package, an HTTP client for the export, and the instrumentations that the service needs:
+
+    ```bash
+    # the package, with Symfony HttpClient and PSR-17 factories for the export
+    composer require keboola/opentelemetry-bundle symfony/http-client nyholm/psr7
+    # or, in a service that uses Guzzle
+    composer require keboola/opentelemetry-bundle guzzlehttp/guzzle open-telemetry/opentelemetry-auto-guzzle:^1.5
+
+    # a service with a database
+    composer require open-telemetry/opentelemetry-auto-pdo:^0.6
+    ```
+
+    The export needs a PSR-18 client **and** PSR-17 factories. `symfony/http-client` alone is not enough. Without
+    them the `otlp` export does not start, nothing is exported, and the process still ends with 0
+    ([Troubleshooting](#troubleshooting)). The build of the container warns about it.
+
+5. Without Flex, register the bundle in `config/bundles.php`:
+
+    ```php
+    Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::class => ['all' => true],
+    ```
+
+6. In the deployment, turn the SDK on and tell it where to send the spans and who the service is:
 
     ```
     OTEL_PHP_AUTOLOAD_ENABLED=true
     OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.example:4318
-    OTEL_SERVICE_NAME=my-app
+    OTEL_SERVICE_NAME=importer-api
     ```
 
-    The package cannot have a default for these. It needs no other `OTEL_*` setting. For a consumer or another
-    daemon that is not a Messenger consumer, also set `KBC_OTEL_TRACE_CLI=false`
-    ([console commands](#console-commands)).
+    Set them in the environment of the PHP process or in php.ini. **`OTEL_PHP_AUTOLOAD_ENABLED` in `.env` exports
+    nothing and logs no warning:** the SDK reads it while Composer loads, before Symfony reads `.env`. Set no other
+    `OTEL_*` variable: the package has [defaults](#environment-and-phpini). A web server also sets
+    `OTEL_PHP_EXCLUDED_URLS` for its health checks. A daemon that is not a Messenger consumer goes into
+    [`console.untraced_commands`](#console-commands).
 
-## What it does
+7. Check it locally. With `OTEL_TRACES_EXPORTER=console`, a command prints its spans, redacted, on standard output:
 
-When Composer loads the package, it hooks the [RoadRunner worker](#roadrunner) to make each request one unit of
-work. This one happens also with `OTEL_SDK_DISABLED=true`.
+    ```bash
+    OTEL_PHP_AUTOLOAD_ENABLED=true OTEL_TRACES_EXPORTER=console bin/console about
+    ```
 
-Unless `OTEL_SDK_DISABLED=true`, it also:
+    The `console` exporter needs no HTTP client, so this does not prove the `otlp` export. Read the warnings of
+    the build too: `bin/console cache:clear` prints one when step 4 is incomplete.
 
-- registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
-- replaces the `otlp` span exporter of the SDK with one that redacts secrets (unless `KBC_OTEL_REDACTION=off`),
-  makes one attempt of at most 200 ms, and pauses for 30 s after a failed export;
-- makes the `console` and `otlp/stdout` span exporters redact secrets too;
-- ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
-- uses the wall clock for span times in command line processes;
-- sets handlers of its own for `#[WithSpan]` and, with tracing on, turns it on ([method tracing](#method-tracing));
-- changes the defaults below.
+After you add the bundle to an application that has a cached container, clear `var/cache`.
 
-### Defaults
+## Requirements
 
-The environment and php.ini override each of them. **Leave them unset**, in deployment templates too: a value set
-there hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)).
+- PHP 8.2 or newer
+- Symfony 6.4.3 or newer 6.4, 7.4 or 8
+- Monolog 3.9 or newer
+- The PHP extension `opentelemetry` 1.5 or newer. The package cannot be installed without it
+  ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
+- A PSR-18 HTTP client and PSR-17 factories, for the export: `guzzlehttp/guzzle`, or `symfony/http-client` with
+  `nyholm/psr7`. With another client, the export timeout is not applied.
+- Recommended PHP extensions: `protobuf` (makes the export much cheaper, see
+  [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (web servers except RoadRunner: shares
+  the pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
+  lost).
 
-**The settings of the exporters are read once, when Composer loads the package:** `KBC_OTEL_REDACTION`,
-`KBC_OTEL_EXPORT_BREAKER` and `KBC_OTEL_EXPORT_BREAKER_PAUSE`. A `.env` file that your application loads later, and
-`putenv()` after that, do not count. Set them in the environment of the process or in php.ini.
+## Configuration
 
-| Setting | Default of the package |
-|---|---|
-| `OTEL_PROPAGATORS` | `tracecontext` |
-| `OTEL_TRACES_SAMPLER` | `always_on` |
-| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `spankind` |
-| `OTEL_BSP_SCHEDULE_DELAY` | `600000` |
-| `OTEL_BSP_MAX_QUEUE_SIZE` | `2048` |
-| `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `2048` |
-| `OTEL_EXPORTER_OTLP_TIMEOUT` | `200` (milliseconds, traces) |
-| `OTEL_METRICS_EXPORTER` | `none` |
-| `OTEL_LOGS_EXPORTER` | `none` |
-| `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` |
-| `KBC_OTEL_PDO_DROP_HELPER_SPANS` | `true` |
-| `KBC_OTEL_TRACE_CLI` | unset: every command gets a root span, except those of `console.untraced_commands` |
-| `KBC_OTEL_REDACTION` | `on` |
-| `KBC_OTEL_EXPORT_BREAKER` | `on` |
-| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | `30` (seconds) |
+### Symfony configuration
 
-- `KBC_OTEL_PDO_DROP_HELPER_SPANS` drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans before
-  export ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)).
-- `KBC_OTEL_TRACE_CLI` decides which console commands get a root span. Unset, the list `console.untraced_commands`
-  decides; `on` traces every command and `off` none ([console commands](#console-commands)).
-- `KBC_OTEL_REDACTION=off` exports spans **without redaction**. It is for local debugging only, never for a
-  deployment ([redaction](#redaction)).
-- `KBC_OTEL_EXPORT_BREAKER` turns the circuit breaker of the export on or off, and `KBC_OTEL_EXPORT_BREAKER_PAUSE` is
-  the pause after a failed export, in seconds ([export breaker](#export-breaker)).
+Every setting is read when the container is built. An environment variable cannot set one: the build fails with
+"keboola_open_telemetry.<setting> is read when the container is built". Only `app_name` is required, and the
+`app_name` container parameter gives it.
 
-### Export breaker
+| Setting | Type | Default | Rule | What it does |
+|---|---|---|---|---|
+| `app_name` | string | the container parameter `app_name` | Lowercase letters, digits, `_`, `.` and `-`, starting with a letter. It must not start with a semantic-convention namespace, such as `http`, `app` or `service`. | The prefix of custom attributes (`Attr::app()`) and the scope of the tracer `keboola_open_telemetry.tracer`. Without the parameter and without this setting, the build fails. |
+| `console.untraced_commands` | list of strings | `['messenger:consume', 'cache:*', 'assets:*']` | Names or shell patterns (`*`, `?`, `[…]`), matched against the whole name of the command, not an alias, and case sensitive. A list replaces the default. `[]` or `~` traces every command. | The commands that get no root span while `KBC_OTEL_TRACE_CLI` is unset ([console commands](#console-commands)). |
+| `messenger.enabled` | bool | `true` | | After each message of `messenger:consume`: detach the scopes that the message left and export its spans. With `false`, a worker exports at 2048 spans and when it ends. |
+| `messenger.propagation` | bool | `true` | | Adds `traceparent` and `tracestate` to the messages of every transport, and continues the trace of the sender on the consumer. `false` turns it off for all transports. |
+| `logs.processor` | bool | `true` | | Writes `trace_id` and `span_id` into `extra` of every log record of MonologBundle. |
+| `logs.decorate_json_formatter` | bool | `true` | | Wraps each `JsonFormatter` of a handler, so the ids are at the root of the JSON line. |
 
-After an export fails, the package skips every export for a pause of **30 seconds** and then lets one export try
-again ([record 0012](docs/decisions/0012-export-at-unit-end-with-circuit-breaker.md)). The spans of the skipped
-exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, each process keeps
-its own.
+```yaml
+# config/packages/keboola_open_telemetry.yaml
+keboola_open_telemetry:
+    app_name: '%app_name%'          # the prefix of custom attributes, e.g. "my-app"
+    console:
+        untraced_commands: ['messenger:consume', 'cache:*', 'assets:*']   # no root span; the switch wins
+    messenger:
+        enabled: true               # export and scope reset after each message
+        propagation: true           # the consumer continues the trace of the sender
+    logs:
+        processor: true             # trace ids in log records
+        decorate_json_formatter: true   # trace ids at the root of the JSON line
+```
 
-- `KBC_OTEL_EXPORT_BREAKER=off` removes the breaker. Every export then tries the collector, and a collector that does
-  not answer costs each unit of work one wait. The transport stays bounded either way: 200 ms, no retries.
-- `KBC_OTEL_EXPORT_BREAKER_PAUSE` is the pause in seconds, a whole number from 1 to 86400. Another value logs a
-  warning, and the pause is 30 seconds.
+The defaults are shown. The parameter `app_name` can take its value from an environment variable. Then leave
+`app_name` out of this file. The variable is read when the container is built: a container built in the image build
+keeps that value, and the build fails when the variable and its default are not set.
 
-Both are read once, when Composer loads the package, so they work in every run mode, a plain script too. The switch
-takes the values below.
+When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, if no PSR-17
+factories or PSR-18 client can be found, if `guzzlehttp/guzzle` is installed without
+`open-telemetry/opentelemetry-auto-guzzle`, and if php.ini turns off [`#[WithSpan]`](#withspan) while a service class
+uses it. These warnings do not depend on `OTEL_PHP_AUTOLOAD_ENABLED`, because the image build does not have the
+environment of the deployment ([record 0024](docs/decisions/0024-protobuf-extension-recommended.md)). The build reads
+the php.ini of the command line, which can differ from the one of the web server.
 
-The `KBC_OTEL_*` switches accept `true`/`false`, `on`/`off`, `1`/`0` and `yes`/`no`, in any case. Another value
-logs a warning, and the default is used. The `OTEL_*` settings accept only what the SDK accepts.
+### Environment and php.ini
+
+Each name is read from the environment of the process or from php.ini. The names that are read while Composer loads
+cannot come from `.env`: Symfony reads it later. The names that are read later can, such as
+`OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME`. The column **Read** says when.
+
+| Name | Values | Default | Set by | Read | What it does |
+|---|---|---|---|---|---|
+| `OTEL_PHP_AUTOLOAD_ENABLED` | `true`, `false` | `false` | the deployment | when Composer loads | Turns the SDK on. The on/off switch of a deployment ([Turn it off](#turn-it-off)). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | URL | `http://localhost:4318` (SDK) | the deployment | when the SDK builds its exporter | The collector. |
+| `OTEL_SERVICE_NAME` | string | `unknown_service:php` (SDK) | the deployment | at the first span | `service.name` of the resource. It is not `app_name`. |
+| `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server | when Composer loads | Requests without the SDK, such as health checks. Example: `/health-check$`. |
+| `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | when Composer loads | `true` turns off the SDK and the SDK layer of the package ([Turn it off](#turn-it-off)). |
+| `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` decides. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
+| `KBC_OTEL_REDACTION` | boolean¹ | `on` | a developer | once, when Composer loads² | `off` exports secrets. Only for local debugging, never in a deployment. It logs a warning ([redaction](#redaction)). |
+| `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after a failed one ([export breaker](#export-breaker)). |
+| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after a failed one. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 30. |
+| `KBC_OTEL_PDO_DROP_HELPER_SPANS` | boolean¹ | `on` | the deployment | at every export | Drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans, in the `otlp` exporter only. It has no effect while `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` is false ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)). |
+| `OTEL_PROPAGATORS` | list | `tracecontext` (SDK: `tracecontext,baggage`) | the package | when the SDK builds its providers | Leave unset: a value in a deployment template hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)). |
+| `OTEL_TRACES_SAMPLER` | sampler | `always_on` (SDK: `parentbased_always_on`) | the package | the same | Leave unset. |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | strategy | `spankind` (SDK: none) | the package | the same | Leave unset. |
+| `OTEL_BSP_SCHEDULE_DELAY` | milliseconds | `600000` (SDK: `5000`) | the package | the same | Leave unset. Spans are exported at the end of a unit of work. |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | number | `2048` (SDK: `2048`) | the package | the same | Leave unset. |
+| `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | number | `2048` (SDK: `512`) | the package | the same | Leave unset. |
+| `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | exporter | `none` (SDK: `otlp`) | the package | the same | Leave unset. The package handles traces only. |
+| `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true`, `false` | `true` (SDK: `false`) | the package | the same | Leave unset. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | `200` while neither is set (SDK: `10000`) | the package | when the SDK builds its exporter | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf`, `http/json` | `http/protobuf` | the deployment | when the SDK builds its exporter | The protocol of the `otlp` exporter. The package wraps the transport that it selects. |
+| `OTEL_TRACES_EXPORTER` | `otlp`, `console`, `none` | `otlp` | a developer | when the SDK builds its exporter | `console` prints the spans on standard output, redacted. |
+| `OTEL_PHP_LOG_DESTINATION` | `default` (PHP `error_log()`), `error_log`, `stderr`, `stdout`, `none` | `default` | a developer | when the first warning is written | Where the warnings of the SDK and of the package go ([Troubleshooting](#troubleshooting)). |
+| `OTEL_LOG_LEVEL` | `debug` to `emergency`, `none` | `info` | a developer | when the first warning is written | The lowest level of those warnings. |
+| `TRACEPARENT`, `TRACESTATE` | W3C trace context | none | whoever starts a command line script | when the script starts | `ProcessSpan::start()` continues that trace. |
+| `RR_MODE` | any | none | RoadRunner, for its workers and their child processes | when each command starts | No command there gets a root span. |
+| `opentelemetry.attr_hooks_enabled` (php.ini only) | `On`, `Off` | turned on by the package while `OTEL_PHP_AUTOLOAD_ENABLED` is on | the deployment | when Composer loads | `#[WithSpan]` and `#[SpanAttribute]`. Set it to `Off` with `php_admin_value`, or in php.ini, to turn them off; a `php_value` of `Off` is overridden. |
+| `opentelemetry.attr_pre_handler_function`, `opentelemetry.attr_post_handler_function` (php.ini only) | function names | the handlers of the package, while the attributes are on | nobody | when Composer loads | Leave them unset. When php.ini names one, the package sets neither ([record 0011](docs/decisions/0011-method-tracing.md)). |
+
+¹ `true`/`false`, `on`/`off`, `1`/`0`, `yes`/`no`, in any case. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value logs a warning, and the default is used.
+In php.ini, quote the word (`"off"`) or write `0`: php.ini makes an unquoted `off` empty, which counts as unset and logs
+a warning.
+
+² A `.env` file and `putenv()` come too late. Not read while `OTEL_SDK_DISABLED=true`.
+
+The `OTEL_*` settings accept only what the SDK accepts. A value that a framework loads from `.env` after Composer
+still wins over a default of the package, for the names that are read when the SDK builds its providers.
 
 **Not supported:** the transaction span of the SDK (`OTEL_PHP_TRANSACTION_SPAN_ENABLED`,
 `OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` and the deprecated `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
-`OTEL_CONFIG_FILE`. With them, spans can be exported **without redaction**. The package logs a warning.
-
-### Redaction
-
-[Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: URLs are reduced to their scheme,
-host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
-errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
-and Keboola tokens are replaced. Tokens and URLs in the trace state that a caller sends are redacted in the export.
-
-**`KBC_OTEL_REDACTION=off` is for local debugging only, never for a deployment.** It removes redaction from the
-`otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, and changes nothing else.
-Secrets in URLs, SQL, headers and error messages are then exported. The package logs a warning when it builds the
-exporter: once for each process, or once for each request under a web server. It is a log of OpenTelemetry, so
-`OTEL_LOG_LEVEL=error` and `OTEL_PHP_LOG_DESTINATION=none` hide it.
-
-The switch is read once, when Composer loads the package, so it works in every run mode. A `.env` line cannot turn
-redaction off, and an invalid value warns and leaves it on. The
-[canary tests](#check-your-service-for-leaked-secrets) start their processes with it on, whatever the environment
-says, and fail when a log holds the warning.
-
-**What your code puts into a span, and the headers that you tell an instrumentation to record, are your
-responsibility.**
-
-**Not covered**, among others:
-
-- secrets in exception text that are not URLs or tokens, such as the response body excerpt of a Guzzle exception on
-  the server or consumer span that the exception reaches;
-- secrets that are not URLs or tokens in span names, span attributes of your code, the values of other recorded
-  headers, the `User-Agent` header and the trace state;
-- mail addresses in errors of mailers;
-- database errors other than those listed in the record, and statements that are not SQL;
-- logs, metrics, and span exporters other than `otlp`, `console` and `otlp/stdout`.
-
-[Check your service](#check-your-service-for-leaked-secrets) with secrets of its own.
+`OTEL_CONFIG_FILE`. With them, spans can be exported **without redaction**. The package logs a warning while
+`OTEL_PHP_AUTOLOAD_ENABLED` is on.
 
 ## Run modes
 
 A unit of work is a request, a message or a process. The package exports at its end, with the same exporter, redaction
 and logs in every mode ([record 0002](docs/decisions/0002-one-package-for-every-run-mode.md),
 [record 0012](docs/decisions/0012-export-at-unit-end-with-circuit-breaker.md)). Every mode starts with the
-[service setup](#service-setup); a command line script needs no step 3 of it.
+[installation](#installation); a command line script needs no bundle registration.
 
 | Mode | Unit of work | What the service adds |
 |---|---|---|
@@ -215,14 +247,13 @@ and logs in every mode ([record 0002](docs/decisions/0002-one-package-for-every-
 | [Symfony Messenger](#symfony-messenger) consumer | message | nothing |
 | [Console commands](#console-commands), such as cron jobs | command | `SIGTERM` as stop signal |
 | [Command line scripts](#command-line-scripts) | process | two calls in the script, `SIGTERM` as stop signal |
-| A worker loop of your own, or another daemon | what you mark | [units of work](#units-of-work), `KBC_OTEL_TRACE_CLI=false` where it is a console command |
+| A worker loop of your own, or another daemon | what you mark | [units of work](#units-of-work), and its command in `console.untraced_commands` where it is a console command |
 
 ### Apache with mod_php
 
-**You set up** the [service setup](#service-setup), and in the image and the deployment:
+**You set up** the [installation](#installation), and in the image and the deployment:
 
-- Install the PHP extension `apcu`. With it, a collector that does not answer delays one request in 30 s by 200 ms.
-  Without it, it delays every request.
+- Install the PHP extension `apcu`: the processes share the [pause of the export](#export-breaker).
 - Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks. For them the SDK is not set up.
 
 **You get** one export for each request, at its end, in the process that served it
@@ -230,15 +261,15 @@ and logs in every mode ([record 0002](docs/decisions/0002-one-package-for-every-
 during its work. A request that ends with a fatal error is exported with the status ERROR.
 
 The export runs after the application is done, and the client usually waits for it, which takes milliseconds while the
-collector answers. A Symfony response with a `Content-Length` header that `mod_deflate` does not compress reaches the
-client before the export. The process takes its next request only after the export.
+collector answers. The process takes its next request only after the export. Which responses reach the client before
+the export is in the record.
 
 A graceful stop (`SIGWINCH`, the stop signal of the official image) finishes the requests in progress and exports
 them. `SIGTERM` loses them.
 
 ### PHP-FPM
 
-**You set up** the [service setup](#service-setup), and in the image and the deployment:
+**You set up** the [installation](#installation), and in the image and the deployment:
 
 - Install the PHP extension `apcu`, as under [mod_php](#apache-with-mod_php).
 - Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks.
@@ -257,31 +288,24 @@ them. `SIGTERM` loses them.
 FrankenPHP in **classic mode** (`php_server` without a worker script) starts a new script for every request, in
 threads of one process.
 
-**You set up** the [service setup](#service-setup), and in the image and the deployment:
+**You set up** the [installation](#installation), and in the image and the deployment:
 
 - Install the PHP extensions in the FrankenPHP image, for example with its `install-php-extensions`. FrankenPHP uses
   a thread-safe (ZTS) PHP: `opentelemetry` 1.5.0, `apcu` 5.1.28 and `protobuf` 5.36.2 build and work there.
-- Install `apcu`. All threads share the pause of the export through it: a collector that does not answer delays one
-  request in 30 s by 200 ms. Without it, it delays every request.
+- Install `apcu`: all threads share the [pause of the export](#export-breaker) through it.
 - Set `OTEL_PHP_EXCLUDED_URLS` for the URLs of health checks.
 
 **You get** one export for each request, at its end, as under mod_php, and the status ERROR after a fatal error
 ([record 0029](docs/decisions/0029-web-server-processes.md)). Differences from mod_php:
 
 - A Symfony response reaches the client before the export, compressed or not, because FrankenPHP provides
-  `fastcgi_finish_request()`, which Symfony calls. A script that only prints its response waits for the export. In
-  the official image with its Caddyfile, with a collector that answered after 1 s, a Symfony response took under
-  0.1 s and such a script over 1 s (local runs, 2026-12-01).
+  `fastcgi_finish_request()`, which Symfony calls. A script that only prints its response waits for the export.
 - A thread takes its next request only after the export. Count that time when you choose the number of threads.
 - `php_ini` of the Caddyfile counts as php.ini for the [`#[WithSpan]` settings](#withspan). There is no `php_value`.
 - `SIGTERM` and `SIGINT` finish the request in progress and export it. `SIGQUIT` loses it.
 
-**Not supported yet: worker mode.** The above relies on PHP ending the script after each request. A worker script
-serves many requests in one run of PHP, as a RoadRunner worker does, so it needs a hook that resets the scopes and
-exports after each request, as the package has for [RoadRunner](#roadrunner). The package has no such hook for
-FrankenPHP, and this mode is not tested.
-
-Commands of a FrankenPHP image run in its command line PHP, see [Console commands](#console-commands).
+The worker mode of FrankenPHP is not supported ([Limits](#limits)). Commands of a FrankenPHP image run in its command
+line PHP, see [Console commands](#console-commands).
 
 ### RoadRunner
 
@@ -300,33 +324,21 @@ Your runner:
 
 - calls `$kernel->terminate()` before it asks for the next request, also when sending the response failed. The span
   of a request ends there, and a span that is still open is not exported;
-- needs no export or scope reset of its own: delete the flush and the scope reset from it. A `forceFlush()` left
-  behind costs nothing, because nothing is left to send then.
+- needs no export or scope reset of its own. A `forceFlush()` that it has costs nothing, because nothing is left to
+  send then.
 
-If you replace your runtime with another one and delete yours, update the code that compares `APP_RUNTIME` with your
-class, for example to choose a log handler.
+If your runner replaces another runtime, update the code that compares `APP_RUNTIME` with the class of the runtime,
+for example to choose a log handler.
 
-Tested with `spiral/roadrunner-http` 3.6.0, 4.0.0, 4.1.0, 4.2.0 and 4.2.1, and on 3.6.0 also with the runtime of
-`runtime/roadrunner-symfony-nyholm` 1.0.0, where one case differs because of its runner
-([record 0018](docs/decisions/0018-roadrunner-unit-per-request.md)); other versions are not tested. By default Composer refuses to install
-4.2.0, because of a security advisory that matches a package it requires. The package cannot be installed with 5.0 or
-newer until that has been tested. The minimum versions in `require-dev` are for the tests of the package only, not
-requirements of a service.
-
-Not covered: a worker class that implements only `PSR7WorkerInterface` and does not use the HTTP worker of
-RoadRunner, and workers of other RoadRunner plugins, such as jobs or gRPC. Use a [unit of work](#units-of-work)
-there.
-
-A request that ends with the process, for example by `SIGKILL`, by `exec_ttl` or after the grace period of a
-stopped server, loses its spans.
+The tested versions of `spiral/roadrunner-http` are in the record. The package cannot be installed with 5.0 or newer,
+which is not tested. The minimum versions in `require-dev` are for the tests of the package only.
 
 An export takes place between two requests of a worker, so the next request of that worker can wait for it. A
-request with more than 2048 spans exports during the request too. With a collector that does not answer, a worker
-waits 200 ms once in 30 s.
+request with more than 2048 spans exports during the request too.
 
 ### Symfony Messenger
 
-**You set up** the [service setup](#service-setup). There is nothing else to set up: you keep your transports and
+**You set up** the [installation](#installation). There is nothing else to set up: you keep your transports and
 serializers. `messenger:consume` is in the default list of [commands without a root span](#console-commands).
 
 **You get** one [unit of work](#units-of-work) for each message. After each message of a `messenger:consume` worker,
@@ -346,44 +358,19 @@ worker, needs a [unit of work](#units-of-work).
 - A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
   of the transport stays out of that span too, whatever the `messenger` settings say.
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
+- The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
-Check these before you use the package:
-
-- A transport that sends only the body of a message drops the headers: every message starts a new trace. Nothing
-  warns about it.
-- A serializer of your own is wrapped too. A result without a string `body`, or with `headers` that are no array, is
-  left alone.
-- **SQS FIFO queue with Symfony 6.4 or 7.4:** without a deduplication id of your own, the transport makes one from
-  the body and the headers, so with the headers of the package identical messages are no longer deduplicated. Add an
-  `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
-  all transports.
-- **SQS** allows 10 message attributes, and each header of a message is one.
-- **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
-  spans are not exported after each message. A warning of PHP about the OpenTelemetry context in a fiber was seen in
-  one setup, also without these two features. Its source was not traced.
-- **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
-  acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
-- While you move from dd-trace-php 1.5 or newer: the consumer also reads the context that a producer with that
-  tracer sends, until all producers are moved.
+The limits of this mode are in [Limits](#limits).
 
 ### Console commands
 
-**You set up** the [service setup](#service-setup), the stop signal of the container and, for each deployment that
-runs a daemon that is not in the list of commands without a root span, `KBC_OTEL_TRACE_CLI=false`.
+**You set up** the [installation](#installation), the [stop signal](#stop-signals) of the container and, for each
+daemon that is not a Messenger consumer, its command in `console.untraced_commands`.
 
 **You get** a root span of kind `SERVER` for every console command, named after the command, with its exit code
 (`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
 ([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
 ends are ERROR too.
-
-**A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
-`SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
-`SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
-The official FrankenPHP image names no stop signal, so its containers get `SIGTERM`.
-Set `STOPSIGNAL SIGTERM` in the image, or `lifecycle.stopSignal` in the pod where the cluster supports it. **When
-the image also serves requests under Apache or PHP-FPM**, set `lifecycle.stopSignal: SIGTERM` on the pods of the
-commands and jobs, not `STOPSIGNAL` in the image: `SIGTERM` [loses the requests](#apache-with-mod_php) in progress.
-With a signal that nothing handles, a command that is killed exports no spans.
 
 **Which commands get a root span** is decided by the setting `console.untraced_commands` and the switch
 `KBC_OTEL_TRACE_CLI`. The switch wins:
@@ -394,12 +381,9 @@ With a signal that nothing handles, a command that is killed exports no spans.
 | `on` | every command: the list is ignored |
 | `off` | no command |
 
-`console.untraced_commands` is a list of command names or shell patterns (`fnmatch`): `*`, `?` and `[…]`, matched
-against the whole name, in lower or upper case as written. The default is `['messenger:consume', 'cache:*',
-'assets:*']`. A list in the configuration replaces it. `[]` leaves no command out, and so does an empty value (`~`):
-every command is then traced, `messenger:consume` included. The list is read when the container is built, so an
-environment variable cannot set it. The switch is read when each command starts, so one image can run with different
-values.
+The list is a [Symfony setting](#symfony-configuration), read when the container is built. The switch is read when
+each command starts, so one image can run with different values. Prefer the list: it needs no setting of the
+deployment.
 
 ```yaml
 keboola_open_telemetry:
@@ -411,7 +395,7 @@ keboola_open_telemetry:
 |---|---|
 | a cron job or another command that ends | nothing |
 | a Messenger consumer (`messenger:consume`) | nothing |
-| a worker or daemon with a loop of its own | add its command to the list, or `KBC_OTEL_TRACE_CLI=false` |
+| a worker or daemon with a loop of its own | add its command to the list, or `KBC_OTEL_TRACE_CLI=off` for that deployment |
 | every command traced, also those of the list | `KBC_OTEL_TRACE_CLI=on` |
 | a RoadRunner worker | nothing |
 
@@ -419,9 +403,6 @@ keboola_open_telemetry:
 process, its work ends up in one trace, and the span is ERROR when a signal stops the process. Only the messages of a
 [Messenger](#symfony-messenger) worker keep traces of their own even then, so `KBC_OTEL_TRACE_CLI=on` is safe for
 `messenger:consume`. For a command without a root span, a signal that stops it sets no status.
-
-In php.ini, quote the word (`"off"`) or write `0`: an unquoted `off` counts as unset there, and the package logs a
-warning.
 
 Also without a root, whatever the switch and the list say:
 
@@ -431,11 +412,22 @@ Also without a root, whatever the switch and the list say:
   its own span. The outermost command then puts its exit code and status on the local root span, unless a contrib
   instrumentation created that span.
 
+#### Stop signals
+
+**A container has to stop a command with `SIGTERM`.** Symfony Console 6.4 handles `SIGINT`, `SIGTERM`, `SIGUSR1` and
+`SIGUSR2`, and 7.4 and 8 also `SIGQUIT` and `SIGALRM`. Images built on the official PHP Apache images stop with
+`SIGWINCH`, which no version handles, and images built on the PHP-FPM images with `SIGQUIT`, which works from 7.4 on.
+The official FrankenPHP image names no stop signal, so its containers get `SIGTERM`. Set `STOPSIGNAL SIGTERM` in the
+image, or `lifecycle.stopSignal` in the pod where the cluster supports it. **When the image also serves requests under
+Apache or PHP-FPM**, set `lifecycle.stopSignal: SIGTERM` on the pods of the commands and jobs, not `STOPSIGNAL` in the
+image: `SIGTERM` [loses the requests](#apache-with-mod_php) in progress. With a signal that nothing handles, a command
+that is killed exports no spans, or ends as if it had succeeded.
+
 ### Command line scripts
 
-**You set up** steps 1, 2 and 4 of the [service setup](#service-setup) and the two calls below, in a script without
-Symfony Console or a job that runs in its own container. **You get** one root span for the process, exported when the
-process ends.
+**You set up** the [installation](#installation) except the registration of the bundle, the
+[stop signal](#stop-signals) and the two calls below, in a script without Symfony Console or a job that runs in its
+own container. **You get** one root span for the process, exported when the process ends.
 
 ```php
 require __DIR__ . '/vendor/autoload.php';
@@ -454,18 +446,9 @@ $span = ProcessSpan::start('import-data');
   the code 143 or 130, and its spans are exported with the status ERROR. `finally` blocks do not run. It needs the
   PHP extension `pcntl`. Without it, it returns `false` and logs a warning, and a signal loses the spans. Do not use
   it in Symfony Console commands or Messenger consumers.
-- `SignalExit` works only if the process is stopped with `SIGTERM` or `SIGINT`. Docker, and common container
-  runtimes of Kubernetes, stop a container with the `STOPSIGNAL` of its image. The official `php:*-apache` and
-  `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`: for a job in an image built on one of them, set
-  `STOPSIGNAL SIGTERM`, or `lifecycle.stopSignal` of the pod where the cluster supports it. When the image also serves
-  requests, set `lifecycle.stopSignal: SIGTERM` on the pod of the job only
-  ([console commands](#console-commands)). Otherwise a stopped job loses its spans, or ends as if it had succeeded.
-  The same holds for Symfony Console commands, which handle no `SIGWINCH`, and no `SIGQUIT` in Symfony 6.4.
-- A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its spans.
 - A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
   it on: set the status on `$span` before `exit()` where it matters.
-- Spans made in your shutdown functions belong to the process span. A shutdown function that throws, calls `exit()`
-  or ends in a fatal error stops the export: all spans of the process are lost.
+- Spans made in your shutdown functions belong to the process span.
 
 [Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
 
@@ -500,74 +483,20 @@ End nested units in the reverse order of their start. Otherwise `end()` can deta
 warning when the scope on which the unit began is gone. For the requests of a [RoadRunner](#roadrunner) HTTP worker and
 the messages of a [Messenger](#symfony-messenger) worker the package does all this.
 
-## Configuration
-
-The defaults are shown, nothing is required. `app_name` and the `console`, `messenger` and `logs` settings are read when
-the container is built, so an environment variable written here cannot set them. The switch of the console tracer is not
-a setting here: see [`KBC_OTEL_TRACE_CLI`](#console-commands).
-
-The parameter `app_name` can take its value from an environment variable. Then leave `app_name` out of this file. The
-variable is read when the container is built: a container built in the image build keeps that value, and the build
-fails when the variable and its default are not set.
-
-```yaml
-# config/packages/keboola_open_telemetry.yaml
-keboola_open_telemetry:
-    app_name: '%app_name%'          # the prefix of custom attributes, e.g. "my-app"
-    console:
-        untraced_commands: ['messenger:consume', 'cache:*', 'assets:*']   # no root span; the switch wins
-    messenger:
-        enabled: true               # export and scope reset after each message
-        propagation: true           # the consumer continues the trace of the sender
-    logs:
-        processor: true             # trace ids in log records
-        decorate_json_formatter: true   # trace ids at the root of the JSON line
-```
-
-When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, if
-`guzzlehttp/guzzle` is installed without `open-telemetry/opentelemetry-auto-guzzle`, and if php.ini turns off
-[`#[WithSpan]`](#withspan) while a service class uses it. The build reads the php.ini of the command line, which can
-differ from the one of the web server.
-
-## Services
-
-| Service id | What it is |
-|---|---|
-| `OpenTelemetry\API\Trace\TracerProviderInterface` | `Globals::tracerProvider()`, for autowiring |
-| `OpenTelemetry\Context\Propagation\TextMapPropagatorInterface` | `Globals::propagator()`, for autowiring |
-| `keboola_open_telemetry.tracer` | a tracer whose instrumentation scope is `app_name` |
-
-A definition of the application with the same id wins.
-
-## Names
-
-Custom attributes start with the app name, and a span name holds only values that the code knows
-([record 0006](docs/decisions/0006-span-ownership-and-naming.md)):
-
-```php
-use Keboola\OpenTelemetryBundle\Naming\Attr;
-use Keboola\OpenTelemetryBundle\Naming\SpanName;
-
-$name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); // "process job.created" or "process"
-$span->setAttribute(Attr::app('event'), $eventName);                            // "my-app.event"
-```
-
-`Attr::app()` works after the kernel has booted. `app_name` holds lowercase letters, digits, `_`, `.` and `-`, starts
-with a letter, and must not start with a semantic-convention namespace, such as `http`, `app` or `service`. The prefix
-belongs to the code: it is not `service.name`, as one codebase can run as several services, and not
-`service.namespace`, the Kubernetes namespace.
-
-## Method tracing
+## Spans of your code
 
 Trace a unit of work or a step that matters, not a small method in a loop: a span costs about 10 µs plus its export.
-Both ways make a child of the current span, record an exception with the status ERROR and let it continue, and need no
-setting of the service ([record 0011](docs/decisions/0011-method-tracing.md)).
+There are three ways: [`#[WithSpan]`](#withspan), [`Spans::traceMethod()`](#spanstracemethod) and
+[a span that you start yourself](#your-own-span).
 
 ### `#[WithSpan]`
 
-For code that you own:
+For code that you own. It makes a child of the current span, records an exception with the status ERROR and lets it
+continue, and needs no setting of the service ([record 0011](docs/decisions/0011-method-tracing.md)):
 
 ```php
+namespace App;
+
 use OpenTelemetry\API\Instrumentation\SpanAttribute;
 use OpenTelemetry\API\Instrumentation\WithSpan;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -592,13 +521,11 @@ class Importer
   are recorded, and only for arguments that the call passes. A variadic method records no argument at all, unless an
   interface declares it.
 - While `OTEL_PHP_AUTOLOAD_ENABLED` is on, the package turns `opentelemetry.attr_hooks_enabled` on. A service that
-  sets up its own tracer provider without that variable turns the switch on in php.ini.
+  sets up its own tracer provider without that variable turns the switch on in php.ini or with `php_admin_value`.
 - To turn the attributes off, set the switch to `Off` in php.ini, with `php_admin_value` (Apache, or an FPM pool) or
-  with `php_ini` in the Caddyfile of FrankenPHP, which counts as php.ini.
-  **A `php_value` of `Off` is overridden.**
-- The package sets its own handlers. When php.ini names one of the two, or `php_admin_value` sets one, it sets
-  neither, and logs a warning in the second case. Do not name the handlers of the OpenTelemetry API: on PHP 8.4 with
-  opcache off, the CLI default, the first marked call that throws or exits can leave its span open.
+  with `php_ini` in the Caddyfile of FrankenPHP, which counts as php.ini. **A `php_value` of `Off` is overridden.**
+- Leave the two handler settings of php.ini unset ([environment and php.ini](#environment-and-phpini)): the handlers
+  of the package make a marked call that throws end its span.
 
 **No span** is made for:
 
@@ -652,6 +579,120 @@ Spans::traceMethod(
   is its child.
 - A callback that throws does not disturb the method. The package logs one warning per method.
 
+### Your own span
+
+The service `keboola_open_telemetry.tracer` is a tracer whose instrumentation scope is `app_name`. It has no
+autowiring alias, so inject it by its id. The package adds none, because an alias for `TracerInterface` would replace
+the one that an application wires itself:
+
+```php
+namespace App;
+
+use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Keboola\OpenTelemetryBundle\Naming\SpanName;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\API\Trace\TracerInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Throwable;
+
+final class ReportSender
+{
+    private const FORMATS = ['csv', 'pdf'];
+
+    public function __construct(
+        #[Autowire(service: 'keboola_open_telemetry.tracer')]
+        private readonly TracerInterface $tracer,
+    ) {
+    }
+
+    public function send(string $reportId): void
+    {
+        // the span of the request or command belongs to its instrumentation: add attributes, do not rename it
+        Span::getCurrent()->setAttribute(Attr::app('report.id'), $reportId);
+
+        $span = $this->tracer->spanBuilder('send report')->startSpan();
+        $scope = $span->activate();
+        try {
+            $format = $this->formatOf($reportId);
+            // your own span: rename it once the code knows the value
+            $span->updateName(SpanName::known('send report', $format, self::FORMATS));
+            $span->setAttribute(Attr::app('report.format'), $format);
+            // the work
+        } catch (Throwable $e) {
+            $span->recordException($e);
+            $span->setStatus(StatusCode::STATUS_ERROR);
+            throw $e;
+        } finally {
+            $scope->detach();
+            $span->end();
+        }
+    }
+
+    private function formatOf(string $reportId): string
+    {
+        return str_starts_with($reportId, 'pdf-') ? 'pdf' : 'html';
+    }
+}
+```
+
+- Never rename a span that an instrumentation or the package made: the request, command, message, HTTP and database
+  spans. Add attributes to it ([record 0006](docs/decisions/0006-span-ownership-and-naming.md)).
+- Rename your own span only to a value that the code knows (`SpanName::known()`), never to raw input.
+- Detach the scope and end the span in `finally`.
+
+The other services of the bundle, for autowiring (a definition of the application with the same id wins):
+
+| Service id | What it is |
+|---|---|
+| `OpenTelemetry\API\Trace\TracerProviderInterface` | `Globals::tracerProvider()` |
+| `OpenTelemetry\Context\Propagation\TextMapPropagatorInterface` | `Globals::propagator()` |
+| `keboola_open_telemetry.tracer` | a tracer whose instrumentation scope is `app_name` |
+
+### Names and attributes
+
+Custom attributes start with the app name, and a span name holds only values that the code knows
+([record 0006](docs/decisions/0006-span-ownership-and-naming.md)):
+
+```php
+use Keboola\OpenTelemetryBundle\Naming\Attr;
+use Keboola\OpenTelemetryBundle\Naming\SpanName;
+use OpenTelemetry\API\Trace\Span;
+
+$name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); // "process job.created" or "process"
+Span::getCurrent()->setAttribute(Attr::app('event'), $eventName);            // "my-app.event"
+```
+
+`Attr::app()` works after the kernel has booted. The prefix belongs to the code: it is not `service.name`, as one
+codebase can run as several services, and not `service.namespace`, the Kubernetes namespace. The rules for `app_name`
+are in the [configuration table](#symfony-configuration).
+
+Add attributes to the span of a request, command or message and never rename it. Rename only your own span with
+`updateName()`.
+
+## HTTP client and database spans
+
+**HTTP clients** ([record 0007](docs/decisions/0007-http-client-instrumentation-set.md)):
+
+- Symfony HttpClient: spans and trace headers come with `open-telemetry/opentelemetry-auto-symfony`, which the package
+  requires. There is nothing to add.
+- Guzzle: require `open-telemetry/opentelemetry-auto-guzzle`. Without it, the build of the container warns: Guzzle
+  calls get no span and send no trace headers.
+- Other clients get no span. Composer refuses `open-telemetry/opentelemetry-auto-curl` and
+  `open-telemetry/opentelemetry-auto-psr18` next to the package
+  ([record 0008](docs/decisions/0008-block-auto-curl.md), [record 0009](docs/decisions/0009-block-auto-psr18.md)).
+  It refuses `open-telemetry/symfony-sdk-bundle` too ([record 0010](docs/decisions/0010-no-symfony-sdk-bundle.md)).
+- **Every outgoing call sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
+  ([record 0005](docs/decisions/0005-trace-headers-to-external-hosts.md)).
+- The span keeps only the scheme, host and port of the URL, and no exception message ([redaction](#redaction)).
+
+**Databases** ([record 0022](docs/decisions/0022-auto-pdo-picked-auto-doctrine-blocked.md)):
+
+- Require `open-telemetry/opentelemetry-auto-pdo:^0.6`. It covers PDO, and with it Doctrine DBAL and ORM.
+- Composer refuses `open-telemetry/opentelemetry-auto-doctrine` next to the package.
+- The span of each execution carries the SQL, with its literals removed. The successful `PDO::prepare` and
+  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`).
+
 ## Logs
 
 A log record written inside a span gets the `trace_id` and `span_id` (hex) of that span, also when the span is not
@@ -659,40 +700,29 @@ sampled. The package does this in two steps:
 
 1. A Monolog processor writes the ids into `extra` when the record is created. The package puts it on every logger
    of MonologBundle, so the processor needs no setup. MonologBundle must be enabled, as in every Symfony
-   application that uses Monolog. Without it, no record gets the ids.
+   application that uses Monolog. Without it, no record gets the ids. The processor runs before any handler holds the
+   record, so buffering handlers, such as `fingers_crossed` and `buffer`, keep the ids of the span in which the
+   record was written, also when the buffer is written out later, in another span.
 2. A formatter writes them at the root of the JSON line. The package wraps your JSON formatter in it, so you
    change no configuration.
 
-### Which formatters the package wraps
-
-The package looks at every service that has a `setFormatter()` call, which includes the handlers of MonologBundle.
-It adds a step that runs after the other configuration of the handler, including the `include_stacktraces` option of
-MonologBundle. When the service is created, the step checks the formatter of the handler. It wraps the formatter
-when it is `Monolog\Formatter\JsonFormatter` or a subclass of it, for example `monolog.formatter.json`, a formatter
-of your application, or a formatter that a factory builds. The class of the formatter at that moment decides, not the
-class that the service definition declares.
-
-The wrapper is `Keboola\OpenTelemetryBundle\Log\TraceContextFormatter`. The formatter inside formats the record
-without the two ids, so its output is its own. The wrapper adds `"trace_id":"…","span_id":"…"` before the closing
-brace of the JSON object. For a formatter that does not override `formatBatch()`, a batch is what the inner formatter
-would give, with the ids at the root of each record, in both batch modes. The service of your formatter stays as it
-was.
-
-These stay as they are, and their ids stay under `extra`:
+The package wraps every `Monolog\Formatter\JsonFormatter` or subclass of it that a service has through a
+`setFormatter()` call, which includes the handlers of MonologBundle. The wrapper is
+`Keboola\OpenTelemetryBundle\Log\TraceContextFormatter`. These stay as they are, and their ids stay under `extra`:
 
 - a formatter that is not a `JsonFormatter`, also the default `LineFormatter` of a handler without a formatter;
 - a formatter whose output is not a JSON object that ends in a closing brace;
 - a handler that is defined inline inside another service definition.
 
-A `trace_id` or `span_id` string that another processor writes into `extra` moves to the root as well.
-
-`logs.decorate_json_formatter: false` turns the wrapping off.
-
-### Where the package does not wrap
+`logs.decorate_json_formatter: false` turns the wrapping off. How the wrapper decides, and what it does to a batch, is
+in [record 0003](docs/decisions/0003-replace-logging-bundle.md).
 
 Wrap the formatter yourself in a handler that the package does not reach, or when the wrapping is off:
 
 ```php
+use Keboola\OpenTelemetryBundle\Log\TraceContextFormatter;
+use Monolog\Formatter\JsonFormatter;
+
 $handler->setFormatter(new TraceContextFormatter(new JsonFormatter()));
 ```
 
@@ -716,6 +746,58 @@ monolog:
 
 The package leaves a `TraceContextFormatter` as it is, so the ids are not written twice.
 
+## How it works
+
+When Composer loads the package, it hooks the [RoadRunner worker](#roadrunner) to make each request one unit of
+work. This one happens also with `OTEL_SDK_DISABLED=true`.
+
+Unless `OTEL_SDK_DISABLED=true`, it also:
+
+- registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
+- replaces the `otlp` span exporter of the SDK with one that redacts secrets (unless `KBC_OTEL_REDACTION=off`),
+  makes one attempt of at most 200 ms, and pauses for 30 s after a failed export;
+- makes the `console` and `otlp/stdout` span exporters redact secrets too;
+- ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
+- uses the wall clock for span times in command line processes;
+- gives `#[WithSpan]` handlers of its own and, while tracing is on, turns it on ([spans of your code](#withspan));
+- changes the [defaults](#environment-and-phpini) of the SDK.
+
+The spans are exported at the end of each unit of work. Until a unit ends, a worker keeps them, and it exports during
+the unit only at 2048 spans.
+
+### Export breaker
+
+After an export fails, the package skips every export for a pause of 30 seconds and then lets one export try
+again ([record 0012](docs/decisions/0012-export-at-unit-end-with-circuit-breaker.md)). The spans of the skipped
+exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, each process keeps
+its own, and a collector that does not answer delays one request of each process in 30 s by 200 ms.
+
+- `KBC_OTEL_EXPORT_BREAKER=off` removes the breaker. Every export then tries the collector, and a collector that does
+  not answer costs each unit of work one wait. The transport stays bounded either way: 200 ms, no retries.
+- `KBC_OTEL_EXPORT_BREAKER_PAUSE` is the pause in seconds.
+
+Both are read once, when Composer loads the package, so they work in every run mode, a plain script too
+([environment and php.ini](#environment-and-phpini)).
+
+### Redaction
+
+[Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: URLs are reduced to their scheme,
+host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
+errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
+and Keboola tokens are replaced. Tokens and URLs in the trace state that a caller sends are redacted in the export.
+
+**`KBC_OTEL_REDACTION=off` is for local debugging only, never for a deployment.** It removes redaction from the
+`otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, and changes nothing else.
+Secrets in URLs, SQL, headers and error messages are then exported. The package logs a warning when it builds the
+exporter: once for each process, or once for each request under a web server. It is a log of OpenTelemetry, so
+`OTEL_LOG_LEVEL=error` and `OTEL_PHP_LOG_DESTINATION=none` hide it. A `.env` line cannot turn redaction off, and an
+invalid value leaves it on (and warns while `OTEL_PHP_AUTOLOAD_ENABLED` is on). The [canary tests](#check-your-service-for-leaked-secrets) start their processes
+with it on, whatever the environment says, and fail when a log holds the warning.
+
+**What your code puts into a span, and the headers that you tell an instrumentation to record, are your
+responsibility.** [Check your service](#check-your-service-for-leaked-secrets) with secrets of its own. What redaction
+does not cover is in [Limits](#limits).
+
 ## Check your service for leaked secrets
 
 `Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase` is a PHPUnit test case for your test suite
@@ -738,6 +820,7 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
             ['DATABASE_PASSWORD' => $password, 'APP_ENV' => 'test'],
         );
 
+        // the import fails on purpose: errors repeat what they got
         self::assertSame(1, $run->exitCode, $run->errorOutput);
         // the code was traced: without its spans, a canary is absent for no good reason
         self::assertContains('app:import', $this->exportedSpanNames());
@@ -755,6 +838,7 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 | `exportedSpanNames()`, `exportedTraces()` | what arrived, to check that your code was traced |
 | `assertNoCanaryExported($knownLeaks)` | fails when a canary is in a span or resource that was exported, or in a metric or log record when the process exports them; also when no span arrived, and when a process logged an error of OpenTelemetry |
 | `collectLog($log)`, `assertNoCanaryInLogs($knownLeaks)` | the same for the output of the processes and for logs that you add; the package does not redact logs |
+| `stopCanaryReceiver()` | runs after each test, and forgets the canaries, the logs and what arrived; call it to start over inside a test |
 
 - `$knownLeaks` maps the label of a canary to the reason why it may leave, such as a limit of
   [record 0027](docs/decisions/0027-redaction-rules.md). Such a canary **must** be found, so the list stays true.
@@ -766,22 +850,105 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 - The secret is not found when it is encoded another way, such as base64, or cut short.
 - Your test suite needs PHPUnit, and the process the extension `opentelemetry`. Tested with PHPUnit 10.5, 11.5 and 12.5.
 
+## Turn it off
+
+| To | Set | What stays |
+|---|---|---|
+| Stop tracing in a deployment | `OTEL_PHP_AUTOLOAD_ENABLED` unset or `false` | The bundle and its services, with tracers that do nothing. No span is exported, log records get no ids, and `#[WithSpan]` is off. |
+| Also turn off the SDK layer of the package | `OTEL_SDK_DISABLED=true` | The same. The package also sets no defaults and replaces no exporter. The [RoadRunner](#roadrunner) hook still detaches the scopes of each request. |
+| Turn off one part | `messenger.enabled`, `messenger.propagation`, `logs.processor`, `logs.decorate_json_formatter` or `KBC_OTEL_TRACE_CLI=off` | Everything else. |
+
+Removing the bundle from `config/bundles.php` removes the services, listeners and log processor. The SDK layer stays,
+because Composer loads it with the package. Removing the package with Composer removes all of it.
+
+## Limits
+
+- **FrankenPHP worker mode** is not supported and not tested ([FrankenPHP](#frankenphp)).
+- **Redaction** does not cover, among others: secrets in exception text that are not URLs or tokens, such as the
+  response body excerpt of a Guzzle exception on the server or consumer span that the exception reaches; secrets that
+  are not URLs or tokens in span names, span attributes of your code, the values of other recorded headers, the
+  `User-Agent` header and the trace state; mail addresses in errors of mailers; database errors other than those listed
+  in [record 0027](docs/decisions/0027-redaction-rules.md), and statements that are not SQL; logs, metrics, and span
+  exporters other than `otlp`, `console` and `otlp/stdout`.
+- **RoadRunner:** a worker class that implements only `PSR7WorkerInterface` and does not use the HTTP worker of
+  RoadRunner, and workers of other RoadRunner plugins, such as jobs or gRPC, get no unit of work: use a
+  [unit of work](#units-of-work) there. A request that ends with the process, for example by `SIGKILL`, by `exec_ttl` or
+  after the grace period of a stopped server, loses its spans.
+- **Messenger** (details in [record 0019](docs/decisions/0019-messenger-trace-context-in-headers.md)
+  and [record 0031](docs/decisions/0031-messenger-unit-per-message.md)):
+  - A transport that sends only the body of a message drops the headers: every message starts a new trace. Nothing
+    warns about it.
+  - A serializer of your own is wrapped too. A result without a string `body`, or with `headers` that are no array, is
+    left alone.
+  - **SQS FIFO queue with Symfony 6.4 or 7.4:** without a deduplication id of your own, the transport makes one from
+    the body and the headers, so with the headers of the package identical messages are not deduplicated. Add an
+    `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
+    all transports.
+  - **SQS** allows 10 message attributes, and each header of a message is one.
+  - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
+    spans are not exported after each message.
+  - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
+    acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
+- **Console commands and scripts:** a command or script that is killed, or that a signal that nothing handles stops,
+  exports no spans. A script that is blocked in a read, such as `fgets(STDIN)`, does not react to a signal and loses its
+  spans. A shutdown function that throws, calls `exit()` or ends in a fatal error stops the export: all spans of the
+  process are lost.
+
+## Troubleshooting
+
+### No span arrives
+
+Check in this order:
+
+1. `OTEL_PHP_AUTOLOAD_ENABLED=true` is in the environment of the PHP process or in php.ini. It is not in `.env`.
+   Under PHP-FPM, the pool keeps `clear_env = no`.
+2. The process has a PSR-18 client and PSR-17 factories ([Installation](#installation), step 4). Without them the `otlp`
+   export cannot start, and the process still ends with 0. The build of the container (`bin/console cache:clear`)
+   warns `No PSR-17 HTTP factories are installed` or `No PSR-18 HTTP client is installed`. At run time, the log of
+   PHP has `Error during opentelemetry initialization: No PSR-17 url factory found`.
+3. `OTEL_SDK_DISABLED` is not `true`, and the URL does not match `OTEL_PHP_EXCLUDED_URLS`.
+4. The command has a root span: see `KBC_OTEL_TRACE_CLI` and `console.untraced_commands`. A process that a Composer
+   script starts has no SDK, because the SDK does not start while `COMPOSER_DEV_MODE=1`.
+5. The collector answers. After a failed export, the package skips exports for 30 s ([export breaker](#export-breaker)).
+6. To see the spans without a collector, set `OTEL_TRACES_EXPORTER=console`.
+
+### Where the warnings go
+
+The SDK and the package write their warnings with the logger of OpenTelemetry, not with Monolog. They are not in the
+JSON logs of the service. By default they go to PHP `error_log()`: to standard error in a command without an
+`error_log` setting, otherwise to the error log of the web server. To see them in the container log, set
+`OTEL_PHP_LOG_DESTINATION=stderr`.
+
+The warnings about the build come when the container is built, such as in `cache:clear` of the image build. They
+cover a missing `protobuf`, a missing PSR-17 or PSR-18 implementation, Guzzle without `auto-guzzle`, and
+`#[WithSpan]` turned off in php.ini.
+
+### Errors of the build
+
+- `There is no extension able to load the configuration for "keboola_open_telemetry"`: a file
+  `config/packages/keboola_open_telemetry.yaml` exists, and the bundle is not registered yet. Do the
+  [installation](#installation) in its order.
+- `keboola_open_telemetry.app_name has no value`: the container has neither the `app_name` parameter nor the setting.
+- `keboola_open_telemetry.<setting> is read when the container is built`: a setting uses `%env()%`. Write the value.
+- A container that was cached before you added the bundle does not have its services: clear `var/cache`.
+
+## Public API
+
+What follows is public. Every other class of the package is marked `@internal`.
+
+- the classes `UnitBoundary`, `Process\ProcessSpan`, `Process\SignalExit`, `Tracing\Spans`, `Naming\Attr`,
+  `Naming\SpanName`, `Log\TraceContextFormatter`, `Testing\SeededCanaryTestCase` and `Testing\PhpRun`, and the
+  bundle class `KeboolaOpenTelemetryBundle`;
+- the keys of the [Symfony configuration](#symfony-configuration) and the [service ids](#your-own-span) of the bundle;
+- the names of the [environment variables and php.ini settings](#environment-and-phpini) of the package, `KBC_OTEL_*`.
+
+## Design decisions
+
+Every design decision, with its reasons, is a record in [`docs/decisions/`](docs/decisions/).
+
 ## Development
 
-The library has its own Docker image, because it needs the `opentelemetry` extension. One Compose service runs every
-suite, with PHP 8.2 unless the `PHP_VERSION` variable names another version.
-
-```bash
-docker compose build dev-opentelemetry-bundle
-docker compose run --rm --no-deps dev-opentelemetry-bundle bash -c 'composer install && composer ci'
-docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer tests-integration'
-docker compose run --rm dev-opentelemetry-bundle bash -c 'composer install && composer tests-web'
-
-PHP_VERSION=8.4 docker compose build dev-opentelemetry-bundle
-PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash -c 'composer update && composer ci'
-```
-
-No other environment variables are needed. The service starts a MySQL server, which `--no-deps` leaves out.
+See [`AGENTS.md`](AGENTS.md): the commands for the Docker image, the tests and the checks.
 
 ## License
 

@@ -74,6 +74,14 @@ class ConfigurationTest extends TestCase
         self::assertSame([], $this->untracedCommands($this->process($config)));
     }
 
+    public function testAnEmptyValueOfTheListOfUntracedCommandsLeavesNoCommandOut(): void
+    {
+        // `untraced_commands: ~` in YAML
+        $config = ['app_name' => 'my-app', 'console' => ['untraced_commands' => null]];
+
+        self::assertSame([], $this->untracedCommands($this->process($config)));
+    }
+
     public static function invalidConfigProvider(): Generator
     {
         yield 'null app_name' => [

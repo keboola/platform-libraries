@@ -12,6 +12,8 @@ use Throwable;
 
 /**
  * Sends the W3C trace context of the sender in the headers of the encoded message (record 0019).
+ *
+ * @internal
  */
 class TraceContextSerializer implements SerializerInterface
 {

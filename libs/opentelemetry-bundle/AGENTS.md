@@ -49,7 +49,7 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 - The PHP versions share one `vendor/` directory. After switching between PHP 8.2 and 8.4, run `composer update`.
 - The integration test of the installed package runs `composer install` and needs access to Packagist.
 - CI runs the integration job and the web server job on PHP 8.4. It runs the unit job on PHP 8.2 and 8.4
-  with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP 8.4 with the lowest versions
+  with Symfony 6.4 and 7.4, plus PHP 8.4 with the newest Symfony 8, plus PHP 8.2 and 8.4 with the lowest versions
   (`composer update --prefer-lowest`). That run sets `COMPOSER_NO_SECURITY_BLOCKING=1`: without it Composer skips
   versions with security advisories and installs newer ones than the declared floors. Locally, pass it the same way,
   with `-e`. Several `require-dev` entries are only floors for that run: they keep out old versions of indirect
@@ -59,13 +59,14 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 
 ## Gotchas
 
-- `register.php` runs in every PHP process that loads Composer, **PHPUnit included**: it registers the exporter
-  factory, the setting defaults, a shutdown function and, in the command line, the clock. A test that needs another
+- `register.php` runs in every PHP process that loads Composer, **PHPUnit included**: it hooks the RoadRunner worker
+  and, unless `OTEL_SDK_DISABLED=true`, it registers the setting defaults, the three span exporter factories, the span
+  suppression, a shutdown function, the handlers of `#[WithSpan]` (only while tracing is on or php.ini turns the attributes on) and, in the command line, the clock. A test that needs another
   environment or an untouched SDK starts a new process (`tests/Support/PhpProcess.php`).
 - Inside this repository the package is the root package, whose `autoload.files` load last. What depends on the load
   order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).
-- Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`). Do not write them to
-  the environment.
+- Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`), except the 200 ms
+  export timeout, which `src/Export/FailFastOtlpTransportFactory.php` applies. Do not write them to the environment.
 - The handlers of `#[WithSpan]` have to stay functions with `void` returns, and the post hooks keep `$result`,
   `$returnValue` and `$exception` without a type (`src/Tracing/with-span-handlers.php`, record `0011`). PHPUnit starts
   with tracing off, so a test of `#[WithSpan]` in its process turns `opentelemetry.attr_hooks_enabled` on itself. A hook stays for the life of a process, so a test of

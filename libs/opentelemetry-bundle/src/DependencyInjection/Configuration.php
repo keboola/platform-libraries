@@ -9,6 +9,9 @@ use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
+/**
+ * @internal
+ */
 class Configuration implements ConfigurationInterface
 {
     public const DEFAULT_APP_NAME = '%app_name%';

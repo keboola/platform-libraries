@@ -12,13 +12,14 @@
     "require": {
         "php": "^8.2",
         "composer-runtime-api": "^2.0",
-        "ext-opentelemetry": "*",
+        "ext-opentelemetry": "^1.5",
         "monolog/monolog": "^3.9",
         "open-telemetry/api": "^1.12",
         "open-telemetry/exporter-otlp": "^1.6",
         "open-telemetry/opentelemetry-auto-symfony": "^1.7.1",
         "open-telemetry/sdk": "^1.17",
         "open-telemetry/sem-conv": "^1.45",
+        "php-http/discovery": "^1.19.4",
         "symfony/config": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/dependency-injection": "^6.4.3 || ^7.4 || ^8.0",
         "symfony/http-kernel": "^6.4.3 || ^7.4 || ^8.0",
@@ -40,7 +41,6 @@
         "open-telemetry/opentelemetry-auto-guzzle": "^1.5",
         "open-telemetry/opentelemetry-auto-pdo": "^0.6",
         "petitpress/gps-messenger-bundle": "^3.2 || ^4.0",
-        "php-http/discovery": "^1.19.4",
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-symfony": "^2.0",
@@ -79,7 +79,7 @@
         "spiral/roadrunner-http": ">=5.0"
     },
     "suggest": {
-        "ext-apcu": "Shares the breaker pause across mod_php / FrankenPHP requests",
+        "ext-apcu": "Shares the breaker pause across the requests of mod_php, PHP-FPM and FrankenPHP",
         "ext-pcntl": "Signal status in the console tracer; SignalExit",
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
         "open-telemetry/opentelemetry-auto-guzzle": "Guzzle CLIENT spans",

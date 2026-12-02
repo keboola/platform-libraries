@@ -15,6 +15,8 @@ class Attr
 
     /**
      * The bundle calls this when the kernel boots.
+     *
+     * @internal
      */
     public static function setAppName(string $appName): void
     {

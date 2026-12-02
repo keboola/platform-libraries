@@ -10,6 +10,9 @@ use OpenTelemetry\SDK\Common\Export\TransportFactoryInterface;
 use OpenTelemetry\SDK\Common\Export\TransportInterface;
 use OpenTelemetry\SDK\Registry;
 
+/**
+ * @internal
+ */
 class FailFastOtlpTransportFactory implements TransportFactoryInterface
 {
     private const DEFAULT_TIMEOUT_SECONDS = 0.2;

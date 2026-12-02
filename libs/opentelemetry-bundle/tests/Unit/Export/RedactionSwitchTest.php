@@ -72,6 +72,7 @@ class RedactionSwitchTest extends TestCase
 
     public function testAnInvalidValueWarnsAndKeepsRedactionOn(): void
     {
+        $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', 'true');
         $log = new ArrayLogWriter();
         Logging::setLogWriter($log);
 
@@ -103,7 +104,11 @@ class RedactionSwitchTest extends TestCase
     {
         $process = PhpProcess::run(
             'redaction',
-            ['KBC_OTEL_REDACTION' => 'maybe', 'OTEL_PHP_LOG_DESTINATION' => 'stderr'],
+            [
+                'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+                'KBC_OTEL_REDACTION' => 'maybe',
+                'OTEL_PHP_LOG_DESTINATION' => 'stderr',
+            ],
         );
 
         self::assertSame(1, substr_count($process->errorOutput, 'KBC_OTEL_REDACTION'), $process->errorOutput);

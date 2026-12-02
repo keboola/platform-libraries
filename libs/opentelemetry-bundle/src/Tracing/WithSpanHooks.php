@@ -27,14 +27,18 @@ class WithSpanHooks
     {
         require_once __DIR__ . '/with-span-handlers.php';
 
-        if (get_cfg_var(self::PRE_HANDLER) === false && get_cfg_var(self::POST_HANDLER) === false) {
+        $isTracingOn = Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false);
+        $iniValue = get_cfg_var(self::ENABLED);
+        // a service that wires its own tracer provider turns the attributes on, without autoload: in php.ini, with -d
+        // or with a php_admin_value, which only ini_get() sees
+        $areAttributesOn = $isTracingOn || filter_var(ini_get(self::ENABLED), FILTER_VALIDATE_BOOL);
+
+        if ($areAttributesOn && get_cfg_var(self::PRE_HANDLER) === false && get_cfg_var(self::POST_HANDLER) === false) {
             self::setHandlers();
         }
         // The switch of the deployment, without which marked calls would pay for spans that are not recorded.
         // ini_set() fails here only for a php_admin_value, a way to set the switch like php.ini.
-        if (get_cfg_var(self::ENABLED) === false
-            && Configuration::getBoolean(Variables::OTEL_PHP_AUTOLOAD_ENABLED, false)
-        ) {
+        if ($isTracingOn && $iniValue === false) {
             ini_set(self::ENABLED, '1');
         }
     }

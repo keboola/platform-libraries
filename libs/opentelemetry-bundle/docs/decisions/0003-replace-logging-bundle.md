@@ -11,7 +11,8 @@ nothing.
 - This package replaces `keboola/logging-bundle` and owns the log integration.
 - A Monolog processor writes `trace_id` and `span_id` (hex) into `extra` at log time. It is registered on every
   logger, not on handlers. `logs.processor: false` turns it off.
-- A formatter writes them at the root of the JSON line. It never reads the active span.
+- A formatter writes them at the root of the JSON line. It never reads the active span. A `trace_id` or `span_id`
+  string that another processor wrote into `extra` moves to the root too.
 - The formatter is a decorator, `TraceContextFormatter`. It wraps any formatter that is a Monolog `JsonFormatter` or a
   subclass of it. The inner formatter formats the record without the ids, and the decorator adds `trace_id` and
   `span_id` before the closing brace of the JSON object, before the newline that the inner formatter appends. A record

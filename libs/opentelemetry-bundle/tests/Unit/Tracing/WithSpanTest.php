@@ -37,7 +37,10 @@ class WithSpanTest extends TestCase
 
     public static function setUpBeforeClass(): void
     {
-        // the package turns the attributes on only for a process with tracing on, which PHPUnit is not
+        // the package sets the handlers and turns the attributes on only for a process with tracing on, which
+        // PHPUnit is not
+        ini_set('opentelemetry.attr_pre_handler_function', 'Keboola\\OpenTelemetryBundle\\Tracing\\withSpanPre');
+        ini_set('opentelemetry.attr_post_handler_function', 'Keboola\\OpenTelemetryBundle\\Tracing\\withSpanPost');
         ini_set('opentelemetry.attr_hooks_enabled', '1');
         require_once __DIR__ . '/../../Support/Traced/functions.php';
     }

@@ -6,6 +6,8 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
 
 /**
  * URL rules (record 0027). Every method replaces what it cannot process with the placeholder.
+ *
+ * @internal
  */
 class UrlRedactor
 {

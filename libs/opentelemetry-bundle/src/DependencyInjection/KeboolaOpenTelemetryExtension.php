@@ -24,6 +24,9 @@ use Symfony\Component\DependencyInjection\Exception\EnvNotFoundException;
 use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 
+/**
+ * @internal
+ */
 class KeboolaOpenTelemetryExtension extends Extension
 {
     public const APP_NAME_PARAMETER = 'keboola_open_telemetry.app_name';

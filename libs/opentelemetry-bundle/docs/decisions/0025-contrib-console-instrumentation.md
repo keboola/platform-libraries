@@ -18,7 +18,7 @@ is not released (open on 2026-11-30, head `953a470f`). As proposed, it:
 - The console tracer of the bundle (record [0017](0017-console-root-spans.md)) already starts no span while a valid
   span is current. So with the proposed instrumentation there is one root, the one of contrib. The bundle never
   renames or changes it (record [0006](0006-span-ownership-and-naming.md)).
-- For a command that gets no root because of `KBC_OTEL_TRACE_CLI` or `RR_MODE`, the bundle makes the context without
+- For a command that gets no root because of `console.untraced_commands`, `KBC_OTEL_TRACE_CLI` or `RR_MODE`, the bundle makes the context without
   the span current on top of the span of contrib, and removes it when the command ends. The other values of the
   context stay. Each unit of work is then a trace of its own, and contrib still finds its own scope on the top.
 - A span of this scope that is created inside a root of the bundle stays its child.
@@ -47,7 +47,8 @@ Cost, while the span of contrib is the root:
   that the command had open, can end without a status. A command that handles the signal and finishes leaves the span
   of contrib without a status;
 - its name comes from the input, so an abbreviation of a command gives another name;
-- a command gets a span also with `KBC_OTEL_TRACE_CLI` off and in a RoadRunner worker;
+- a command gets a span also when it is in `console.untraced_commands`, with `KBC_OTEL_TRACE_CLI` off and in a
+  RoadRunner worker;
 - a daemon still gets one span over its whole life. With the switch off, its units are not in it. With the switch on,
   they are, except for the work of a Messenger worker
   (record [0019](0019-messenger-trace-context-in-headers.md)).

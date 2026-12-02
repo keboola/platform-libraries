@@ -6,11 +6,13 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit;
 
 use Generator;
 use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
+use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Keboola\OpenTelemetryBundle\Naming\Attr;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\DependencyInjection\Container;
 use Symfony\Component\Filesystem\Filesystem;
 
 class KeboolaOpenTelemetryBundleTest extends TestCase
@@ -56,6 +58,17 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
         self::assertSame('my-app.event', Attr::app('event'));
 
         $kernel->shutdown();
+    }
+
+    public function testBootsWithoutFailingWhenTheContainerWasBuiltWithoutTheBundle(): void
+    {
+        $bundle = new KeboolaOpenTelemetryBundle();
+        // what a cached container of an application that has just added the bundle looks like
+        $bundle->setContainer(new Container());
+
+        $bundle->boot();
+
+        $this->expectNotToPerformAssertions();
     }
 
     public static function buildTimeEnvironmentVariableProvider(): Generator

@@ -10,6 +10,8 @@ use WeakMap;
 
 /**
  * Removes tokens from the resource, and the command of the process where it can hold secrets (record 0027).
+ *
+ * @internal
  */
 class ResourceRedactor
 {

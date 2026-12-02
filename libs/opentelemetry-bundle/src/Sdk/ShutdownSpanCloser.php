@@ -12,6 +12,8 @@ use Throwable;
 /**
  * Ends the spans that are still in scope when the process ends, so they are exported: after `exit` or a fatal
  * error nothing else ends them (record 0016).
+ *
+ * @internal
  */
 class ShutdownSpanCloser
 {

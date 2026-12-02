@@ -12,6 +12,8 @@ use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * Wraps the serializer of every Messenger transport that FrameworkBundle defines (record 0019).
+ *
+ * @internal
  */
 class WrapMessengerSerializersPass implements CompilerPassInterface
 {

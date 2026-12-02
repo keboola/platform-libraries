@@ -17,6 +17,13 @@ if (getenv('TEST_RUN_EARLY') !== false) {
     ranEarly();
 }
 
+// a setting that only ini_get() sees, like the php_admin_value of an FPM pool
+$runtimeIni = getenv('TEST_RUNTIME_INI');
+if ($runtimeIni !== false) {
+    [$name, $value] = explode('=', $runtimeIni, 2);
+    ini_set($name, $value);
+}
+
 require $argv[1];
 
 $currentSpan = static function (): ?string {

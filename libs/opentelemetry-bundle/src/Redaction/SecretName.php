@@ -6,6 +6,8 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
 
 /**
  * The names of keys and sessions, as query keys and header names use them.
+ *
+ * @internal
  */
 final class SecretName
 {

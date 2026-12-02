@@ -26,6 +26,8 @@ use Throwable;
  * There are two pairs: WorkerMessageReceivedEvent and WorkerRunningEvent around the message, and, inside it, the
  * start and the end of the listeners of its outcome. A batch handler gives the outcome of one message while another
  * one is being handled, or between two messages.
+ *
+ * @internal
  */
 class TraceContextListener implements EventSubscriberInterface
 {

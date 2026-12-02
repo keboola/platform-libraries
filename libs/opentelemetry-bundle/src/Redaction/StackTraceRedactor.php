@@ -7,6 +7,8 @@ namespace Keboola\OpenTelemetryBundle\Redaction;
 /**
  * Removes the exception messages from a stack trace of the SDK. Only lines recognised as a class name or a
  * frame are kept, because a message can span lines.
+ *
+ * @internal
  */
 class StackTraceRedactor
 {

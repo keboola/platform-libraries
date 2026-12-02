@@ -8,6 +8,9 @@ use Monolog\LogRecord;
 use Monolog\Processor\ProcessorInterface;
 use OpenTelemetry\API\Trace\Span;
 
+/**
+ * @internal
+ */
 class TraceContextProcessor implements ProcessorInterface
 {
     public const TRACE_ID = 'trace_id';

@@ -19,8 +19,14 @@ class KeboolaOpenTelemetryBundle extends Bundle
     {
         parent::boot();
 
+        // A container that was cached before the bundle was added has no such parameter. Booting it must not
+        // fail, so that cache:clear can build the new one.
+        if ($this->container?->hasParameter(KeboolaOpenTelemetryExtension::APP_NAME_PARAMETER) !== true) {
+            return;
+        }
+
         /** @var string $appName */
-        $appName = $this->container?->getParameter(KeboolaOpenTelemetryExtension::APP_NAME_PARAMETER);
+        $appName = $this->container->getParameter(KeboolaOpenTelemetryExtension::APP_NAME_PARAMETER);
         Attr::setAppName($appName);
     }
 

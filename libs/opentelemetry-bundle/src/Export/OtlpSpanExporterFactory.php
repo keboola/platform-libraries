@@ -11,6 +11,8 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 
 /**
  * The `otlp` span exporter of the package.
+ *
+ * @internal
  */
 class OtlpSpanExporterFactory implements SpanExporterFactoryInterface
 {

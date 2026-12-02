@@ -24,6 +24,7 @@ class SwitchesTest extends TestCase
     {
         parent::setUp();
 
+        $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', 'true');
         $this->log = new ArrayLogWriter();
         Logging::setLogWriter($this->log);
     }
@@ -128,5 +129,24 @@ class SwitchesTest extends TestCase
 
         self::assertCount(1, $this->log->records);
         self::assertStringContainsString(self::NAME, (string) json_encode($this->log->records[0]));
+    }
+
+    public static function tracingOffProvider(): Generator
+    {
+        yield 'not set' => [null];
+        yield 'false' => ['false'];
+    }
+
+    #[DataProvider('tracingOffProvider')]
+    public function testWarnsAboutNothingWhileTracingIsOff(?string $autoload): void
+    {
+        $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', $autoload ?? '');
+        // a value of its own for each case: the package warns about a value once per process
+        $this->setEnvironment(self::NAME, 'maybe-' . ($autoload ?? 'unset'));
+
+        self::assertTrue(Switches::isOn(self::NAME, true));
+        self::assertNull(Switches::get(self::NAME));
+        self::assertSame(30, Switches::positiveInteger(self::NAME, 30, 3600));
+        self::assertSame([], $this->log->records);
     }
 }

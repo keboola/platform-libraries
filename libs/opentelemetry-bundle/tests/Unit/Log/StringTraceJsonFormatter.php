@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Keboola\OpenTelemetryBundle\Log;
+namespace Keboola\OpenTelemetryBundle\Tests\Unit\Log;
 
 use Monolog\Formatter\JsonFormatter;
 use Throwable;
 
-class TraceContextJsonFormatter extends JsonFormatter
+/**
+ * A JSON formatter of an application: stack traces on by default, and the trace of an exception is one string.
+ */
+class StringTraceJsonFormatter extends JsonFormatter
 {
-    use MovesTraceContextToRoot;
-
     public function __construct(
         int $batchMode = self::BATCH_MODE_JSON,
         bool $appendNewline = true,

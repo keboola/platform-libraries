@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\DependencyInjection;
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
-use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\SwapJsonFormatterPass;
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\DecorateJsonFormatterPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerializersPass;
-use Keboola\OpenTelemetryBundle\Log\TraceContextJsonFormatter;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
@@ -34,7 +33,7 @@ class KeboolaOpenTelemetryExtension extends Extension
         'messenger.enabled',
         'messenger.propagation',
         'logs.processor',
-        'logs.swap_json_formatter',
+        'logs.decorate_json_formatter',
     ];
 
     public function load(array $configs, ContainerBuilder $container): void
@@ -52,7 +51,7 @@ class KeboolaOpenTelemetryExtension extends Extension
          * @var array{
          *     app_name: string,
          *     messenger: array{enabled: bool, propagation: bool},
-         *     logs: array{processor: bool, swap_json_formatter: bool},
+         *     logs: array{processor: bool, decorate_json_formatter: bool},
          * } $config
          */
         $config = $this->processConfiguration(new Configuration(), $configs);
@@ -163,12 +162,11 @@ class KeboolaOpenTelemetryExtension extends Extension
     }
 
     /**
-     * @param array{processor: bool, swap_json_formatter: bool} $config
+     * @param array{processor: bool, decorate_json_formatter: bool} $config
      */
     private function registerLogs(array $config, ContainerBuilder $container): void
     {
-        $container->register('keboola_open_telemetry.log_formatter', TraceContextJsonFormatter::class);
-        $container->setParameter(SwapJsonFormatterPass::ENABLED_PARAMETER, $config['swap_json_formatter']);
+        $container->setParameter(DecorateJsonFormatterPass::ENABLED_PARAMETER, $config['decorate_json_formatter']);
 
         if ($config['processor']) {
             // without a "handler" attribute the processor runs on the loggers, before any handler buffers the record

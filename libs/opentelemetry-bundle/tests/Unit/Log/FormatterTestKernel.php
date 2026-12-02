@@ -11,14 +11,19 @@ use Symfony\Component\Config\Loader\LoaderInterface;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
-class FormatterSwapTestKernel extends TestKernel implements CompilerPassInterface
+class FormatterTestKernel extends TestKernel implements CompilerPassInterface
 {
     /**
      * @param array<string, mixed> $bundleConfig
      * @param Closure(ContainerBuilder): ?string $registerFormatter returns the "formatter" of the stream handler
+     * @param array<string, mixed> $handlerOptions more options of the stream handler
      */
-    public function __construct(array $bundleConfig, string $workDir, private readonly Closure $registerFormatter)
-    {
+    public function __construct(
+        array $bundleConfig,
+        string $workDir,
+        private readonly Closure $registerFormatter,
+        private readonly array $handlerOptions = [],
+    ) {
         parent::__construct($bundleConfig, $workDir);
     }
 
@@ -33,7 +38,7 @@ class FormatterSwapTestKernel extends TestKernel implements CompilerPassInterfac
         parent::registerContainerConfiguration($loader);
 
         $loader->load(function (ContainerBuilder $container): void {
-            $handler = ['type' => 'stream', 'path' => $this->getOutputPath()];
+            $handler = ['type' => 'stream', 'path' => $this->getOutputPath()] + $this->handlerOptions;
             $formatterId = ($this->registerFormatter)($container);
             if ($formatterId !== null) {
                 $handler['formatter'] = $formatterId;
@@ -58,5 +63,6 @@ class FormatterSwapTestKernel extends TestKernel implements CompilerPassInterfac
     {
         $container->getDefinition('monolog.logger')->setPublic(true);
         $container->getDefinition('monolog.handler.main')->setPublic(true);
+        $container->getDefinition('monolog.formatter.json')->setPublic(true);
     }
 }

@@ -35,7 +35,7 @@ class LoggingTestKernel extends TestKernel implements CompilerPassInterface
                 $handlers[$type . '_output'] = [
                     'type' => 'stream',
                     'path' => $this->getOutputPath($type),
-                    'formatter' => 'keboola_open_telemetry.log_formatter',
+                    'formatter' => 'monolog.formatter.json',
                 ];
             }
 

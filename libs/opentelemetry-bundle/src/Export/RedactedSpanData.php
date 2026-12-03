@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
+use Keboola\OpenTelemetryBundle\Redaction\RedactionAreas;
 use Keboola\OpenTelemetryBundle\Redaction\ResourceRedactor;
 use Keboola\OpenTelemetryBundle\Redaction\SpanRedactor;
 use Keboola\OpenTelemetryBundle\Redaction\TraceStateRedactor;
@@ -47,14 +48,15 @@ class RedactedSpanData implements SpanDataInterface
     public function __construct(
         private readonly SpanDataInterface $span,
         ResourceRedactor $resourceRedactor,
+        RedactionAreas $areas,
     ) {
         $this->resource = $resourceRedactor->redact($span->getResource());
 
-        $redactor = SpanRedactor::forSpan($span);
+        $redactor = SpanRedactor::forSpan($span, $areas);
 
         $this->name = $redactor->name($span->getName());
-        $this->context = TraceStateRedactor::redact($span->getContext());
-        $this->parentContext = TraceStateRedactor::redact($span->getParentContext());
+        $this->context = TraceStateRedactor::redact($span->getContext(), $areas);
+        $this->parentContext = TraceStateRedactor::redact($span->getParentContext(), $areas);
 
         /** @var StatusCode::STATUS_* $statusCode */
         $statusCode = $span->getStatus()->getCode();
@@ -78,7 +80,7 @@ class RedactedSpanData implements SpanDataInterface
         $links = [];
         foreach ($span->getLinks() as $link) {
             $links[] = new Link(
-                TraceStateRedactor::redact($link->getSpanContext()),
+                TraceStateRedactor::redact($link->getSpanContext(), $areas),
                 $this->redact($redactor, $link->getAttributes()),
             );
         }

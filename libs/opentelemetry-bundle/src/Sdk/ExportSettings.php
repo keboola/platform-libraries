@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Sdk;
 
 use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
+use Keboola\OpenTelemetryBundle\Redaction\RedactionAreas;
 
 /**
  * The settings of the span exporters, read once while Composer loads the package (record 0028). A .env file that
  * Symfony Dotenv loads later, and putenv() after that, change nothing: the SDK builds its exporter on first use,
- * after them, and a service must not be able to turn redaction off that way.
+ * after them, and a service must not be able to reduce redaction that way.
  *
  * @internal
  */
@@ -23,7 +24,7 @@ final class ExportSettings
     private static ?self $current = null;
 
     private function __construct(
-        public readonly bool $redaction,
+        public readonly RedactionAreas $redaction,
         public readonly bool $breaker,
         public readonly int $breakerPauseSeconds,
     ) {
@@ -37,7 +38,7 @@ final class ExportSettings
     private static function create(): self
     {
         return new self(
-            Switches::isOn(self::REDACTION, true),
+            RedactionAreas::fromSetting(Switches::value(self::REDACTION)),
             Switches::isOn(self::BREAKER, true),
             Switches::positiveInteger(
                 self::BREAKER_PAUSE,

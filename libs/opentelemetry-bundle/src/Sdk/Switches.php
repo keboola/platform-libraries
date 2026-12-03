@@ -45,22 +45,14 @@ class Switches
      */
     public static function get(string $name, ?bool $default = null): ?bool
     {
-        // false for an empty value too
-        if (!Configuration::has($name)) {
-            // what php.ini makes of an unquoted off, false or no
-            if (get_cfg_var($name) === '') {
-                self::warnOnce($name, '', 'is empty', $default, ' To set it, quote the value in php.ini.');
-            }
-
+        $value = self::value($name);
+        if ($value === null) {
             return null;
         }
+        if ($value === '') {
+            self::warnOnce($name, '', 'is empty', $default, ' To set it, quote the value in php.ini.');
 
-        try {
-            $value = Configuration::getString($name);
-        } catch (Throwable) {
-            // the SDK reads a php.ini value of "0" as an empty one, and throws on it
-            $value = get_cfg_var($name);
-            $value = is_string($value) ? $value : '';
+            return null;
         }
         $isOn = self::VALUES[strtolower(trim($value))] ?? null;
         if ($isOn !== null) {
@@ -69,6 +61,27 @@ class Switches
         self::warnOnce($name, $value, 'is unknown', $default);
 
         return null;
+    }
+
+    /**
+     * The value as it is written. Null while the setting is unset or empty in the environment; empty when php.ini
+     * has an empty value, which is what php.ini makes of an unquoted off, false or no.
+     */
+    public static function value(string $name): ?string
+    {
+        // false for an empty value too
+        if (!Configuration::has($name)) {
+            return get_cfg_var($name) === '' ? '' : null;
+        }
+
+        try {
+            return Configuration::getString($name);
+        } catch (Throwable) {
+            // the SDK reads a php.ini value of "0" as an empty one, and throws on it
+            $value = get_cfg_var($name);
+
+            return is_string($value) ? $value : '';
+        }
     }
 
     /**

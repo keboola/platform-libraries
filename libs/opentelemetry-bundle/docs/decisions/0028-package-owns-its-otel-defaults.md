@@ -24,14 +24,14 @@ each, as a way out for one service.
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` | records [0022](0022-auto-pdo-picked-auto-doctrine-blocked.md) and [0023](0023-drop-successful-pdo-helper-spans.md) |
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | `true` | record 0023 |
 | `KBC_OTEL_TRACE_CLI` | unset: the list `console.untraced_commands` decides | record [0017](0017-console-root-spans.md) |
-| `KBC_OTEL_REDACTION` | `on` | record [0027](0027-redaction-rules.md). Off is for local debugging only |
+| `KBC_OTEL_REDACTION` | `on` | records [0027](0027-redaction-rules.md) and [0035](0035-redaction-areas.md). It also takes a list of areas |
 | `KBC_OTEL_EXPORT_BREAKER` | `on` | record 0012 |
 | `KBC_OTEL_EXPORT_BREAKER_PAUSE` | `30` seconds | record 0012 |
 
 - **SDK-layer switches are read once, when Composer loads the package:** `KBC_OTEL_REDACTION`,
   `KBC_OTEL_EXPORT_BREAKER` and `KBC_OTEL_EXPORT_BREAKER_PAUSE`. A `.env` file and `putenv()` that come later do not
   count. The SDK builds its exporter on first use, after Symfony Dotenv has filled `$_SERVER`, which its environment
-  resolver reads. Read at that time, a `.env` line could turn redaction off in a deployment, and a canary test, which
+  resolver reads. Read at that time, a `.env` line could reduce redaction in a deployment, and a canary test, which
   starts its processes with the real environment, would still pass. `KBC_OTEL_PDO_DROP_HELPER_SPANS` is read at each
   export, and only by the `otlp` span exporter.
 - `KBC_OTEL_EXPORT_BREAKER_PAUSE` is a whole number from 1 to 86400. Another value, `0` included, gives a warning
@@ -39,8 +39,10 @@ each, as a way out for one service.
 - The switches of the package are named `KBC_OTEL_*`. They accept `true`/`false`, `on`/`off`, `1`/`0` and `yes`/`no`, in
   any case, with or without spaces around. Another value gives a warning, once for each process or each request, and the
   default. An empty value counts as unset; one in php.ini, which is what an unquoted `off` becomes there, gives a
-  warning too. One class parses them all. The `OTEL_*` settings keep the parser of the SDK, which accepts `true` and
+  warning too. One class reads them all. The `OTEL_*` settings keep the parser of the SDK, which accepts `true` and
   `false` only, as the instrumentations read them with it.
+- `KBC_OTEL_REDACTION` also takes a list of areas. Its unknown values turn every area on, with one warning when the
+  exporter is built ([record 0035](0035-redaction-areas.md)).
 - The resolver of the SDK for php.ini returns an empty value for `0` (sdk 1.17.0 and 1.18.0), and the SDK throws on
   it. The package then reads its switch from php.ini itself.
 - The timeout is applied by the transport of the package. The other values are given to the SDK by a configuration
@@ -65,7 +67,8 @@ What the package cannot set, so the deployment or the service has to:
 A deployment that sets one of the defaults of the first table overrides the package without notice. Deployment
 templates should not set them. The exceptions are `KBC_OTEL_TRACE_CLI`, which says what a deployment runs (it forces
 tracing of every command on, or of none), and the breaker settings, as a way out for one deployment.
-`KBC_OTEL_REDACTION=off` belongs in no deployment at all.
+`KBC_OTEL_REDACTION=off` was said to belong in no deployment; record [0035](0035-redaction-areas.md) replaces that,
+and its values are settings of a deployment too.
 
 ## Why
 

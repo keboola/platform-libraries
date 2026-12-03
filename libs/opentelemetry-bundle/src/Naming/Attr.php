@@ -9,7 +9,7 @@ namespace Keboola\OpenTelemetryBundle\Naming;
  */
 class Attr
 {
-    public const FALLBACK_APP_NAME = 'unknown_app';
+    private const FALLBACK_APP_NAME = 'unknown_app';
 
     private static ?string $appName = null;
 

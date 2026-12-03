@@ -33,7 +33,7 @@ class AttrTest extends TestCase
     {
         $config = (new Processor())->processConfiguration(
             new Configuration(),
-            [['app_name' => Attr::FALLBACK_APP_NAME]],
+            [['app_name' => 'unknown_app']],
         );
 
         self::assertSame('unknown_app', $config['app_name']);

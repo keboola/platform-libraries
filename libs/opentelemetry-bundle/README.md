@@ -449,6 +449,7 @@ $span = ProcessSpan::start('import-data');
 - A fatal error and an uncaught exception give the status ERROR. An exit code gives none, because PHP does not pass
   it on: set the status on `$span` before `exit()` where it matters.
 - Spans made in your shutdown functions belong to the process span.
+- Without the bundle, `Attr::app()` uses the prefix `unknown_app`.
 
 [Record 0030](docs/decisions/0030-command-line-process-span-and-signals.md) has the reasons and the limits.
 
@@ -663,10 +664,12 @@ $name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); 
 Span::getCurrent()->setAttribute(Attr::app('event'), $eventName);            // "my-app.event"
 ```
 
-`Attr::app()` uses the `app_name` once the kernel has booted. Before that it uses the prefix `unknown_app`: it does not
-throw and does not log, so unit tests of classes built without a kernel need no setup. The prefix belongs to the code: it is not `service.name`, as one
-codebase can run as several services, and not `service.namespace`, the Kubernetes namespace. The rules for `app_name`
-are in the [configuration table](#symfony-configuration).
+`Attr::app()` uses the `app_name` once `KeboolaOpenTelemetryBundle` has booted. Before that, and in a script without
+the bundle, it uses the prefix `unknown_app`: it does not throw and does not log, so unit tests of classes built
+without a kernel need no setup. In a test, build the expected key with `Attr::app()` and not with a literal, as the
+name stays set after a kernel in the same process has booted. The prefix belongs to the code: it is not
+`service.name`, as one codebase can run as several services, and not `service.namespace`, the Kubernetes namespace.
+The rules for `app_name` are in the [configuration table](#symfony-configuration).
 
 Add attributes to the span of a request, command or message and never rename it. Rename only your own span with
 `updateName()`.
@@ -914,6 +917,12 @@ Check in this order:
    script starts has no SDK, because the SDK does not start while `COMPOSER_DEV_MODE=1`.
 5. The collector answers. After a failed export, the package skips exports for 30 s ([export breaker](#export-breaker)).
 6. To see the spans without a collector, set `OTEL_TRACES_EXPORTER=console`.
+
+### An attribute starts with `unknown_app.`
+
+The attribute was named before `KeboolaOpenTelemetryBundle` booted: in `boot()` of a bundle that is listed before it
+in `config/bundles.php`, or in a script without the bundle. Call `Attr::app()` where you set the attribute, or list
+the bundle earlier.
 
 ### Where the warnings go
 

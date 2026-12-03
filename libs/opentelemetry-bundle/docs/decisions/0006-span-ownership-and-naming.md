@@ -26,7 +26,8 @@ How the check reads the namespaces:
 - The checks apply to the resolved name, wherever it comes from. They run when the container is built.
 - A build fails when no namespace can be read.
 
-The naming helpers `Attr::app()` and `SpanName::known()` follow rules 3 and 4.
+The naming helpers `Attr::app()` and `SpanName::known()` follow rules 3 and 4. Before the kernel has booted
+`Attr::app()` uses a fixed fallback prefix ([record 0033](0033-attr-app-fallback-prefix.md)).
 
 `app_name` defaults to the container parameter `%app_name%`, the convention of
 [`keboola/api-bundle`](https://github.com/keboola/api-bundle), so an application that defines the parameter sets

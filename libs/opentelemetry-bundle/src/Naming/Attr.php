@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Naming;
 
-use LogicException;
-
 /**
  * The names of custom attributes, prefixed with the app name (record 0006).
  */
 class Attr
 {
+    public const FALLBACK_APP_NAME = 'unknown_app';
+
     private static ?string $appName = null;
 
     /**
@@ -28,12 +28,6 @@ class Attr
      */
     public static function app(string $name): string
     {
-        if (self::$appName === null) {
-            throw new LogicException(
-                'The app name is not known yet: boot a kernel with KeboolaOpenTelemetryBundle first',
-            );
-        }
-
-        return self::$appName . '.' . $name;
+        return (self::$appName ?? self::FALLBACK_APP_NAME) . '.' . $name;
     }
 }

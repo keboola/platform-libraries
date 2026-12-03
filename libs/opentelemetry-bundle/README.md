@@ -663,7 +663,8 @@ $name = SpanName::known('process', $eventName, ['job.created', 'job.deleted']); 
 Span::getCurrent()->setAttribute(Attr::app('event'), $eventName);            // "my-app.event"
 ```
 
-`Attr::app()` works after the kernel has booted. The prefix belongs to the code: it is not `service.name`, as one
+`Attr::app()` uses the `app_name` once the kernel has booted. Before that it uses the prefix `unknown_app`: it does not
+throw and does not log, so unit tests of classes built without a kernel need no setup. The prefix belongs to the code: it is not `service.name`, as one
 codebase can run as several services, and not `service.namespace`, the Kubernetes namespace. The rules for `app_name`
 are in the [configuration table](#symfony-configuration).
 

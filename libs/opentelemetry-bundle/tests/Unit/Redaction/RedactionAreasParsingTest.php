@@ -43,7 +43,6 @@ class RedactionAreasParsingTest extends TestCase
         foreach (self::ALL as $area) {
             self::assertSame(in_array($area, $expected, true), $areas->has($area));
         }
-        self::assertSame($expected === self::ALL, $areas->isAll());
         self::assertSame($expected === [], $areas->isNone());
     }
 
@@ -70,6 +69,5 @@ class RedactionAreasParsingTest extends TestCase
 
         self::assertTrue($areas->unknown);
         self::assertSame(self::ALL, $areas->names());
-        self::assertTrue($areas->isAll());
     }
 }

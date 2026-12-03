@@ -174,6 +174,27 @@ class RedactionAreasTest extends TestCase
         self::assertSame("SELECT 1 FROM t WHERE token = '[redacted]'", $span->getAttributes()->get('db.query.text'));
     }
 
+    public static function tokenInAnIdentifierProvider(): Generator
+    {
+        yield 'sql alone keeps it' => ['sql', 'SELECT `kbc_at_cnrytokensql2` FROM t'];
+        yield 'sql and token replace it' => ['sql,token', 'SELECT `[redacted]` FROM t'];
+        yield 'token alone replaces it' => ['token', 'SELECT `[redacted]` FROM t'];
+    }
+
+    #[DataProvider('tokenInAnIdentifierProvider')]
+    public function testATokenInAStatementBelongsToTheTokenArea(string $setting, string $expected): void
+    {
+        $this->recorder()->span('PDOStatement::execute', self::PDO_SCOPE)
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setAttribute('db.query.text', 'SELECT `kbc_at_cnrytokensql2` FROM t')
+            ->startSpan()
+            ->end();
+
+        $span = $this->redactSpans($setting, $this->recorded())[0];
+
+        self::assertSame($expected, $span->getAttributes()->get('db.query.text'));
+    }
+
     public function testAUrlInTheErrorOfAClientSpanIsReducedWithTheErrorAreaOff(): void
     {
         $this->recorder()->span('GET')

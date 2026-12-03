@@ -147,6 +147,27 @@ class RedactionSwitchTest extends TestCase
         self::assertSame($warnings, substr_count($process->errorOutput, 'KBC_OTEL_REDACTION'), $process->errorOutput);
     }
 
+    public static function iniAreaProvider(): Generator
+    {
+        yield 'without the url area' => ['KBC_OTEL_REDACTION=sql', true];
+        yield 'with the url area' => ['KBC_OTEL_REDACTION=url', false];
+        yield 'off' => ['KBC_OTEL_REDACTION="off"', true];
+    }
+
+    #[DataProvider('iniAreaProvider')]
+    public function testTheAreasOfPhpIniApply(string $setting, bool $exported): void
+    {
+        $process = PhpProcess::run(
+            'secret-span',
+            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'OTEL_TRACES_EXPORTER' => 'console'],
+            [$setting],
+        );
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertStringContainsString('host.test', $process->output);
+        self::assertSame($exported, str_contains($process->output, 'SECRET-CANARY'));
+    }
+
     private function exportCanary(?string $switch): string
     {
         $collector = new Collector();

@@ -64,7 +64,9 @@ Costs and limits:
 
 - The canary helper no longer finds the warning for `off` in the logs, as there is none. Its forced `on` is the only
   guard: code of a service that changes the environment before Composer loads, such as a `putenv()` before
-  `vendor/autoload.php`, can still reduce redaction in a canary test.
+  `vendor/autoload.php`, can still reduce redaction in a canary test. So can a test that starts a server itself and
+  replaces the `on` of `telemetryEnvironment()` with a list: its canaries of the areas that are off are then found,
+  but nothing reports the areas that it turned off.
 - A deployment that turns an area off exports what the rules of that area would remove. What it does with that is
   its decision.
 - A list names the areas that are on. An area that a later release adds is off in a deployment with a list until

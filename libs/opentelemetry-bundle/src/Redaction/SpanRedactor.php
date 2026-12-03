@@ -105,7 +105,7 @@ class SpanRedactor
         }
 
         if ($this->areas->has(RedactionAreas::SQL) && in_array($key, self::STATEMENT_ATTRIBUTES, true)) {
-            return SqlRedactor::redact($value, $this->databaseSystem);
+            return $this->tokens(SqlRedactor::redact($value, $this->databaseSystem));
         }
         if ($this->reducesClientUrls() && in_array($key, self::URL_ATTRIBUTES, true)) {
             return $this->tokens(UrlRedactor::toOrigin($value));

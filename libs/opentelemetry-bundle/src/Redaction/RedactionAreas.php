@@ -75,11 +75,6 @@ final class RedactionAreas
         return $this->names;
     }
 
-    public function isAll(): bool
-    {
-        return count($this->names) === count(self::ALL);
-    }
-
     public function isNone(): bool
     {
         return $this->names === [];

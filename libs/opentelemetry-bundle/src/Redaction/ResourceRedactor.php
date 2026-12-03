@@ -33,7 +33,7 @@ class ResourceRedactor
     {
         $attributes = $resource->getAttributes()->toArray();
         $kept = $attributes;
-        if ($this->areas->has(RedactionAreas::PROCESS)) {
+        if ($this->areas->process) {
             unset($kept['process.command_args'], $kept['process.command_line']);
             // Outside the command line, the SDK takes the command from argv, which holds the query of the request.
             if (!in_array($kept['process.runtime.name'] ?? null, ['cli', 'phpdbg'], true)) {
@@ -41,7 +41,7 @@ class ResourceRedactor
             }
         }
 
-        if ($this->areas->has(RedactionAreas::TOKEN)) {
+        if ($this->areas->token) {
             foreach ($kept as $key => $value) {
                 if (is_string($value)) {
                     $kept[$key] = TokenRedactor::redact($value);

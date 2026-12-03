@@ -18,8 +18,8 @@ class TraceStateRedactor
 {
     public static function redact(SpanContextInterface $context, RedactionAreas $areas): SpanContextInterface
     {
-        $urls = $areas->has(RedactionAreas::URL);
-        $tokens = $areas->has(RedactionAreas::TOKEN);
+        $urls = $areas->url;
+        $tokens = $areas->token;
         $traceState = (string) $context->getTraceState();
         if ($traceState === '') {
             return $context;

@@ -22,6 +22,13 @@ final class RedactionAreas
     private const ON = ['on', 'true', '1', 'yes'];
     private const OFF = ['off', 'false', '0', 'no'];
 
+    public readonly bool $url;
+    public readonly bool $error;
+    public readonly bool $header;
+    public readonly bool $sql;
+    public readonly bool $token;
+    public readonly bool $process;
+
     /**
      * @param list<self::*> $names
      * @param bool $unknown the setting had a value that is not known, so every area is on
@@ -30,6 +37,12 @@ final class RedactionAreas
         private readonly array $names,
         public readonly bool $unknown = false,
     ) {
+        $this->url = in_array(self::URL, $names, true);
+        $this->error = in_array(self::ERROR, $names, true);
+        $this->header = in_array(self::HEADER, $names, true);
+        $this->sql = in_array(self::SQL, $names, true);
+        $this->token = in_array(self::TOKEN, $names, true);
+        $this->process = in_array(self::PROCESS, $names, true);
     }
 
     public static function all(): self
@@ -60,11 +73,6 @@ final class RedactionAreas
         }
 
         return new self(array_values(array_intersect(self::ALL, $items)));
-    }
-
-    public function has(string $area): bool
-    {
-        return in_array($area, $this->names, true);
     }
 
     /**

@@ -30,6 +30,11 @@ Each rule of record 0027 belongs to exactly one area:
   `token` on and `url` off, a token in `url.full` is replaced. With `sql` off, a statement is a text: its URLs and
   tokens are redacted when their areas are on. With `error` off, the error texts of an HTTP client span get the rules
   of the error texts of other spans: the database echoes, URLs and tokens.
+- With `sql` on, a statement gets the SQL rule and then the token rule, and no URL rule, as in release 0.1.2 with
+  `on`. A URL in a name, such as a backticked or double quoted one, stays, and so does a classic or Manage token
+  outside quotes, whose leading number the SQL rule turns into `?`. With `sql` off, the URL and token rules apply to
+  the whole statement. So adding `sql` to a list with `url` or `token` can export these two cases, which that list
+  alone masks.
 - While at least one area is on, a span that cannot be processed is dropped, and a text that cannot be processed is
   replaced by `[redacted]`. This belongs to no area.
 - Case and white space around the items are ignored, and so are empty items. `true`, `1` and `yes` are the same as
@@ -41,11 +46,13 @@ Each rule of record 0027 belongs to exactly one area:
   request under a web server that does not keep PHP state between requests. The warning lists the areas and does
   not repeat the value.
 - `off` and a list log nothing.
+- An empty value in the environment counts as unset: every area, no warning, and a value in php.ini then applies.
 - The value is read once, when Composer loads the package. A `.env` file that loads later and `putenv()` do not
   count, as record 0028 describes, so a `.env` line cannot reduce redaction while the canary tests pass.
 - The canary helper of record [0032](0032-seeded-canary-test-case.md) starts its processes with `on` and drops an
   inherited value. The SDK reads the environment before php.ini, so a value in php.ini or given with `-d` does not
-  count there either.
+  count there either. Configuration resolvers that a package registers through the service loader of the SDK come
+  before the environment, so such a resolver that returns a value for `KBC_OTEL_REDACTION` wins.
 
 ## Why
 
@@ -66,9 +73,19 @@ Costs and limits:
   guard: code of a service that changes the environment before Composer loads, such as a `putenv()` before
   `vendor/autoload.php`, can still reduce redaction in a canary test. So can a test that starts a server itself and
   replaces the `on` of `telemetryEnvironment()` with a list: its canaries of the areas that are off are then found,
-  but nothing reports the areas that it turned off.
+  but nothing reports the areas that it turned off. So can a configuration resolver of another package, as above.
+- The canary tests of a service run with `on`. They do not test a list that the deployment sets, nor what masks the
+  rest outside the process.
 - A deployment that turns an area off exports what the rules of that area would remove. What it does with that is
-  its decision.
+  its decision. Whatever masks it outside the process has to cover every place where those rules apply, not only
+  the attributes of spans and events. With only `sql`, for example, these leave the process as they are: the
+  resource attributes `process.command`, which holds the query string of the request under a web server,
+  `process.command_args` and `process.command_line`; the trace state of the span, of its parent and of its links;
+  header values; Keboola tokens anywhere; the paths and queries of the URLs of outgoing calls; and their error texts,
+  which can hold excerpts of response bodies.
+- CPU time: with `on`, checking the areas adds about 3 % to a span, 16.9 instead of 16.4 µs for the spans of the
+  area test on PHP 8.2 on the test host, without JIT. The areas are flags computed once. With `sql` alone, such a span
+  takes about 8 µs.
 - A list names the areas that are on. An area that a later release adds is off in a deployment with a list until
   the list names it. A new rule in an existing area applies at once.
 

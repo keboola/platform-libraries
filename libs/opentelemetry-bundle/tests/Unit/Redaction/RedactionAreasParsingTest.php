@@ -40,9 +40,10 @@ class RedactionAreasParsingTest extends TestCase
 
         self::assertSame($expected, $areas->names());
         self::assertFalse($areas->unknown);
-        foreach (self::ALL as $area) {
-            self::assertSame(in_array($area, $expected, true), $areas->has($area));
-        }
+        self::assertSame(
+            array_map(static fn(string $area): bool => in_array($area, $expected, true), self::ALL),
+            [$areas->url, $areas->error, $areas->header, $areas->sql, $areas->token, $areas->process],
+        );
         self::assertSame($expected === [], $areas->isNone());
     }
 

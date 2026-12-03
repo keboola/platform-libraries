@@ -61,7 +61,15 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         $this->assertNoCanaryExported();
     }
 
-    #[DataProvider('reducedRedactionProvider')]
+    public static function reducedRedactionInPhpIniProvider(): Generator
+    {
+        // php.ini makes an unquoted off empty, which turns every area on by itself
+        yield 'zero' => ['0'];
+        yield 'one area' => ['sql'];
+        yield 'every area but url' => ['error,header,sql,token,process'];
+    }
+
+    #[DataProvider('reducedRedactionInPhpIniProvider')]
     public function testForcesRedactionOnWhateverPhpIniSays(string $value): void
     {
         $run = $this->probe('url', $this->canary('php.ini'), [], ['-d', 'KBC_OTEL_REDACTION=' . $value]);

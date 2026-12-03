@@ -26,13 +26,19 @@ class SpanRedactor
         'apikey', 'auth', 'cookie', 'credential', 'jwt', 'passw', 'pwd', 'secret', 'signature', 'token',
     ];
 
+    private readonly bool $reducesClientUrls;
+    /** Every client span that is not a database one is treated as an HTTP client. */
+    private readonly bool $hidesErrors;
+
     private function __construct(
-        private readonly bool $isClient,
+        bool $isClient,
         private readonly bool $isDatabaseClient,
         private readonly bool $hasOwnRequestUrl,
         private readonly ?string $databaseSystem,
         private readonly RedactionAreas $areas,
     ) {
+        $this->reducesClientUrls = $isClient && $areas->url;
+        $this->hidesErrors = $isClient && !$isDatabaseClient && $areas->error;
     }
 
     public static function forSpan(SpanDataInterface $span, RedactionAreas $areas): self
@@ -63,7 +69,7 @@ class SpanRedactor
         if ($description === '') {
             return '';
         }
-        if ($this->hidesErrors()) {
+        if ($this->hidesErrors) {
             return Placeholder::VALUE;
         }
 
@@ -79,7 +85,7 @@ class SpanRedactor
         $redacted = [];
         foreach ($attributes as $key => $value) {
             $key = (string) $key;
-            if ($key === '' || ($this->reducesClientUrls() && in_array($key, self::REMOVED_CLIENT_ATTRIBUTES, true))) {
+            if ($key === '' || ($this->reducesClientUrls && in_array($key, self::REMOVED_CLIENT_ATTRIBUTES, true))) {
                 continue;
             }
             $redacted[$key] = $this->attribute($key, $value);
@@ -94,23 +100,23 @@ class SpanRedactor
             return array_map(fn(mixed $item): mixed => $this->attribute($key, $item), $value);
         }
         // bound values of a statement, which an instrumentation records only when asked to
-        if ($this->areas->has(RedactionAreas::SQL) && str_starts_with($key, 'db.query.parameter.')) {
+        if ($this->areas->sql && str_starts_with($key, 'db.query.parameter.')) {
             return Placeholder::VALUE;
         }
-        if ($this->areas->has(RedactionAreas::HEADER) && $this->isSecretHeader($key)) {
+        if ($this->areas->header && $this->isSecretHeader($key)) {
             return Placeholder::VALUE;
         }
         if (!is_string($value)) {
             return $value === null || is_scalar($value) ? $value : Placeholder::VALUE;
         }
 
-        if ($this->areas->has(RedactionAreas::SQL) && in_array($key, self::STATEMENT_ATTRIBUTES, true)) {
+        if ($this->areas->sql && in_array($key, self::STATEMENT_ATTRIBUTES, true)) {
             return $this->tokens(SqlRedactor::redact($value, $this->databaseSystem));
         }
-        if ($this->reducesClientUrls() && in_array($key, self::URL_ATTRIBUTES, true)) {
+        if ($this->reducesClientUrls && in_array($key, self::URL_ATTRIBUTES, true)) {
             return $this->tokens(UrlRedactor::toOrigin($value));
         }
-        if ($this->hasOwnRequestUrl && $this->areas->has(RedactionAreas::URL)) {
+        if ($this->hasOwnRequestUrl && $this->areas->url) {
             if ($key === 'url.query') {
                 return $this->tokens(UrlRedactor::redactQuery($value));
             }
@@ -119,7 +125,7 @@ class SpanRedactor
             }
         }
         if (in_array($key, self::ERROR_ATTRIBUTES, true)) {
-            if (!$this->hidesErrors()) {
+            if (!$this->hidesErrors) {
                 return $this->errorText($value);
             }
 
@@ -133,7 +139,7 @@ class SpanRedactor
 
     private function errorText(string $text): string
     {
-        if ($this->areas->has(RedactionAreas::SQL)) {
+        if ($this->areas->sql) {
             $text = DatabaseErrorRedactor::redactEchoes($text);
             if ($this->isDatabaseClient) {
                 $text = DatabaseErrorRedactor::redactQuotedValues($text);
@@ -145,25 +151,12 @@ class SpanRedactor
 
     private function text(string $text): string
     {
-        return $this->tokens($this->areas->has(RedactionAreas::URL) ? UrlRedactor::redactInText($text) : $text);
+        return $this->tokens($this->areas->url ? UrlRedactor::redactInText($text) : $text);
     }
 
     private function tokens(string $text): string
     {
-        return $this->areas->has(RedactionAreas::TOKEN) ? TokenRedactor::redact($text) : $text;
-    }
-
-    private function reducesClientUrls(): bool
-    {
-        return $this->isClient && $this->areas->has(RedactionAreas::URL);
-    }
-
-    /**
-     * Every client span that is not a database one is treated as an HTTP client.
-     */
-    private function hidesErrors(): bool
-    {
-        return $this->isClient && !$this->isDatabaseClient && $this->areas->has(RedactionAreas::ERROR);
+        return $this->areas->token ? TokenRedactor::redact($text) : $text;
     }
 
     private function isSecretHeader(string $key): bool

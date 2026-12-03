@@ -78,21 +78,15 @@ needs `app_name`.
 
     The package works whether `tbachert/spi` is allowed or not: it registers what it needs from the SDK itself.
 
-4. Require the package, an HTTP client for the export, and the instrumentations that the service needs:
+4. Require the package:
 
     ```bash
-    # the package, with Symfony HttpClient and PSR-17 factories for the export
-    composer require keboola/opentelemetry-bundle symfony/http-client nyholm/psr7
-    # or, in a service that uses Guzzle
-    composer require keboola/opentelemetry-bundle guzzlehttp/guzzle open-telemetry/opentelemetry-auto-guzzle:^1.5
-
-    # a service with a database
-    composer require open-telemetry/opentelemetry-auto-pdo:^0.6
+    composer require keboola/opentelemetry-bundle
     ```
 
-    The export needs a PSR-18 client **and** PSR-17 factories. `symfony/http-client` alone is not enough. Without
-    them the `otlp` export does not start, nothing is exported, and the process still ends with 0
-    ([Troubleshooting](#troubleshooting)). The build of the container warns about it.
+    It brings everything the spans need: the instrumentations of Symfony, Guzzle and PDO, and Guzzle as the HTTP
+    client of the export. Do not require `open-telemetry/api` or the instrumentations in the service: the package
+    sets their versions ([record 0034](docs/decisions/0034-package-owns-instrumentation-versions.md)).
 
 5. Without Flex, register the bundle in `config/bundles.php`:
 
@@ -120,8 +114,8 @@ needs `app_name`.
     OTEL_PHP_AUTOLOAD_ENABLED=true OTEL_TRACES_EXPORTER=console bin/console about
     ```
 
-    The `console` exporter needs no HTTP client, so this does not prove the `otlp` export. Read the warnings of
-    the build too: `bin/console cache:clear` prints one when step 4 is incomplete.
+    The `console` exporter does not send anything, so this does not prove that the collector receives the spans.
+    `bin/console cache:clear` prints the [warnings of the build](#where-the-warnings-go).
 
 After you add the bundle to an application that has a cached container, clear `var/cache`.
 
@@ -132,8 +126,7 @@ After you add the bundle to an application that has a cached container, clear `v
 - Monolog 3.9 or newer
 - The PHP extension `opentelemetry` 1.5 or newer. The package cannot be installed without it
   ([record 0026](docs/decisions/0026-auto-symfony-picked.md)).
-- A PSR-18 HTTP client and PSR-17 factories, for the export: `guzzlehttp/guzzle`, or `symfony/http-client` with
-  `nyholm/psr7`. With another client, the export timeout is not applied.
+- The PHP extension `pdo`, which `open-telemetry/opentelemetry-auto-pdo` needs.
 - Recommended PHP extensions: `protobuf` (makes the export much cheaper, see
   [record 0024](docs/decisions/0024-protobuf-extension-recommended.md)), `apcu` (web servers except RoadRunner: shares
   the pause of the export between requests), `pcntl` (commands: without it, a signal ends the process and its spans are
@@ -174,10 +167,8 @@ The defaults are shown. The parameter `app_name` can take its value from an envi
 `app_name` out of this file. The variable is read when the container is built: a container built in the image build
 keeps that value, and the build fails when the variable and its default are not set.
 
-When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, if no PSR-17
-factories or PSR-18 client can be found, if `guzzlehttp/guzzle` is installed without
-`open-telemetry/opentelemetry-auto-guzzle`, and if php.ini turns off [`#[WithSpan]`](#withspan) while a service class
-uses it. These warnings do not depend on `OTEL_PHP_AUTOLOAD_ENABLED`, because the image build does not have the
+When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, and if php.ini
+turns off [`#[WithSpan]`](#withspan) while a service class uses it. These warnings do not depend on `OTEL_PHP_AUTOLOAD_ENABLED`, because the image build does not have the
 environment of the deployment ([record 0024](docs/decisions/0024-protobuf-extension-recommended.md)). The build reads
 the php.ini of the command line, which can differ from the one of the web server.
 
@@ -680,8 +671,8 @@ Add attributes to the span of a request, command or message and never rename it.
 
 - Symfony HttpClient: spans and trace headers come with `open-telemetry/opentelemetry-auto-symfony`, which the package
   requires. There is nothing to add.
-- Guzzle: require `open-telemetry/opentelemetry-auto-guzzle`. Without it, the build of the container warns: Guzzle
-  calls get no span and send no trace headers.
+- Guzzle: spans and trace headers come with `open-telemetry/opentelemetry-auto-guzzle`, which the package requires.
+  There is nothing to add.
 - Other clients get no span. Composer refuses `open-telemetry/opentelemetry-auto-curl` and
   `open-telemetry/opentelemetry-auto-psr18` next to the package
   ([record 0008](docs/decisions/0008-block-auto-curl.md), [record 0009](docs/decisions/0009-block-auto-psr18.md)).
@@ -689,10 +680,12 @@ Add attributes to the span of a request, command or message and never rename it.
 - **Every outgoing call sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
   ([record 0005](docs/decisions/0005-trace-headers-to-external-hosts.md)).
 - The span keeps only the scheme, host and port of the URL, and no exception message ([redaction](#redaction)).
+- A service that wants no Guzzle or no PDO spans sets `OTEL_PHP_DISABLED_INSTRUMENTATIONS=guzzle`, `pdo` or
+  `guzzle,pdo`. The packages stay installed.
 
 **Databases** ([record 0022](docs/decisions/0022-auto-pdo-picked-auto-doctrine-blocked.md)):
 
-- Require `open-telemetry/opentelemetry-auto-pdo:^0.6`. It covers PDO, and with it Doctrine DBAL and ORM.
+- `open-telemetry/opentelemetry-auto-pdo`, which the package requires, covers PDO, and with it Doctrine DBAL and ORM.
 - Composer refuses `open-telemetry/opentelemetry-auto-doctrine` next to the package.
 - The span of each execution carries the SQL, with its literals removed. The successful `PDO::prepare` and
   `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`).
@@ -908,15 +901,11 @@ Check in this order:
 
 1. `OTEL_PHP_AUTOLOAD_ENABLED=true` is in the environment of the PHP process or in php.ini. It is not in `.env`.
    Under PHP-FPM, the pool keeps `clear_env = no`.
-2. The process has a PSR-18 client and PSR-17 factories ([Installation](#installation), step 4). Without them the `otlp`
-   export cannot start, and the process still ends with 0. The build of the container (`bin/console cache:clear`)
-   warns `No PSR-17 HTTP factories are installed` or `No PSR-18 HTTP client is installed`. At run time, the log of
-   PHP has `Error during opentelemetry initialization: No PSR-17 url factory found`.
-3. `OTEL_SDK_DISABLED` is not `true`, and the URL does not match `OTEL_PHP_EXCLUDED_URLS`.
-4. The command has a root span: see `KBC_OTEL_TRACE_CLI` and `console.untraced_commands`. A process that a Composer
+2. `OTEL_SDK_DISABLED` is not `true`, and the URL does not match `OTEL_PHP_EXCLUDED_URLS`.
+3. The command has a root span: see `KBC_OTEL_TRACE_CLI` and `console.untraced_commands`. A process that a Composer
    script starts has no SDK, because the SDK does not start while `COMPOSER_DEV_MODE=1`.
-5. The collector answers. After a failed export, the package skips exports for 30 s ([export breaker](#export-breaker)).
-6. To see the spans without a collector, set `OTEL_TRACES_EXPORTER=console`.
+4. The collector answers. After a failed export, the package skips exports for 30 s ([export breaker](#export-breaker)).
+5. To see the spans without a collector, set `OTEL_TRACES_EXPORTER=console`.
 
 ### An attribute starts with `unknown_app.`
 
@@ -932,8 +921,7 @@ JSON logs of the service. By default they go to PHP `error_log()`: to standard e
 `OTEL_PHP_LOG_DESTINATION=stderr`.
 
 The warnings about the build come when the container is built, such as in `cache:clear` of the image build. They
-cover a missing `protobuf`, a missing PSR-17 or PSR-18 implementation, Guzzle without `auto-guzzle`, and
-`#[WithSpan]` turned off in php.ini.
+cover a missing `protobuf` and `#[WithSpan]` turned off in php.ini.
 
 ### Errors of the build
 

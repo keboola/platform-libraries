@@ -11,8 +11,8 @@ Pub/Sub) and a few raw `curl` calls. Several contrib instrumentations can trace 
 - Do not use `auto-curl` (record [0008](0008-block-auto-curl.md)) or `auto-psr18`
   (record [0009](0009-block-auto-psr18.md)).
 - Redaction of HTTP client spans at the source, before export, is a permanent part of the package.
-- `auto-symfony` is required by the package. `auto-guzzle` is a suggestion, for services that use Guzzle. When the
-  container is built with `guzzlehttp/guzzle` installed and without `auto-guzzle`, the bundle logs a warning.
+- `auto-symfony` is required by the package. `auto-guzzle` was a suggestion with a build warning; record
+  [0034](0034-package-owns-instrumentation-versions.md) replaces that, and the package requires it.
 
 ## Why
 

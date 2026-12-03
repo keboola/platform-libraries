@@ -8,8 +8,8 @@ Doctrine DBAL.
 
 ## Decision
 
-- Database spans come from `opentelemetry-auto-pdo` (`^0.6`). It is a Composer suggestion; a service with a
-  database requires it.
+- Database spans come from `opentelemetry-auto-pdo` (`^0.6`). It was a Composer suggestion; record
+  [0034](0034-package-owns-instrumentation-versions.md) replaces that, and the package requires it.
 - The package declares a Composer `conflict` with `open-telemetry/opentelemetry-auto-doctrine`, in every version.
 - The package turns on `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS`, so the span of the
   execution carries the SQL; the environment can override it

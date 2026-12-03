@@ -115,6 +115,26 @@ class InstalledPackageTest extends TestCase
         self::assertSame('the work failed', $spans[0]['status']['message'] ?? null);
     }
 
+    public function testTheInstalledPackageAloneTracesGuzzleCalls(): void
+    {
+        $this->installProject(true);
+        $collector = new Collector();
+
+        $process = PhpProcess::run(
+            'guzzle',
+            [
+                'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+                'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
+                'TEST_URL' => $collector->url() . '/fail',
+            ],
+            [],
+            $this->project . '/vendor/autoload.php',
+        );
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEqualsCanonicalizing(['GET', 'handle'], array_column($collector->spans(), 'name'));
+    }
+
     private function installProject(?bool $spiPlugin): void
     {
         $filesystem = new Filesystem();
@@ -125,9 +145,7 @@ class InstalledPackageTest extends TestCase
                 'options' => ['versions' => ['keboola/opentelemetry-bundle' => 'dev-tested']],
             ]],
             'require' => [
-                'guzzlehttp/guzzle' => '^7.8',
                 'keboola/opentelemetry-bundle' => 'dev-tested',
-                'open-telemetry/opentelemetry-auto-pdo' => '^0.6',
             ],
             'minimum-stability' => 'stable',
             'config' => [

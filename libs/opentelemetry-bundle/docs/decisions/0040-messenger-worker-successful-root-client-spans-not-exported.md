@@ -39,8 +39,8 @@ messages is not visible as an operation.
 
 This is the second case where the package removes spans (the first is record
 [0023](0023-drop-successful-pdo-helper-spans.md)). It does not rename any (record
-[0006](0006-span-ownership-and-naming.md)). Records 0019 (polls join no trace of the command) and 0031 (one unit per
-message) stay as they are.
+[0006](0006-span-ownership-and-naming.md)). The decisions of records 0019 (polls join no trace of the command) and
+0031 (one unit per message) do not change; they only link here.
 
 ## Why
 

@@ -913,7 +913,7 @@ because Composer loads it with the package. Removing the package with Composer r
   - **SQS** allows 10 message attributes, and each header of a message is one.
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
-  - **Polls:** every successful root client span of a worker is not exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
+  - **Polls:** no successful root client span of a worker is exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
     That is the latency and the count of successful polls, the poll queries of the Doctrine transport, the
     acknowledgement of a message without a trace context, and the acknowledgement of a batched message that a flush
     outside a message settles (an idle run, after 30 s, at stop). With `messenger.enabled: false`, spans exported after

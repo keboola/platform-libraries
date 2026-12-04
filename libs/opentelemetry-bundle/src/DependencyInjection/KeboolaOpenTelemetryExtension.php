@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\DependencyInjection;
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\DecorateJsonFormatterPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerializersPass;
+use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
@@ -165,9 +166,11 @@ class KeboolaOpenTelemetryExtension extends Extension
             ->setFactory([Globals::class, 'tracerProvider']);
         $container->register(TextMapPropagatorInterface::class, TextMapPropagatorInterface::class)
             ->setFactory([Globals::class, 'propagator']);
-        $container->register('keboola_open_telemetry.tracer', TracerInterface::class)
+        $container->register(KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID, TracerInterface::class)
             ->setFactory([$this->globalTracerProvider(), 'getTracer'])
             ->setArguments([$appName]);
+        // by type only: a service has one app tracer, and an alias of the application for the type wins
+        $container->setAlias(TracerInterface::class, KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID);
     }
 
     // not the service of the interface: the application may define its own

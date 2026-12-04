@@ -15,6 +15,9 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
 
 class KeboolaOpenTelemetryBundle extends Bundle
 {
+    /** The tracer whose instrumentation scope is `app_name`, also the autowiring alias of `TracerInterface` */
+    public const TRACER_SERVICE_ID = 'keboola_open_telemetry.tracer';
+
     public function boot(): void
     {
         parent::boot();

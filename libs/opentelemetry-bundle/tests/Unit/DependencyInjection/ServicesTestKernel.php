@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\DependencyInjection;
 
+use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Keboola\OpenTelemetryBundle\Tests\Unit\TestKernel;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
 use Symfony\Component\Config\Loader\LoaderInterface;
@@ -33,7 +34,7 @@ class ServicesTestKernel extends TestKernel
             }
             $container->register(ServiceConsumer::class, ServiceConsumer::class)
                 ->setAutowired(true)
-                ->setArgument('$tracer', new Reference('keboola_open_telemetry.tracer'))
+                ->setArgument('$tracer', new Reference(KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID))
                 ->setPublic(true);
         });
     }

@@ -9,7 +9,7 @@ parameters:
         - tests/Support/Console/AsCommandOnMethods
 
     ignoreErrors:
-        # Command::getCode() exists from Symfony 7.3; the check is for 6.4, so it is not an error where it is true
+        # Command::getCode() exists from Symfony 7.4; the check is for 6.4, so it is not an error where it is true
         -
             identifier: function.alreadyNarrowedType
             message: '#^Call to function method_exists\(\) with .*Command.* and ''getCode'' will always evaluate to true\.$#'

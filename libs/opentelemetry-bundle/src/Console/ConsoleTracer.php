@@ -230,7 +230,7 @@ class ConsoleTracer implements EventSubscriberInterface
 
         /** @var list<class-string|null> $classes */
         $classes = [$command::class];
-        // Symfony 7.3 and newer: an invokable command, or a command of a method, is an instance of Command that
+        // Symfony 7.4 and newer (Command::getCode()): an invokable command, or a command of a method, is a Command that
         // runs the closure of the invokable or of the method
         $code = method_exists($command, 'getCode') ? $command->getCode() : null;
         if (is_callable($code)) {

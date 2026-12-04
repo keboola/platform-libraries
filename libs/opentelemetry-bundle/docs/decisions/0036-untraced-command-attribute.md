@@ -18,7 +18,7 @@ attribute marks gets no root span while the switch is unset, as if its name were
 - **On a method:** only the command that the method defines. Its siblings in the class, and the other commands, stay
   traced. The attribute on a parent class marks the commands of the subclass, as above. An attribute on a method of a
   parent class does not reach a method that overrides it, as PHP does not inherit attributes of methods.
-- **On `__invoke()`** of an invokable command (Symfony 7.3 and newer): the same as on a method, so it counts. The
+- **On `__invoke()`** of an invokable command (Symfony 7.4 and newer): the same as on a method, so it counts. The
   attribute on the class of the invokable counts too. Symfony allows `#[AsCommand]` on only one of them, the package
   allows both.
 
@@ -26,7 +26,7 @@ attribute marks gets no root span while the switch is unset, as if its name were
 command (Symfony runs it as a closure of that method, and the tracer reads the method by its name), and on
 `__invoke()` or the class of an invokable. A plain closure (`fn () => $this->work()`) has no attribute, and it does not
 take one from the object that it belongs to: a command that runs such a closure is traced, also when the object is
-marked, and the result is the same on Symfony 6.4 and on 7.3 and newer.
+marked, and the result is the same on Symfony 6.4 and on 7.4 and newer.
 
 Rule 3 of record 0017 becomes: "while the switch is unset, and the command is in the list `console.untraced_commands` or
 has the attribute `#[UntracedCommand]`". The other rules stay. The switch wins over both: `on` traces a marked
@@ -77,15 +77,15 @@ class QueueCommands
   reads this attribute itself, so that order cannot matter.
 - Tested with Symfony 6.4, 7.4 and 8.2.0 on PHP 8.2 and 8.4, with a lazy command of a method, its alias and a marked
   class of methods in an application of FrameworkBundle on Symfony 8.2.0. Before Symfony 8.1, the tests of commands of
-  methods skip with that reason, and before 7.3 also the tests that need `Command::getCode()`.
+  methods skip with that reason, and before 7.4 also the tests that need `Command::getCode()`.
 
 Limits:
 
 - The attribute does not stop the spans inside the command: without a root, each of them starts a trace, as for a
   command of the list.
 - An interface, a method of an interface or a trait with the attribute does not mark the class that uses it.
-- On Symfony 6.4 there are no invokable commands and no `Command::getCode()`: the class of the command decides, and
-  the attribute on a method has no effect.
+- Before Symfony 7.4 there is no `Command::getCode()` (and on 6.4 no invokable commands): the class of the command
+  decides, and the attribute on a method has no effect.
 - From Symfony 8.2, a class with `#[AsCommand]` and method commands also registers a command of its own name that
   only groups them. It
   is an instance of `Command` without code, so the attribute on the class does not mark it.

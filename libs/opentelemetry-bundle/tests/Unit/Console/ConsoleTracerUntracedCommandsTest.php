@@ -222,7 +222,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testAMarkedInvokableClassGetsNoRoot(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:invokable');
         $command->setCode(new MarkedInvokable());
 
@@ -231,7 +231,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testAStaticMethodOfAMarkedClassMarksTheCommand(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:static');
         $command->setCode(MarkedStaticMethod::run(...));
 
@@ -325,7 +325,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testAMarkedMethodGetsNoRoot(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:method-daemon');
         $command->setCode([new MethodCommands(), 'daemon']);
 
@@ -334,7 +334,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testTheMarkOfAMethodIsFoundThroughTheClosureThatSymfonyRuns(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:method-daemon');
         $command->setCode((new MethodCommands())->daemon(...));
 
@@ -343,7 +343,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testAMarkedMethodDoesNotMarkItsSiblings(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $service = new MethodCommands();
         $daemon = new Command('app:method-daemon');
         $daemon->setCode($service->daemon(...));
@@ -355,7 +355,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testTheMarkOfAClassCoversEveryCommandOfItsMethods(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $service = new MarkedMethodCommands();
         $one = new Command('app:marked-class-one');
         $one->setCode($service->one(...));
@@ -367,7 +367,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testTheMarkOfAParentClassCoversTheMethodCommandsOfASubclass(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:marked-class-one');
         $command->setCode((new ChildOfMarkedMethodCommands())->one(...));
 
@@ -376,7 +376,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testAMarkedMethodRunThroughAnAliasGetsNoRoot(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $recorder = new SpanRecorder();
         $application = $this->application($recorder, []);
         $command = new Command('app:method-daemon');
@@ -391,7 +391,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testTheSwitchOnTracesAMarkedMethod(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $this->setEnvironment(self::SWITCH, 'on');
         $command = new Command('app:method-daemon');
         $command->setCode((new MethodCommands())->daemon(...));
@@ -401,7 +401,7 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testTheMarkOfTheInvokeMethodCounts(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:invoke');
         $command->setCode(new MarkedInvokeMethod());
 
@@ -410,17 +410,17 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
 
     public function testAMethodWithoutTheMarkInAnUnmarkedClassIsTraced(): void
     {
-        self::skipBeforeSymfony73();
+        self::skipBeforeSymfony74();
         $command = new Command('app:method-job');
         $command->setCode((new MethodCommands())->job(...));
 
         self::assertSame(['app:method-job'], $this->runCommand($command, []));
     }
 
-    private static function skipBeforeSymfony73(): void
+    private static function skipBeforeSymfony74(): void
     {
         if (!method_exists(Command::class, 'getCode')) {
-            self::markTestSkipped('Symfony before 7.3 has no invokable commands and no Command::getCode()');
+            self::markTestSkipped('Symfony before 7.4 has no Command::getCode()');
         }
     }
 

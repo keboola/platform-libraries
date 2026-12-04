@@ -352,6 +352,18 @@ worker, needs a [unit of work](#units-of-work).
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
+**The `CONSUME` span has the attributes of messaging**
+([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)). The package adds them to the span
+of the instrumentation, for a worker with or without `--bus`:
+
+- `messaging.operation.type` and `messaging.operation.name`: `process`.
+- `messaging.destination.name`: the name of the transport in your configuration, such as `async`. It is not the name of
+  the queue of the broker, and the package never reads the DSN.
+- `messaging.system`: `aws_sqs` for `symfony/amazon-sqs-messenger`, `gcp_pubsub` for `petitpress/gps-messenger-bundle`,
+  `servicebus` for `aymdev/messenger-azure-bundle`. Other transports, and a message from the failure transport, have
+  none.
+- No message id: for SQS it is a receipt handle.
+
 The limits of this mode are in [Limits](#limits).
 
 ### Console commands

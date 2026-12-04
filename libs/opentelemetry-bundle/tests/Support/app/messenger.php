@@ -5,7 +5,8 @@ declare(strict_types=1);
 // A producer, a consumer, or both, of an application with Messenger. Argument: the autoloader.
 // MESSENGER_ACTIONS: "produce", "consume" or both. MESSENGER_MESSAGES: the texts of the messages to send, the
 // ones that start with "batch" go to the batch handler. MESSENGER_DSN, MESSENGER_SERIALIZER and MESSENGER_SETTINGS
-// (JSON, the "messenger" settings of the package) configure the application.
+// (JSON, the "messenger" settings of the package) configure the application. MESSENGER_BUS: set, the consumer
+// runs with --bus.
 require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Tests\Support\Messenger\Batched;
@@ -70,7 +71,10 @@ if (in_array('consume', $actions, true)) {
     $before = Context::storage()->scope();
     // a reset of the services empties the queues of the in-memory transport, so those workers run without it
     $isDatabase = str_starts_with((string) getenv('MESSENGER_DSN'), 'sqlite');
-    $result['exitCode'] = $application->run(new ArrayInput(($isDatabase ? [] : ['--no-reset' => null]) + [
+    $result['exitCode'] = $application->run(new ArrayInput(($isDatabase ? [] : ['--no-reset' => null]) + (
+        // the worker dispatches through the bus that it names, and not through the routing bus
+        getenv('MESSENGER_BUS') === false ? [] : ['--bus' => 'messenger.bus.default']
+    ) + [
         'command' => 'messenger:consume',
         'receivers' => ['async', 'failed'],
         '--sleep' => '0.01',

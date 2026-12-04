@@ -100,7 +100,8 @@ jobs:
       - name: Build image
         run: docker compose build dev-opentelemetry-bundle
       # The image is the one of the other jobs, so that they stay as they are. Without the extension, the export
-      # runs through the PHP library google/protobuf. TEST_WITHOUT_PROTOBUF makes the tests expect that.
+      # runs through the PHP library google/protobuf. TEST_WITHOUT_PROTOBUF makes the tests expect that. Only the
+      # suites that export to the test collector run: the unit suite runs in the other jobs.
       - name: Run tests
         run: >-
           docker compose run --rm -e TEST_WITHOUT_PROTOBUF=1
@@ -108,7 +109,7 @@ jobs:
           bash -c 'rm /usr/local/etc/php/conf.d/docker-php-ext-protobuf.ini
           && ! php -m | grep -qx protobuf
           && composer install
-          && composer tests && composer tests-integration && composer tests-web'
+          && composer tests-integration && composer tests-web'
       - name: Show logs on failure
         if: failure()
         run: docker compose logs

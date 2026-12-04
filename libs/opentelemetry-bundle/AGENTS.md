@@ -56,10 +56,11 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
   dependencies that report deprecations on PHP 8.4, or that the tests cannot use.
   Select a Symfony version locally with `-e SYMFONY_REQUIRE='6.4.*'`, then run `composer update`.
 - CI also runs the job `no-protobuf` on PHP 8.4: it removes `/usr/local/etc/php/conf.d/docker-php-ext-protobuf.ini` in
-  the container, sets `TEST_WITHOUT_PROTOBUF=1` and runs the `unit`, `integration` and `web` suites (record
+  the container, sets `TEST_WITHOUT_PROTOBUF=1` and runs the `integration` and `web` suites (record
   [0038](docs/decisions/0038-ci-job-without-protobuf.md)). To run it locally, do the same in
   `docker compose run --rm -e TEST_WITHOUT_PROTOBUF=1 dev-opentelemetry-bundle bash`. A test that asserts a loaded
-  extension reads the flag through `tests/Support/Extensions.php`. Compare the JSON of an export with the keys sorted:
+  extension reads the flag through `tests/Support/Extensions.php`. Run the `unit` suite without the extension locally
+  after a change to the export. Compare the JSON of an export with the keys sorted:
   the extension and the library write them in another order.
 - Symfony is selected with `^8.0`, not `8.0.*`: Composer blocks the 8.0 releases for security advisories.
 

@@ -1,0 +1,506 @@
+{
+    "resourceSpans": [
+        {
+            "resource": {
+                "attributes": [
+                    {
+                        "key": "service.name",
+                        "value": {
+                            "stringValue": "demo"
+                        }
+                    },
+                    {
+                        "key": "process.runtime.name",
+                        "value": {
+                            "stringValue": "fpm-fcgi"
+                        }
+                    },
+                    {
+                        "key": "deployment.note",
+                        "value": {
+                            "stringValue": "[redacted]"
+                        }
+                    },
+                    {
+                        "key": "host.tags",
+                        "value": {
+                            "arrayValue": {
+                                "values": [
+                                    {
+                                        "stringValue": "a"
+                                    },
+                                    {
+                                        "stringValue": "[redacted]"
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                ]
+            },
+            "scopeSpans": [
+                {
+                    "scope": {
+                        "name": "io.opentelemetry.contrib.php.guzzle"
+                    },
+                    "spans": [
+                        {
+                            "name": "GET",
+                            "kind": "SPAN_KIND_CLIENT",
+                            "attributes": [
+                                {
+                                    "key": "http.request.method",
+                                    "value": {
+                                        "stringValue": "GET"
+                                    }
+                                },
+                                {
+                                    "key": "url.full",
+                                    "value": {
+                                        "stringValue": "https://hooks.example.com"
+                                    }
+                                },
+                                {
+                                    "key": "http.url",
+                                    "value": {
+                                        "stringValue": "https://hooks.example.com"
+                                    }
+                                },
+                                {
+                                    "key": "url.original",
+                                    "value": {
+                                        "stringValue": "https://hooks.example.com"
+                                    }
+                                },
+                                {
+                                    "key": "server.address",
+                                    "value": {
+                                        "stringValue": "hooks.example.com"
+                                    }
+                                },
+                                {
+                                    "key": "http.response.status_code",
+                                    "value": {
+                                        "intValue": "500"
+                                    }
+                                },
+                                {
+                                    "key": "http.request.header.authorization",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "[redacted]"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "key": "http.request.header.x-api-key",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "[redacted]"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "key": "http.response.header.set-cookie",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "[redacted]"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "key": "http.request.header.accept",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "application/json"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                }
+                            ],
+                            "events": [
+                                {
+                                    "name": "exception",
+                                    "attributes": [
+                                        {
+                                            "key": "exception.type",
+                                            "value": {
+                                                "stringValue": "GuzzleHttp\\Exception\\ServerException"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.message",
+                                            "value": {
+                                                "stringValue": "[redacted]"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.stacktrace",
+                                            "value": {
+                                                "stringValue": "GuzzleHttp.Exception.ServerException: [redacted]\n\tat GuzzleHttp.Client.request(Client.php:1)"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "status": {
+                                "message": "[redacted]",
+                                "code": "STATUS_CODE_ERROR"
+                            },
+                            "flags": 259
+                        }
+                    ]
+                },
+                {
+                    "scope": {
+                        "name": "io.opentelemetry.contrib.php.pdo"
+                    },
+                    "spans": [
+                        {
+                            "name": "PDOStatement::execute",
+                            "kind": "SPAN_KIND_CLIENT",
+                            "attributes": [
+                                {
+                                    "key": "db.system.name",
+                                    "value": {
+                                        "stringValue": "mysql"
+                                    }
+                                },
+                                {
+                                    "key": "db.query.text",
+                                    "value": {
+                                        "stringValue": "SELECT * FROM users WHERE password = ? AND id IN (?) /*?*/"
+                                    }
+                                },
+                                {
+                                    "key": "db.query.parameter.0",
+                                    "value": {
+                                        "stringValue": "[redacted]"
+                                    }
+                                }
+                            ],
+                            "events": [
+                                {
+                                    "name": "exception",
+                                    "attributes": [
+                                        {
+                                            "key": "exception.type",
+                                            "value": {
+                                                "stringValue": "PDOException"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.message",
+                                            "value": {
+                                                "stringValue": "SQLSTATE[42000]: Syntax error near '?' at line 1"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.stacktrace",
+                                            "value": {
+                                                "stringValue": "PDOException: Incorrect integer value: '?' for column '?'\n\tat PDOStatement.execute(Statement.php:1)\n"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "name": "exception",
+                                    "attributes": [
+                                        {
+                                            "key": "exception.type",
+                                            "value": {
+                                                "stringValue": "PDOException"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.message",
+                                            "value": {
+                                                "stringValue": "SQLSTATE[HY000]: General error: '?'"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "status": {
+                                "message": "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '?' for key '?'",
+                                "code": "STATUS_CODE_ERROR"
+                            },
+                            "flags": 259
+                        }
+                    ]
+                },
+                {
+                    "scope": {
+                        "name": "test"
+                    },
+                    "spans": [
+                        {
+                            "name": "SELECT",
+                            "kind": "SPAN_KIND_CLIENT",
+                            "attributes": [
+                                {
+                                    "key": "db.system.name",
+                                    "value": {
+                                        "stringValue": "postgresql"
+                                    }
+                                },
+                                {
+                                    "key": "db.statement",
+                                    "value": {
+                                        "stringValue": "SELECT \"Name\" FROM t WHERE x = ? AND y = ?"
+                                    }
+                                }
+                            ],
+                            "status": [],
+                            "flags": 259
+                        },
+                        {
+                            "traceState": "kbc=[redacted],src=https://cdn.example.com",
+                            "name": "import https://files.example.com",
+                            "kind": "SPAN_KIND_INTERNAL",
+                            "attributes": [
+                                {
+                                    "key": "app.note",
+                                    "value": {
+                                        "stringValue": "see https://files.example.com"
+                                    }
+                                },
+                                {
+                                    "key": "app.token",
+                                    "value": {
+                                        "stringValue": "[redacted]"
+                                    }
+                                },
+                                {
+                                    "key": "app.classic",
+                                    "value": {
+                                        "stringValue": "[redacted]"
+                                    }
+                                },
+                                {
+                                    "key": "app.list",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "a"
+                                                },
+                                                {
+                                                    "stringValue": "[redacted]"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "key": "app.count",
+                                    "value": {
+                                        "intValue": "3"
+                                    }
+                                },
+                                {
+                                    "key": "app.flag",
+                                    "value": {
+                                        "boolValue": true
+                                    }
+                                }
+                            ],
+                            "events": [
+                                {
+                                    "name": "fetched https://files.example.com",
+                                    "attributes": [
+                                        {
+                                            "key": "app.token",
+                                            "value": {
+                                                "stringValue": "[redacted]"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "status": [],
+                            "flags": 769
+                        },
+                        {
+                            "name": "jobs process",
+                            "kind": "SPAN_KIND_CONSUMER",
+                            "attributes": [
+                                {
+                                    "key": "url.full",
+                                    "value": {
+                                        "stringValue": "amqp://broker.example.com/vhost"
+                                    }
+                                }
+                            ],
+                            "links": [
+                                {
+                                    "traceState": "other=https://cdn.example.com,tk=[redacted]",
+                                    "attributes": [
+                                        {
+                                            "key": "app.token",
+                                            "value": {
+                                                "stringValue": "[redacted]"
+                                            }
+                                        }
+                                    ],
+                                    "flags": 257
+                                }
+                            ],
+                            "status": [],
+                            "flags": 259
+                        },
+                        {
+                            "name": "jobs publish",
+                            "kind": "SPAN_KIND_PRODUCER",
+                            "attributes": [
+                                {
+                                    "key": "http.request.header.x-auth-token",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "[redacted]"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                }
+                            ],
+                            "status": [],
+                            "flags": 259
+                        }
+                    ]
+                },
+                {
+                    "scope": {
+                        "name": "io.opentelemetry.contrib.php.symfony"
+                    },
+                    "spans": [
+                        {
+                            "name": "GET /hooks/{id}",
+                            "kind": "SPAN_KIND_SERVER",
+                            "attributes": [
+                                {
+                                    "key": "url.full",
+                                    "value": {
+                                        "stringValue": "https://api.example.com/hooks/7?token=[redacted]&page=2"
+                                    }
+                                },
+                                {
+                                    "key": "http.url",
+                                    "value": {
+                                        "stringValue": "https://api.example.com/hooks/7?token=[redacted]&page=2"
+                                    }
+                                },
+                                {
+                                    "key": "url.original",
+                                    "value": {
+                                        "stringValue": "https://api.example.com/hooks/7?token=[redacted]&page=2"
+                                    }
+                                },
+                                {
+                                    "key": "url.query",
+                                    "value": {
+                                        "stringValue": "token=[redacted]&page=2"
+                                    }
+                                },
+                                {
+                                    "key": "http.target",
+                                    "value": {
+                                        "stringValue": "/hooks/7?token=[redacted]"
+                                    }
+                                },
+                                {
+                                    "key": "http.request.header.cookie",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "[redacted]"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "key": "http.request.header.user-agent",
+                                    "value": {
+                                        "arrayValue": {
+                                            "values": [
+                                                {
+                                                    "stringValue": "curl/8"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
+                                    "key": "app.callback",
+                                    "value": {
+                                        "stringValue": "calling https://hooks.example.com"
+                                    }
+                                }
+                            ],
+                            "events": [
+                                {
+                                    "name": "exception",
+                                    "attributes": [
+                                        {
+                                            "key": "exception.type",
+                                            "value": {
+                                                "stringValue": "Doctrine\\DBAL\\Exception\\UniqueConstraintViolationException"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.message",
+                                            "value": {
+                                                "stringValue": "Duplicate entry '?' for key 'x', query was: ?"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "name": "exception",
+                                    "attributes": [
+                                        {
+                                            "key": "exception.type",
+                                            "value": {
+                                                "stringValue": "RuntimeException"
+                                            }
+                                        },
+                                        {
+                                            "key": "exception.message",
+                                            "value": {
+                                                "stringValue": "The token [redacted] was refused"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "status": {
+                                "message": "Failed with params ?",
+                                "code": "STATUS_CODE_ERROR"
+                            },
+                            "flags": 259
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -186,7 +186,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server | when Composer loads | Requests without the SDK, such as health checks. Example: `/health-check$`. |
 | `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | when Composer loads | `true` turns off the SDK and the SDK layer of the package ([Turn it off](#turn-it-off)). |
 | `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` decides. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
-| `KBC_OTEL_REDACTION` | boolean¹ | `on` | a developer | once, when Composer loads² | `off` exports secrets. Only for local debugging, never in a deployment. It logs a warning ([redaction](#redaction)). |
+| `KBC_OTEL_REDACTION` | `on`, `off`¹, or a list of areas: `url`, `error`, `header`, `sql`, `token`, `process` | `on` | the deployment | once, when Composer loads² | The areas of redaction that are on. `off` exports secrets. An unknown value warns and gives `on` ([redaction](#redaction)). |
 | `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after a failed one ([export breaker](#export-breaker)). |
 | `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after a failed one. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 30. |
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | boolean¹ | `on` | the deployment | at every export | Drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans, in the `otlp` exporter only. It has no effect while `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` is false ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)). |
@@ -209,6 +209,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `opentelemetry.attr_pre_handler_function`, `opentelemetry.attr_post_handler_function` (php.ini only) | function names | the handlers of the package, while the attributes are on | nobody | when Composer loads | Leave them unset. When php.ini names one, the package sets neither ([record 0011](docs/decisions/0011-method-tracing.md)). |
 
 ¹ `true`/`false`, `on`/`off`, `1`/`0`, `yes`/`no`, in any case. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value logs a warning, and the default is used.
+`KBC_OTEL_REDACTION` warns about another value when the exporter is built, and turns every area on.
 In php.ini, quote the word (`"off"`) or write `0`: php.ini makes an unquoted `off` empty, which counts as unset and logs
 a warning.
 
@@ -751,7 +752,7 @@ work. This one happens also with `OTEL_SDK_DISABLED=true`.
 Unless `OTEL_SDK_DISABLED=true`, it also:
 
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
-- replaces the `otlp` span exporter of the SDK with one that redacts secrets (unless `KBC_OTEL_REDACTION=off`),
+- replaces the `otlp` span exporter of the SDK with one that redacts secrets (in the areas of `KBC_OTEL_REDACTION`),
   makes one attempt of at most 200 ms, and pauses for 30 s after a failed export;
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
@@ -785,13 +786,33 @@ and Keboola tokens are replaced: prefixed tokens (`kbc_…`), classic Storage AP
 dash, 40 letters or digits) and Manage API tokens (digits, a dash, 40 letters or digits). Tokens and URLs in the
 trace state that a caller sends are redacted in the export.
 
-**`KBC_OTEL_REDACTION=off` is for local debugging only, never for a deployment.** It removes redaction from the
-`otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, and changes nothing else.
-Secrets in URLs, SQL, headers and error messages are then exported. The package logs a warning when it builds the
-exporter: once for each process, or once for each request under a web server. It is a log of OpenTelemetry, so
-`OTEL_LOG_LEVEL=error` and `OTEL_PHP_LOG_DESTINATION=none` hide it. A `.env` line cannot turn redaction off, and an
-invalid value leaves it on (and warns while `OTEL_PHP_AUTOLOAD_ENABLED` is on). The [canary tests](#check-your-service-for-leaked-secrets) start their processes
-with it on, whatever the environment says, and fail when a log holds the warning.
+`KBC_OTEL_REDACTION` chooses the areas of the rules that apply
+([record 0035](docs/decisions/0035-redaction-areas.md)). A deployment that masks some secrets in its collector can
+turn those areas off and keep the others:
+
+| Value | Redaction |
+|---|---|
+| `on` (default) | every area |
+| `off` | none: the `otlp`, `console` and `otlp/stdout` span exporters, resource and trace state included, export secrets in URLs, SQL, headers and error messages |
+| a comma separated list, such as `sql` or `sql,url` | only the areas of the list |
+
+| Area | What it redacts |
+|---|---|
+| `url` | URLs: those of outgoing calls are reduced to scheme, host and port; the URL of a received request loses its user info and secret query values; any URL in a text, also in the trace state |
+| `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
+| `header` | secret request and response headers |
+| `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |
+| `token` | Keboola tokens, in the spans, the resource and the trace state |
+| `process` | the command and its arguments on the resource |
+
+- Case and spaces around the areas do not count. An unknown value, an unknown area, `on` or `off` inside a list, and
+  a list without an area turn every area on and log one warning when the exporter is built. A typo never reduces
+  redaction.
+- With an area off, its values are texts like others: the areas that are on still apply. With `token` on and `url`
+  off, a token in a URL is still replaced.
+- `off` and a list log nothing.
+- A `.env` line cannot change it. The [canary tests](#check-your-service-for-leaked-secrets) start their processes
+  with `on`, whatever the environment and php.ini say.
 
 **What your code puts into a span, and the headers that you tell an instrumentation to record, are your
 responsibility.** [Check your service](#check-your-service-for-leaked-secrets) with secrets of its own. What redaction

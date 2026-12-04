@@ -7,7 +7,6 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Testing;
 use Closure;
 use Generator;
 use InvalidArgumentException;
-use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
 use Keboola\OpenTelemetryBundle\Testing\PhpRun;
 use Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase;
 use LogicException;
@@ -38,37 +37,51 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         $this->assertNoCanaryExported();
     }
 
-    public function testForcesRedactionOnWhateverTheEnvironmentSays(): void
+    public static function reducedRedactionProvider(): Generator
+    {
+        yield 'off' => ['off'];
+        yield 'one area' => ['sql'];
+        yield 'every area but url' => ['error,header,sql,token,process'];
+    }
+
+    #[DataProvider('reducedRedactionProvider')]
+    public function testForcesRedactionOnWhateverTheEnvironmentSays(string $value): void
     {
         $inherited = getenv('KBC_OTEL_REDACTION');
-        putenv('KBC_OTEL_REDACTION=off');
+        putenv('KBC_OTEL_REDACTION=' . $value);
         try {
             $inheritedRun = $this->probe('url', $this->canary('inherited'));
-            $givenRun = $this->probe('url', $this->canary('given'), ['KBC_OTEL_REDACTION' => 'off']);
+            $givenRun = $this->probe('url', $this->canary('given'), ['KBC_OTEL_REDACTION' => $value]);
         } finally {
             putenv($inherited === false ? 'KBC_OTEL_REDACTION' : 'KBC_OTEL_REDACTION=' . $inherited);
         }
 
         self::assertSame(0, $inheritedRun->exitCode, $inheritedRun->errorOutput);
         self::assertSame(0, $givenRun->exitCode, $givenRun->errorOutput);
-        self::assertStringNotContainsString('redaction is off', $inheritedRun->errorOutput . $givenRun->errorOutput);
+        $this->assertNoCanaryExported();
+    }
+
+    public static function reducedRedactionInPhpIniProvider(): Generator
+    {
+        // php.ini makes an unquoted off empty, which turns every area on by itself
+        yield 'zero' => ['0'];
+        yield 'one area' => ['sql'];
+        yield 'every area but url' => ['error,header,sql,token,process'];
+    }
+
+    #[DataProvider('reducedRedactionInPhpIniProvider')]
+    public function testForcesRedactionOnWhateverPhpIniSays(string $value): void
+    {
+        $run = $this->probe('url', $this->canary('php.ini'), [], ['-d', 'KBC_OTEL_REDACTION=' . $value]);
+
+        self::assertSame(0, $run->exitCode, $run->errorOutput);
+        self::assertSame(['probe span'], $this->exportedSpanNames());
         $this->assertNoCanaryExported();
     }
 
     public function testTelemetryEnvironmentForcesRedactionOn(): void
     {
         self::assertSame('on', $this->telemetryEnvironment()['KBC_OTEL_REDACTION']);
-    }
-
-    public function testFailsWhenALogSaysThatRedactionWasOff(): void
-    {
-        $this->probe('url', $this->canary('webhook'));
-        $this->collectLog('[warning] KBC_OTEL_REDACTION is off, so ' . RedactingSpanExporter::OFF_WARNING);
-
-        self::assertStringContainsString(
-            'ran with redaction off',
-            $this->failureOf(fn() => $this->assertNoCanaryExported()),
-        );
     }
 
     public static function exportedPlaceProvider(): Generator
@@ -333,11 +346,12 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
 
     /**
      * @param array<string, string> $environment
+     * @param list<string> $options of the `php` command
      */
-    private function probe(string $place, string $secret, array $environment = []): PhpRun
+    private function probe(string $place, string $secret, array $environment = [], array $options = []): PhpRun
     {
         return $this->runPhp(
-            [dirname(__DIR__, 2) . '/Support/app/canary-probe.php'],
+            [...$options, dirname(__DIR__, 2) . '/Support/app/canary-probe.php'],
             ['PROBE_PLACE' => $place, 'PROBE_SECRET' => $secret] + $environment,
         );
     }

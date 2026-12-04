@@ -145,7 +145,6 @@ class SqlRedactorTest extends TestCase
         yield 'truncated backtick identifier' => ['mysql', 'SELECT `SECRET-CANARY', 'SELECT ?'];
         yield 'truncated dollar quote' => ['postgresql', 'SELECT $$ SECRET-CANARY', 'SELECT ?'];
         yield 'truncated comment' => ['mysql', 'SELECT a /* SECRET-CANARY', 'SELECT a /*?*/'];
-        yield 'token in an identifier' => ['mysql', 'SELECT `kbc_at_SECRET-CANARY`', 'SELECT `[redacted]`'];
     }
 
     #[DataProvider('sqlProvider')]

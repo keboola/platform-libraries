@@ -23,6 +23,9 @@ leaves redaction on. The canary helper of the package starts its processes with 
 value, and `assertNoCanaryExported()` fails when a collected log holds the warning, so a test of a service cannot pass
 with redaction off.
 
+Record [0035](0035-redaction-areas.md) replaces this switch: `KBC_OTEL_REDACTION` is a production setting that turns
+areas of the rules below on and off, without the warning. Each rule belongs to one area, which that record lists.
+
 "Text" means the span name, the status description, event names, and the string values of span, event and link
 attributes, arrays included.
 
@@ -170,6 +173,8 @@ Costs:
   tested). The package logs a warning.
 
 ## Why the switch exists
+
+Record [0035](0035-redaction-areas.md) replaces these reasons.
 
 - A developer who looks for a bug in a trace needs the real URL, statement or message. The alternative is a patched
   copy of the package, which is how redaction ends up off by accident.

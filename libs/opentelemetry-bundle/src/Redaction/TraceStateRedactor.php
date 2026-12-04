@@ -16,8 +16,10 @@ use OpenTelemetry\API\Trace\TraceState;
  */
 class TraceStateRedactor
 {
-    public static function redact(SpanContextInterface $context): SpanContextInterface
+    public static function redact(SpanContextInterface $context, RedactionAreas $areas): SpanContextInterface
     {
+        $urls = $areas->url;
+        $tokens = $areas->token;
         $traceState = (string) $context->getTraceState();
         if ($traceState === '') {
             return $context;
@@ -27,9 +29,11 @@ class TraceStateRedactor
         foreach (explode(',', $traceState) as $member) {
             [$key, $value] = explode('=', $member, 2) + [1 => ''];
             // a key cannot hold the placeholder, so a member with a token in its key goes
-            if (TokenRedactor::redact($key) === $key) {
-                $members[] = $key . '=' . TokenRedactor::redact(UrlRedactor::redactInText($value));
+            if ($tokens && TokenRedactor::redact($key) !== $key) {
+                continue;
             }
+            $value = $urls ? UrlRedactor::redactInText($value) : $value;
+            $members[] = $key . '=' . ($tokens ? TokenRedactor::redact($value) : $value);
         }
         $redacted = implode(',', $members);
         if ($redacted === $traceState) {

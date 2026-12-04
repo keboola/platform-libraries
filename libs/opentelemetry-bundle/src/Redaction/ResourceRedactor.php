@@ -9,7 +9,8 @@ use OpenTelemetry\SDK\Resource\ResourceInfo;
 use WeakMap;
 
 /**
- * Removes tokens from the resource, and the command of the process where it can hold secrets (record 0027).
+ * Removes tokens from the resource, and the command of the process where it can hold secrets (record 0027), in
+ * the areas that are on (record 0035).
  *
  * @internal
  */
@@ -18,7 +19,7 @@ class ResourceRedactor
     /** @var WeakMap<ResourceInfo, ResourceInfo> */
     private WeakMap $redacted;
 
-    public function __construct()
+    public function __construct(private readonly RedactionAreas $areas)
     {
         $this->redacted = new WeakMap();
     }
@@ -32,20 +33,24 @@ class ResourceRedactor
     {
         $attributes = $resource->getAttributes()->toArray();
         $kept = $attributes;
-        unset($kept['process.command_args'], $kept['process.command_line']);
-        // Outside the command line, the SDK takes the command from argv, which holds the query of the request.
-        if (!in_array($kept['process.runtime.name'] ?? null, ['cli', 'phpdbg'], true)) {
-            unset($kept['process.command']);
+        if ($this->areas->process) {
+            unset($kept['process.command_args'], $kept['process.command_line']);
+            // Outside the command line, the SDK takes the command from argv, which holds the query of the request.
+            if (!in_array($kept['process.runtime.name'] ?? null, ['cli', 'phpdbg'], true)) {
+                unset($kept['process.command']);
+            }
         }
 
-        foreach ($kept as $key => $value) {
-            if (is_string($value)) {
-                $kept[$key] = TokenRedactor::redact($value);
-            } elseif (is_array($value)) {
-                $kept[$key] = array_map(
-                    static fn(mixed $item): mixed => is_string($item) ? TokenRedactor::redact($item) : $item,
-                    $value,
-                );
+        if ($this->areas->token) {
+            foreach ($kept as $key => $value) {
+                if (is_string($value)) {
+                    $kept[$key] = TokenRedactor::redact($value);
+                } elseif (is_array($value)) {
+                    $kept[$key] = array_map(
+                        static fn(mixed $item): mixed => is_string($item) ? TokenRedactor::redact($item) : $item,
+                        $value,
+                    );
+                }
             }
         }
 

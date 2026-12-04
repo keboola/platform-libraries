@@ -6,7 +6,6 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
 use Generator;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
-use Keboola\OpenTelemetryBundle\Export\RedactingSpanExporter;
 use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
@@ -23,7 +22,6 @@ class RedactionSwitchTest extends TestCase
     use SetsEnvironment;
 
     private const CANARY = 'cnry0123456789abcdef01234567';
-    private const WARNING = RedactingSpanExporter::OFF_WARNING;
 
     protected function setUp(): void
     {
@@ -72,7 +70,6 @@ class RedactionSwitchTest extends TestCase
 
     public function testAnInvalidValueWarnsAndKeepsRedactionOn(): void
     {
-        $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', 'true');
         $log = new ArrayLogWriter();
         Logging::setLogWriter($log);
 
@@ -81,15 +78,26 @@ class RedactionSwitchTest extends TestCase
         self::assertStringContainsString('KBC_OTEL_REDACTION', (string) json_encode($log->records));
     }
 
-    public function testWarnsOnceWhenOff(): void
+    public static function supportedValueProvider(): Generator
     {
-        $process = PhpProcess::run(
-            'redaction',
-            ['KBC_OTEL_REDACTION' => 'off', 'OTEL_PHP_LOG_DESTINATION' => 'stderr'],
-        );
+        yield 'off' => ['off'];
+        yield 'one area' => ['sql'];
+        yield 'a list' => ['sql, url'];
+        yield 'every area' => ['url,error,header,sql,token,process'];
+    }
+
+    #[DataProvider('supportedValueProvider')]
+    public function testASupportedValueDoesNotWarn(string $value): void
+    {
+        $process = PhpProcess::run('redaction', [
+            'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+            'KBC_OTEL_REDACTION' => $value,
+            'OTEL_PHP_LOG_DESTINATION' => 'stderr',
+        ]);
 
         self::assertSame('done', $process->output, $process->errorOutput);
-        self::assertSame(1, substr_count($process->errorOutput, self::WARNING), $process->errorOutput);
+        self::assertStringNotContainsString('KBC_OTEL_REDACTION', $process->errorOutput);
+        self::assertStringNotContainsString('redaction', $process->errorOutput);
     }
 
     public function testDoesNotWarnWhenOn(): void
@@ -100,19 +108,70 @@ class RedactionSwitchTest extends TestCase
         self::assertStringNotContainsString('redaction', $process->errorOutput);
     }
 
-    public function testAnInvalidValueWarnsOnceAboutTheValue(): void
+    public static function unknownValueProvider(): Generator
+    {
+        yield 'a word' => ['maybe'];
+        yield 'an unknown area' => ['sql,cnryunknown0area'];
+        yield 'on in a list' => ['on,sql'];
+    }
+
+    #[DataProvider('unknownValueProvider')]
+    public function testAnUnknownValueWarnsOnceWhenTheExporterIsBuilt(string $value): void
+    {
+        $process = PhpProcess::run('redaction', [
+            'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+            'KBC_OTEL_REDACTION' => $value,
+            'OTEL_PHP_LOG_DESTINATION' => 'stderr',
+        ]);
+
+        self::assertSame('done', $process->output, $process->errorOutput);
+        self::assertSame(1, substr_count($process->errorOutput, 'KBC_OTEL_REDACTION'), $process->errorOutput);
+        self::assertStringContainsString('url, error, header, sql, token, process', $process->errorOutput);
+        // the value is not repeated: it could be anything
+        self::assertStringNotContainsString('cnryunknown0area', $process->errorOutput);
+    }
+
+    public static function iniValueProvider(): Generator
+    {
+        yield 'a list' => ['KBC_OTEL_REDACTION=sql,url', 0];
+        yield 'an unknown area' => ['KBC_OTEL_REDACTION=sql,urll', 1];
+        yield 'an unquoted off, which php.ini makes empty' => ['KBC_OTEL_REDACTION=off', 1];
+        yield 'a quoted off' => ['KBC_OTEL_REDACTION="off"', 0];
+        yield 'zero' => ['KBC_OTEL_REDACTION=0', 0];
+    }
+
+    #[DataProvider('iniValueProvider')]
+    public function testReadsTheValueFromPhpIni(string $setting, int $warnings): void
     {
         $process = PhpProcess::run(
             'redaction',
-            [
-                'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
-                'KBC_OTEL_REDACTION' => 'maybe',
-                'OTEL_PHP_LOG_DESTINATION' => 'stderr',
-            ],
+            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'OTEL_PHP_LOG_DESTINATION' => 'stderr'],
+            [$setting],
         );
 
-        self::assertSame(1, substr_count($process->errorOutput, 'KBC_OTEL_REDACTION'), $process->errorOutput);
-        self::assertStringNotContainsString(self::WARNING, $process->errorOutput);
+        self::assertSame('done', $process->output, $process->errorOutput);
+        self::assertSame($warnings, substr_count($process->errorOutput, 'KBC_OTEL_REDACTION'), $process->errorOutput);
+    }
+
+    public static function iniAreaProvider(): Generator
+    {
+        yield 'without the url area' => ['KBC_OTEL_REDACTION=sql', true];
+        yield 'with the url area' => ['KBC_OTEL_REDACTION=url', false];
+        yield 'off' => ['KBC_OTEL_REDACTION="off"', true];
+    }
+
+    #[DataProvider('iniAreaProvider')]
+    public function testTheAreasOfPhpIniApply(string $setting, bool $exported): void
+    {
+        $process = PhpProcess::run(
+            'secret-span',
+            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'OTEL_TRACES_EXPORTER' => 'console'],
+            [$setting],
+        );
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertStringContainsString('host.test', $process->output);
+        self::assertSame($exported, str_contains($process->output, 'SECRET-CANARY'));
     }
 
     private function exportCanary(?string $switch): string

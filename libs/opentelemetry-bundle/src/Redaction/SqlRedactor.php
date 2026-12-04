@@ -57,7 +57,7 @@ class SqlRedactor
             return Placeholder::VALUE;
         }
 
-        return TokenRedactor::redact($redacted) . ($isCut ? ' [cut]' : '');
+        return $redacted . ($isCut ? ' [cut]' : '');
     }
 
     /**

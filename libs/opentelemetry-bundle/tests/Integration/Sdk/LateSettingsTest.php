@@ -27,6 +27,9 @@ class LateSettingsTest extends TestCase
             ['DOTENV_LINES' => 'KBC_OTEL_REDACTION=off', 'KBC_OTEL_REDACTION' => 'on'],
         ];
         yield 'putenv' => [['LATE_PUTENV' => 'KBC_OTEL_REDACTION=off']];
+        yield '.env line with an area' => [['DOTENV_LINES' => 'KBC_OTEL_REDACTION=sql']];
+        yield '.env line with areas' => [['DOTENV_LINES' => 'KBC_OTEL_REDACTION=sql,token']];
+        yield 'putenv with an area' => [['LATE_PUTENV' => 'KBC_OTEL_REDACTION=sql']];
     }
 
     /**
@@ -41,6 +44,12 @@ class LateSettingsTest extends TestCase
     public function testRedactionIsOffWhenTheEnvironmentSaysSoFromTheStart(): void
     {
         self::assertTrue($this->exportsCanary(['KBC_OTEL_REDACTION' => 'off']));
+    }
+
+    public function testTheAreasOfTheEnvironmentFromTheStartApply(): void
+    {
+        self::assertTrue($this->exportsCanary(['KBC_OTEL_REDACTION' => 'sql']));
+        self::assertFalse($this->exportsCanary(['KBC_OTEL_REDACTION' => 'url']));
     }
 
     public function testTheBreakerStaysOnWhenTheSettingComesLate(): void

@@ -25,9 +25,11 @@ use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\TraceableCommand;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Stopwatch\Stopwatch;
 
 class ConsoleTracerUntracedCommandsTest extends TestCase
 {
@@ -156,6 +158,24 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
         self::assertSame([], $this->runCommands([], [new MarkedCommand(), $this->plainCommand('app:job')]));
     }
 
+    /**
+     * FrameworkBundle wraps every command in one that measures it, with `bin/console --profile`.
+     */
+    public function testAMarkedCommandThatTheProfilerWrapsGetsNoRoot(): void
+    {
+        $recorder = new SpanRecorder();
+        $application = $this->application($recorder, []);
+        $application->addCommands([
+            new TraceableCommand(new MarkedCommand(), new Stopwatch()),
+            new TraceableCommand($this->plainCommand('app:job'), new Stopwatch()),
+        ]);
+
+        $application->run(new ArrayInput(['command' => 'app:daemon']), new BufferedOutput());
+        $application->run(new ArrayInput(['command' => 'app:job']), new BufferedOutput());
+
+        self::assertSame(['app:job'], $this->names($recorder));
+    }
+
     public function testAMarkedCommandRunThroughAnAliasGetsNoRoot(): void
     {
         $recorder = new SpanRecorder();
@@ -216,13 +236,15 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
         self::assertSame([], $this->runCommand($command, []));
     }
 
-    public function testAClosureOfAMarkedObjectMarksTheCommandThatRunsIt(): void
+    /**
+     * A mark counts where it is written: a closure of a marked object is not a marked method.
+     */
+    public function testAClosureOfAMarkedObjectDoesNotMarkTheCommandThatRunsIt(): void
     {
-        self::skipBeforeSymfony73();
         $command = new Command('app:closure');
         $command->setCode((new MarkedInvokable())->closure());
 
-        self::assertSame([], $this->runCommand($command, []));
+        self::assertSame(['app:closure'], $this->runCommand($command, []));
     }
 
     public function testAClosureOfAnUnmarkedObjectMarksNothing(): void

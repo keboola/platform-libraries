@@ -26,11 +26,12 @@ traces none. The list is a setting of the bundle, `keboola_open_telemetry.consol
 or shell patterns (`fnmatch`: `*`, `?` and `[…]`, case sensitive), matched against the whole name of the command, not an
 alias. The default is `['messenger:consume', 'cache:*', 'assets:*']`. A list in the configuration replaces the default,
 also when it comes from several files. `[]` leaves no command out, and so does an empty value (`~`): every command is
-then traced, `messenger:consume` included.
-Record [0036](0036-untraced-command-attribute.md) adds the attribute `#[UntracedCommand]`: a marked command gets no
-root while the switch is unset, also with `[]`. An entry that is not a string is rejected when the container is built. The
+then traced, `messenger:consume` included. An entry that is not a string is rejected when the container is built. The
 setting is read when the container is built, so an environment variable cannot set it (the same rule as for the other
 settings of the bundle).
+
+Record [0036](0036-untraced-command-attribute.md) adds the attribute `#[UntracedCommand]`: a marked command gets no
+root while the switch is unset, also with `[]`.
 
 The switch is read when each command starts, from the environment or php.ini, in the forms of record
 [0028](0028-package-owns-its-otel-defaults.md). A value that is not a boolean counts as unset, with one warning. **The

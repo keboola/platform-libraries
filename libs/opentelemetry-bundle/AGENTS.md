@@ -96,8 +96,8 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 - The transport packages in `require-dev` (SQS, Pub/Sub, Azure Service Bus) are only for the test that sends the
   headers through their code (record 0019).
 - The image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`: a change there
-  runs the tests of every library. Every suite runs with every extension, so a test of the package without an
-  optional extension has to turn it off or replace the check itself.
+  runs the tests of every library. Every job but `no-protobuf` runs with every extension, so a test of the package
+  without an optional extension has to turn it off or replace the check itself.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull
   request as the code. This directory is published to a public repository: no private information.
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose

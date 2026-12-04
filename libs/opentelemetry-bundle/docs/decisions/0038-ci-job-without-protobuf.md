@@ -30,8 +30,8 @@ the extension. Nothing is skipped.
   the job, so the next test of this kind is found by a local run (`libs/opentelemetry-bundle/AGENTS.md`).
 - The same image keeps the two ways of exporting on the same versions of everything else. The removal happens at
   run time, so no second image is built.
-- Tested with PHP 8.2 on a local run: 78 integration and 68 web tests pass without the extension, and so do the 1021
-  unit tests.
+- Tested with PHP 8.2 on a local run: 78 integration and 68 web tests pass without the extension, and so do the unit
+  tests.
 
 ## Alternatives rejected
 

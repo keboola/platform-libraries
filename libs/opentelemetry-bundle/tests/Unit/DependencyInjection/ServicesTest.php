@@ -117,6 +117,8 @@ class ServicesTest extends TestCase
         self::assertSame($byId->tracer, $consumer->anything);
         self::assertCount(1, $this->spans);
         self::assertSame('my-app', $this->spans[0]?->getInstrumentationScope()->getName());
+        // an optional argument that got null before now gets the tracer too (record 0039)
+        self::assertSame($consumer->anything, $consumer->optional);
 
         $kernel->shutdown();
     }

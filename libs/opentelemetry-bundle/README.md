@@ -398,8 +398,8 @@ keboola_open_telemetry:
 The attribute `Keboola\OpenTelemetryBundle\Console\UntracedCommand` is for the commands of your own service. On a
 class, it marks every command of the class, and of the classes that extend it, so one mark on the base class of your
 daemons covers all of them. On a method (Symfony 8.1 and newer, where one class defines several commands), it marks
-the command of that method only, also on `__invoke()` of an invokable command. The list stays for commands of other
-packages and for patterns. A marked command is treated like a command of the list in every way
+the command of that method only, also on `__invoke()` of an invokable command. A mark counts only where it is written: a
+plain closure does not take the mark of its object. The list stays for commands of other packages and for patterns. A marked command is treated like a command of the list in every way
 ([record 0036](docs/decisions/0036-untraced-command-attribute.md)).
 
 ```php
@@ -604,8 +604,10 @@ Spans::traceMethod(
 ### Your own span
 
 The service `keboola_open_telemetry.tracer` is a tracer whose instrumentation scope is `app_name`. The package makes
-it the autowiring service of `TracerInterface`, so a service takes it by its type. A `TracerInterface` that the
-application defines itself wins ([record 0039](docs/decisions/0039-tracer-autowiring-alias.md)). For explicit wiring,
+it the autowiring service of `TracerInterface`, so a service takes it by its type, also as an optional argument that
+was `null` before. A `TracerInterface` that the application defines itself, with a definition, an alias or `#[AsAlias]`,
+wins. When another bundle also aliases `TracerInterface`, the bundle registered last wins
+([record 0039](docs/decisions/0039-tracer-autowiring-alias.md)). For explicit wiring,
 such as `services.yaml`, the id is the constant `Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID`:
 
 ```yaml

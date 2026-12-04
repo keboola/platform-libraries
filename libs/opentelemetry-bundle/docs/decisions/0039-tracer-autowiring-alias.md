@@ -23,15 +23,21 @@ built. An application has one tracer of its own, while it can have many loggers.
 - A typed argument needs no string, so nothing is mistyped, and the code does not depend on the name of an id.
 - The scope of a tracer says whose spans these are. The spans of a service are `app_name`, so that is the tracer to
   inject by type. A library has a name of its own, which it gives to `getTracer()`.
-- Record [0006](0006-span-ownership-and-naming.md) wants custom spans and attributes to carry the name of the app.
-  The default tracer makes the right scope the easy one.
+- The scope of the tracer is the same `app_name` that record [0006](0006-span-ownership-and-naming.md) uses as the
+  prefix of custom attributes, so the spans and the attributes of a service carry one name. The default tracer makes
+  that scope the easy one.
 - The application wins, as it does for the other services of the package, so an application that wires its own tracer
   changes nothing.
 
 Limits:
 
-- The alias changes which tracer an existing service gets when it already had `TracerInterface` autowired by some
-  other bundle's alias. The application resolves that with its own alias.
+- **An optional argument changes.** A service with `?TracerInterface $tracer = null` (or `?TracerInterface $tracer`)
+  got `null`, as no service had that type. It now gets the tracer of the app. A library that uses a scope of its own
+  when it gets `null` then writes its spans under `app_name`. Such a library takes `TracerProviderInterface`, or the
+  application wires its argument explicitly.
+- **Another bundle with the same alias:** the bundle that is registered last wins, whichever it is. The application
+  resolves that with an alias or a definition of its own for `TracerInterface`, or with `#[AsAlias]` on a class: these
+  win over every bundle.
 - A service that needs another scope for its type must not use `TracerInterface`: it takes the provider.
 
 ## Alternatives rejected

@@ -8,7 +8,9 @@ use OpenTelemetry\API\Trace\TracerInterface;
 
 class TracerConsumer
 {
-    public function __construct(public readonly TracerInterface $anything)
-    {
+    public function __construct(
+        public readonly TracerInterface $anything,
+        public readonly ?TracerInterface $optional = null,
+    ) {
     }
 }

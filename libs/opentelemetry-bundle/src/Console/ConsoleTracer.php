@@ -20,6 +20,7 @@ use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use ReflectionClass;
 use ReflectionFunction;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\TraceableCommand;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
@@ -222,6 +223,11 @@ class ConsoleTracer implements EventSubscriberInterface
 
     private function isMarkedAsUntraced(Command $command): bool
     {
+        // FrameworkBundle wraps the commands that it profiles
+        if ($command instanceof TraceableCommand) {
+            $command = $command->command;
+        }
+
         /** @var list<class-string|null> $classes */
         $classes = [$command::class];
         // Symfony 7.3 and newer: an invokable command, or a command of a method, is an instance of Command that
@@ -234,8 +240,8 @@ class ConsoleTracer implements EventSubscriberInterface
                 // a code that cannot be reflected is not marked
                 $function = null;
             }
-            if ($function !== null) {
-                // the attributes of the method, not of the class
+            // a mark counts where it is written: a closure that is not a method (`fn () => $this->work()`) has none
+            if ($function !== null && !str_starts_with($function->getShortName(), '{closure')) {
                 if ($function->getAttributes(UntracedCommand::class) !== []) {
                     return true;
                 }

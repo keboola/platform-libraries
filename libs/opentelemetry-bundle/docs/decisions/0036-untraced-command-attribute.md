@@ -22,8 +22,13 @@ attribute marks gets no root span while the switch is unset, as if its name were
   attribute on the class of the invokable counts too. Symfony allows `#[AsCommand]` on only one of them, the package
   allows both.
 
-Rule
-3 of record 0017 becomes: "while the switch is unset, and the command is in the list `console.untraced_commands` or
+**A mark counts only where it is written:** on the command class and its parent classes, on the method that defines a
+command (Symfony runs it as a closure of that method, and the tracer reads the method by its name), and on
+`__invoke()` or the class of an invokable. A plain closure (`fn () => $this->work()`) has no attribute, and it does not
+take one from the object that it belongs to: a command that runs such a closure is traced, also when the object is
+marked, and the result is the same on Symfony 6.4 and on 7.3 and newer.
+
+Rule 3 of record 0017 becomes: "while the switch is unset, and the command is in the list `console.untraced_commands` or
 has the attribute `#[UntracedCommand]`". The other rules stay. The switch wins over both: `on` traces a marked
 command, `off` traces none.
 
@@ -57,14 +62,17 @@ class QueueCommands
 - The list stays for the commands that a service does not own, such as `messenger:consume`, and for patterns.
 - Read at runtime, the attribute is found on every command that the tracer sees: lazy commands (Symfony runs the
   real command, not its `LazyCommand`), aliases, hidden commands, invokable commands, commands of a method, commands
-  named only in `configure()`, and commands that the application adds in code. Symfony 8.2 registers a command of a
+  named only in `configure()`, commands that the application adds in code, and commands that `bin/console --profile`
+  wraps (the tracer reads the command inside the wrapper). Symfony 8.2 registers a command of a
   method as an instance of `Command` whose code is a closure of the method. `getCode()` gives that closure, and
   reflection on it gives the attributes of the method and the object (or class) that it belongs to. A pass at the container build sees only services
   with a name known at build time, and has to repeat how Symfony reads names, which changed in Symfony 8.
 - The check costs about 0.3 µs per command, measured with PHP 8.4 in a warm loop of 100 000 checks; the first check
   of a process was not measured. Symfony has built the command already when the tracer reads it.
 - A parent class counts, so one attribute on the base class of the daemons covers them. A job that extends such a
-  class is traced with the switch on.
+  class is traced with the switch on. This differs from `#[WithSpan]` (record [0011](0011-method-tracing.md)), which
+  covers only the marked declaration, because the hook of the extension depends on which class runs first. The tracer
+  reads this attribute itself, so that order cannot matter.
 - Tested with Symfony 6.4, 7.4 and 8.2.0 on PHP 8.2 and 8.4, with a lazy command of a method, its alias and a marked
   class of methods in an application of FrameworkBundle on Symfony 8.2.0. Before Symfony 8.1, the tests of commands of
   methods skip with that reason, and before 7.3 also the tests that need `Command::getCode()`.
@@ -78,7 +86,11 @@ Limits:
   the attribute on a method has no effect.
 - A class with `#[AsCommand]` and method commands also registers a command of its own name that only groups them. It
   is an instance of `Command` without code, so the attribute on the class does not mark it.
-- A command that a marked daemon runs is not marked by the daemon: it gets its own root, as with the list.
+- A command that a marked daemon runs is not marked by the daemon: it gets its own root, as with the list. The same
+  holds for a command whose code is a closure of the daemon.
+- A command that is run with `Command::run()` raises no console event, so the tracer never sees it, and the attribute
+  has no effect there. A command that is run through the application under a traced command gets no second root, as
+  an HTTP sub-request gets none (rule 4 of record 0017).
 
 ## Alternatives rejected
 

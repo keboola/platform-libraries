@@ -143,7 +143,8 @@ Every setting is read when the container is built. An environment variable canno
 | Setting | Type | Default | Rule | What it does |
 |---|---|---|---|---|
 | `app_name` | string | the container parameter `app_name` | Lowercase letters, digits, `_`, `.` and `-`, starting with a letter. It must not start with a semantic-convention namespace, such as `http`, `app` or `service`. | The prefix of custom attributes (`Attr::app()`) and the scope of the tracer `keboola_open_telemetry.tracer`. Without the parameter and without this setting, the build fails. |
-| `console.untraced_commands` | list of strings | `['messenger:consume', 'cache:*', 'assets:*']` | Names or shell patterns (`*`, `?`, `[…]`), matched against the whole name of the command, not an alias, and case sensitive. A list replaces the default. `[]` or `~` traces every command. | The commands that get no root span while `KBC_OTEL_TRACE_CLI` is unset ([console commands](#console-commands)). |
+| `console.untraced_commands` | list of strings | `['messenger:consume', 'cache:*', 'assets:*']` | Names or shell patterns (`*`, `?`, `[…]`), matched against the whole name of the command, not an alias, and case sensitive. A list replaces the default. `[]` or `~` leaves no command of the list out; commands with `#[UntracedCommand]` stay untraced. | The commands that get no root span while `KBC_OTEL_TRACE_CLI` is unset ([console commands](#console-commands)). |
+| `build_warnings.missing_protobuf` | bool | `true` | | `false` turns off the build warning about a missing PHP extension `protobuf`. The other warnings of the build stay ([record 0037](docs/decisions/0037-build-warning-about-protobuf-can-be-turned-off.md)). |
 | `messenger.enabled` | bool | `true` | | After each message of `messenger:consume`: detach the scopes that the message left and export its spans. With `false`, a worker exports at 2048 spans and when it ends. |
 | `messenger.propagation` | bool | `true` | | Adds `traceparent` and `tracestate` to the messages of every transport, and continues the trace of the sender on the consumer. `false` turns it off for all transports. |
 | `logs.processor` | bool | `true` | | Writes `trace_id` and `span_id` into `extra` of every log record of MonologBundle. |
@@ -155,6 +156,8 @@ keboola_open_telemetry:
     app_name: '%app_name%'          # the prefix of custom attributes, e.g. "my-app"
     console:
         untraced_commands: ['messenger:consume', 'cache:*', 'assets:*']   # no root span; the switch wins
+    build_warnings:
+        missing_protobuf: true      # false: no warning when the extension protobuf is missing
     messenger:
         enabled: true               # export and scope reset after each message
         propagation: true           # the consumer continues the trace of the sender
@@ -167,7 +170,8 @@ The defaults are shown. The parameter `app_name` can take its value from an envi
 `app_name` out of this file. The variable is read when the container is built: a container built in the image build
 keeps that value, and the build fails when the variable and its default are not set.
 
-When the container is built, the package logs a warning if the PHP extension `protobuf` is missing, and if php.ini
+When the container is built, the package logs a warning if the PHP extension `protobuf` is missing (a service that has
+decided against it sets `build_warnings.missing_protobuf: false`), and if php.ini
 turns off [`#[WithSpan]`](#withspan) while a service class uses it. These warnings do not depend on `OTEL_PHP_AUTOLOAD_ENABLED`, because the image build does not have the
 environment of the deployment ([record 0024](docs/decisions/0024-protobuf-extension-recommended.md)). The build reads
 the php.ini of the command line, which can differ from the one of the web server.
@@ -185,7 +189,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_SERVICE_NAME` | string | `unknown_service:php` (SDK) | the deployment | at the first span | `service.name` of the resource. It is not `app_name`. |
 | `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server | when Composer loads | Requests without the SDK, such as health checks. Example: `/health-check$`. |
 | `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | when Composer loads | `true` turns off the SDK and the SDK layer of the package ([Turn it off](#turn-it-off)). |
-| `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` decides. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
+| `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` and `#[UntracedCommand]` decide. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
 | `KBC_OTEL_REDACTION` | `on`, `off`¹, or a list of areas: `url`, `error`, `header`, `sql`, `token`, `process` | `on` | the deployment | once, when Composer loads² | The areas of redaction that are on. `off` exports secrets. An unknown value warns and gives `on` ([redaction](#redaction)). |
 | `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after a failed one ([export breaker](#export-breaker)). |
 | `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after a failed one. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 30. |
@@ -356,8 +360,8 @@ The limits of this mode are in [Limits](#limits).
 
 ### Console commands
 
-**You set up** the [installation](#installation), the [stop signal](#stop-signals) of the container and, for each
-daemon that is not a Messenger consumer, its command in `console.untraced_commands`.
+**You set up** the [installation](#installation), the [stop signal](#stop-signals) and, for each daemon that is not a
+Messenger consumer, either `#[UntracedCommand]` on its class or its command in `console.untraced_commands`.
 
 **You get** a root span of kind `SERVER` for every console command, named after the command, with its exit code
 (`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
@@ -369,13 +373,13 @@ ends are ERROR too.
 
 | `KBC_OTEL_TRACE_CLI` | Root span |
 |---|---|
-| unset | every command, except those of `console.untraced_commands` |
-| `on` | every command: the list is ignored |
+| unset | every command, except those of `console.untraced_commands` and those with `#[UntracedCommand]` |
+| `on` | every command: the list and the attribute are ignored |
 | `off` | no command |
 
 The list is a [Symfony setting](#symfony-configuration), read when the container is built. The switch is read when
-each command starts, so one image can run with different values. Prefer the list: it needs no setting of the
-deployment.
+each command starts, so one image can run with different values. Prefer the list or the attribute: they need no
+setting of the deployment.
 
 ```yaml
 keboola_open_telemetry:
@@ -387,9 +391,20 @@ keboola_open_telemetry:
 |---|---|
 | a cron job or another command that ends | nothing |
 | a Messenger consumer (`messenger:consume`) | nothing |
-| a worker or daemon with a loop of its own | add its command to the list, or `KBC_OTEL_TRACE_CLI=off` for that deployment |
+| a worker or daemon with a loop of its own | mark its class with `#[UntracedCommand]`, add its command to the list, or set `KBC_OTEL_TRACE_CLI=off` for that deployment |
 | every command traced, also those of the list | `KBC_OTEL_TRACE_CLI=on` |
 | a RoadRunner worker | nothing |
+
+The attribute `Keboola\OpenTelemetryBundle\Console\UntracedCommand` is for the commands of your own service. The class
+and its parent classes count, so one mark on the base class of your daemons covers all of them. The list stays for
+commands of other packages and for patterns. A marked command is treated like a command of the list in every way
+([record 0036](docs/decisions/0036-untraced-command-attribute.md)).
+
+```php
+#[AsCommand('app:queue:receive')]
+#[UntracedCommand]
+class QueueReceiveCommand extends Command
+```
 
 **Keep every consumer and daemon out of the traced commands.** Otherwise one span covers the whole life of the
 process, its work ends up in one trace, and the span is ERROR when a signal stops the process. Only the messages of a
@@ -574,9 +589,20 @@ Spans::traceMethod(
 
 ### Your own span
 
-The service `keboola_open_telemetry.tracer` is a tracer whose instrumentation scope is `app_name`. It has no
-autowiring alias, so inject it by its id. The package adds none, because an alias for `TracerInterface` would replace
-the one that an application wires itself:
+The service `keboola_open_telemetry.tracer` is a tracer whose instrumentation scope is `app_name`. The package makes
+it the autowiring service of `TracerInterface`, so a service takes it by its type. A `TracerInterface` that the
+application defines itself wins ([record 0039](docs/decisions/0039-tracer-autowiring-alias.md)). For explicit wiring,
+such as `services.yaml`, the id is the constant `Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID`:
+
+```yaml
+# config/services.yaml
+services:
+    App\ReportSender:
+        arguments:
+            $tracer: '@keboola_open_telemetry.tracer'
+```
+
+A library that wants a scope of its own takes `TracerProviderInterface` and calls `getTracer()` with its own name.
 
 ```php
 namespace App;
@@ -586,17 +612,14 @@ use Keboola\OpenTelemetryBundle\Naming\SpanName;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerInterface;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Throwable;
 
 final class ReportSender
 {
     private const FORMATS = ['csv', 'pdf'];
 
-    public function __construct(
-        #[Autowire(service: 'keboola_open_telemetry.tracer')]
-        private readonly TracerInterface $tracer,
-    ) {
+    public function __construct(private readonly TracerInterface $tracer)
+    {
     }
 
     public function send(string $reportId): void
@@ -640,7 +663,7 @@ The other services of the bundle, for autowiring (a definition of the applicatio
 |---|---|
 | `OpenTelemetry\API\Trace\TracerProviderInterface` | `Globals::tracerProvider()` |
 | `OpenTelemetry\Context\Propagation\TextMapPropagatorInterface` | `Globals::propagator()` |
-| `keboola_open_telemetry.tracer` | a tracer whose instrumentation scope is `app_name` |
+| `keboola_open_telemetry.tracer`, also the alias `OpenTelemetry\API\Trace\TracerInterface` | a tracer whose instrumentation scope is `app_name` |
 
 ### Names and attributes
 

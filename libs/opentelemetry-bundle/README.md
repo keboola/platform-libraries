@@ -349,6 +349,10 @@ worker, needs a [unit of work](#units-of-work).
   without losing messages.
 - A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
   of the transport stays out of that span too, whatever the `messenger` settings say.
+- While a worker runs, the `otlp` exporter drops the successful client spans that have no parent, which are the polls
+  of an HTTP transport. Failed polls and everything inside a message are exported, so an idle worker exports nothing
+  ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)). There is no
+  switch.
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
@@ -907,6 +911,8 @@ because Composer loads it with the package. Removing the package with Composer r
   - **SQS** allows 10 message attributes, and each header of a message is one.
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
+  - **Polls:** the latency and the count of successful polls, and the acknowledgement of a message without a trace
+    context, are not exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
   - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
     acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
 - **Console commands and scripts:** a command or script that is killed, or that a signal that nothing handles stops,

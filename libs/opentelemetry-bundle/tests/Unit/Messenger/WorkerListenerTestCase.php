@@ -13,6 +13,7 @@ use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
+use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\TestCase;
@@ -40,7 +41,10 @@ abstract class WorkerListenerTestCase extends TestCase
         $this->log = new ArrayLogWriter();
         Logging::setLogWriter($this->log);
         $this->exporter = new ScriptedSpanExporter([]);
-        $this->tracerProvider = new TracerProvider(new BatchSpanProcessor($this->exporter, Clock::getDefault()));
+        $this->tracerProvider = new TracerProvider(new BatchSpanProcessor(
+            $this->spanExporter($this->exporter),
+            Clock::getDefault(),
+        ));
         $this->before = Context::storage()->scope();
         Context::storage()->attach(
             Configurator::create()
@@ -61,6 +65,11 @@ abstract class WorkerListenerTestCase extends TestCase
         Logging::reset();
 
         parent::tearDown();
+    }
+
+    protected function spanExporter(SpanExporterInterface $exporter): SpanExporterInterface
+    {
+        return $exporter;
     }
 
     abstract protected function listener(): EventSubscriberInterface;

@@ -37,6 +37,7 @@ class WorkerContextListener implements EventSubscriberInterface
 
     public function onStarted(WorkerStartedEvent $event): void
     {
+        MessengerWorkers::started(spl_object_id($event->getWorker()));
         // a worker that failed, and so never stopped, keeps its scope: its unit began on it
         $this->scopes[spl_object_id($event->getWorker())] ??= Context::storage()->attach(
             Span::getInvalid()->storeInContext(Context::getCurrent()),
@@ -46,6 +47,7 @@ class WorkerContextListener implements EventSubscriberInterface
     public function onStopped(WorkerStoppedEvent $event): void
     {
         $id = spl_object_id($event->getWorker());
+        MessengerWorkers::stopped($id);
         if (!isset($this->scopes[$id])) {
             return;
         }
@@ -53,6 +55,7 @@ class WorkerContextListener implements EventSubscriberInterface
         // first those of inner workers that never stopped
         while (($innermost = array_key_last($this->scopes)) !== null) {
             $this->scopes[$innermost]->detach();
+            MessengerWorkers::stopped($innermost);
             unset($this->scopes[$innermost]);
             if ($innermost === $id) {
                 return;

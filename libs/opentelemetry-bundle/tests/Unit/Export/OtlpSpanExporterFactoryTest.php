@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
 use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
+use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
 use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
@@ -26,10 +27,12 @@ class OtlpSpanExporterFactoryTest extends TestCase
         $this->clearSharedPause();
         // the settings are read once, and the tests set them after that
         ExportSettings::reset();
+        MessengerWorkers::reset();
     }
 
     protected function tearDown(): void
     {
+        MessengerWorkers::reset();
         $this->clearSharedPause();
         ExportSettings::reset();
         Logging::reset();
@@ -61,6 +64,23 @@ class OtlpSpanExporterFactoryTest extends TestCase
         self::assertSame(['/v1/traces'], $collector->requestPaths());
         self::assertSame(['GET'], $collector->spanNames());
         self::assertStringNotContainsString('SECRET-CANARY', $collector->payload());
+    }
+
+    public function testSendsNoRequestForTheSuccessfulPollsOfAWorker(): void
+    {
+        $collector = new Collector();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $collector->url());
+        MessengerWorkers::started(1);
+        $recorder = new SpanRecorder();
+        $recorder->span('POST')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        self::assertTrue($exporter->export($recorder->finishedSpans())->await());
+        self::assertSame([], $collector->requestPaths());
+
+        MessengerWorkers::stopped(1);
+        self::assertTrue($exporter->export($recorder->finishedSpans())->await());
+        self::assertSame(['POST'], $collector->spanNames());
     }
 
     public function testWaitsOnceForAStalledCollectorAndThenPauses(): void

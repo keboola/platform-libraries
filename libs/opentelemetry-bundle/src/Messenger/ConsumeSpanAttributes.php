@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Messenger;
 
+use AymDev\MessengerAzureBundle\Messenger\Stamp\AzureMessageStamp;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
+use PetitPress\GpsMessengerBundle\Transport\Stamp\GpsReceivedStamp;
+use Symfony\Component\Messenger\Bridge\AmazonSqs\Transport\AmazonSqsReceivedStamp;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
@@ -26,9 +29,9 @@ final class ConsumeSpanAttributes
 
     /** @var array<class-string, string> the system, by the stamp that the receiver of its transport adds */
     private const SYSTEMS = [
-        'Symfony\Component\Messenger\Bridge\AmazonSqs\Transport\AmazonSqsReceivedStamp' => 'aws_sqs',
-        'PetitPress\GpsMessengerBundle\Transport\Stamp\GpsReceivedStamp' => 'gcp_pubsub',
-        'AymDev\MessengerAzureBundle\Messenger\Stamp\AzureMessageStamp' => 'servicebus',
+        AmazonSqsReceivedStamp::class => 'aws_sqs',
+        GpsReceivedStamp::class => 'gcp_pubsub',
+        AzureMessageStamp::class => 'servicebus',
     ];
 
     public static function register(): void

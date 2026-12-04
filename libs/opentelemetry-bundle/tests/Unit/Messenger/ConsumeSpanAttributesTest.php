@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Messenger;
 
 use AymDev\MessengerAzureBundle\Messenger\Stamp\AzureBrokerPropertiesStamp;
+use AymDev\MessengerAzureBundle\Messenger\Stamp\AzureMessageStamp;
 use Generator;
 use Google\Cloud\PubSub\Message as PubSubMessage;
 use Keboola\OpenTelemetryBundle\Messenger\ConsumeSpanAttributes;
 use Keboola\OpenTelemetryBundle\Tests\Support\Messenger\Ping;
 use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
@@ -26,8 +28,10 @@ use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineReceivedStamp;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBus;
 use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Messenger\Stamp\SentStamp;
 use Symfony\Component\Messenger\Stamp\SentToFailureTransportStamp;
 use Symfony\Component\Messenger\Stamp\StampInterface;
+use Symfony\Component\Messenger\Transport\Sync\SyncTransport;
 
 /**
  * The span that the instrumentation of contrib starts around a message gets the attributes of the semantic
@@ -65,7 +69,7 @@ class ConsumeSpanAttributesTest extends TestCase
     {
         yield 'Amazon SQS' => [new AmazonSqsReceivedStamp('receipt-handle'), 'aws_sqs'];
         yield 'Google Pub/Sub' => [new GpsReceivedStamp(new PubSubMessage(['data' => ''])), 'gcp_pubsub'];
-        yield 'Azure Service Bus' => [new AzureBrokerPropertiesStamp(messageId: 'id', lockToken: 'lock'), 'servicebus'];
+        yield 'Azure Service Bus' => [new AzureMessageStamp('queue', 'body'), 'servicebus'];
     }
 
     #[DataProvider('brokerProvider')]
@@ -120,6 +124,57 @@ class ConsumeSpanAttributesTest extends TestCase
         );
     }
 
+    public function testTheStampThatAzureReadsWhenItSendsDoesNotMakeAMessageAServiceBusOne(): void
+    {
+        // a stamp that a producer sets, and that the serializer sends along, on a message of another transport
+        (new MessageBus())->dispatch(new Envelope(new Ping('hello'), [
+            new AzureBrokerPropertiesStamp(sessionId: 'session'),
+            new ReceivedStamp('async'),
+            new DoctrineReceivedStamp('1'),
+        ]));
+
+        self::assertArrayNotHasKey(
+            'messaging.system',
+            $this->messagingAttributes($this->span('CONSUME ' . Ping::class)),
+        );
+    }
+
+    public function testAMessageWithStampsOfTwoBrokersGetsNoSystem(): void
+    {
+        // received from one broker, with the stamp of another that the message carried
+        (new MessageBus())->dispatch(new Envelope(new Ping('hello'), [
+            new GpsReceivedStamp(new PubSubMessage(['data' => ''])),
+            new ReceivedStamp('async'),
+            new AmazonSqsReceivedStamp('receipt-handle'),
+        ]));
+
+        self::assertSame(
+            [
+                'messaging.operation.type' => 'process',
+                'messaging.operation.name' => 'process',
+                'messaging.destination.name' => 'async',
+            ],
+            $this->messagingAttributes($this->span('CONSUME ' . Ping::class)),
+        );
+    }
+
+    public function testAMessageOfASyncTransportGetsTheAttributesAsWell(): void
+    {
+        // every message that is received has them, whatever its transport: this one is received as it is sent
+        $bus = new MessageBus();
+
+        (new SyncTransport($bus))->send(new Envelope(new Ping('hello'), [new SentStamp('sender', 'sync_transport')]));
+
+        self::assertSame(
+            [
+                'messaging.operation.type' => 'process',
+                'messaging.operation.name' => 'process',
+                'messaging.destination.name' => 'sync_transport',
+            ],
+            $this->messagingAttributes($this->span('CONSUME ' . Ping::class)),
+        );
+    }
+
     public function testAMessageThatIsNotReceivedGetsNoMessagingAttributes(): void
     {
         // a stamp of a broker alone does not make a message a received one
@@ -135,14 +190,14 @@ class ConsumeSpanAttributesTest extends TestCase
         self::assertSame([], $this->messagingAttributes($this->span('DISPATCH ' . Ping::class)));
     }
 
-    public function testNothingHappensWithoutAnSdk(): void
+    public function testASpanThatIsNotAnSdkSpanIsLeftAlone(): void
     {
-        while (($scope = Context::storage()->scope()) !== null && $scope !== $this->before) {
-            $scope->detach();
-        }
+        $scope = Span::getInvalid()->activate();
 
-        (new MessageBus())->dispatch(new Envelope(new Ping('hello'), [new ReceivedStamp('async')]));
+        // a hook that throws is only a warning of PHP, so the function is called as a test does
+        ConsumeSpanAttributes::describe(new Envelope(new Ping('hello'), [new ReceivedStamp('async')]));
 
+        $scope->detach();
         self::assertSame([], $this->exporter->getSpans());
     }
 

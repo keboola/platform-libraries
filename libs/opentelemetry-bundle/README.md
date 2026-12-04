@@ -353,15 +353,17 @@ worker, needs a [unit of work](#units-of-work).
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
 **The `CONSUME` span has the attributes of messaging**
-([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)). The package adds them to the span
-of the instrumentation, for a worker with or without `--bus`:
+([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)). The package adds them to the
+`CONSUME` span of every received message, whatever its transport: a message of a worker, with or without `--bus`, and
+also a message that a `sync://` transport hands to the bus, with the name of that transport:
 
 - `messaging.operation.type` and `messaging.operation.name`: `process`.
 - `messaging.destination.name`: the name of the transport in your configuration, such as `async`. It is not the name of
   the queue of the broker, and the package never reads the DSN.
 - `messaging.system`: `aws_sqs` for `symfony/amazon-sqs-messenger`, `gcp_pubsub` for `petitpress/gps-messenger-bundle`,
-  `servicebus` for `aymdev/messenger-azure-bundle`. Other transports, and a message from the failure transport, have
-  none.
+  `servicebus` for `aymdev/messenger-azure-bundle`. It is left out when it is not certain: for other transports, for a
+  message from the failure transport, and for a message with the stamps of two brokers. One message that is routed to
+  Azure Service Bus and to another transport still says `servicebus` on the copy of the other transport.
 - No message id: for SQS it is a receipt handle.
 
 The limits of this mode are in [Limits](#limits).

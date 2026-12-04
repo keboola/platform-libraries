@@ -28,7 +28,7 @@ final class ConsumeSpanAttributes
     private const SYSTEMS = [
         'Symfony\Component\Messenger\Bridge\AmazonSqs\Transport\AmazonSqsReceivedStamp' => 'aws_sqs',
         'PetitPress\GpsMessengerBundle\Transport\Stamp\GpsReceivedStamp' => 'gcp_pubsub',
-        'AymDev\MessengerAzureBundle\Messenger\Stamp\AzureBrokerPropertiesStamp' => 'servicebus',
+        'AymDev\MessengerAzureBundle\Messenger\Stamp\AzureMessageStamp' => 'servicebus',
     ];
 
     public static function register(): void
@@ -73,14 +73,14 @@ final class ConsumeSpanAttributes
             return null;
         }
 
-        foreach (array_keys($envelope->all()) as $stamp) {
-            foreach (self::SYSTEMS as $class => $system) {
-                if (is_a($stamp, $class, true)) {
-                    return $system;
-                }
+        $systems = [];
+        foreach (self::SYSTEMS as $class => $system) {
+            if ($envelope->last($class) !== null) {
+                $systems[] = $system;
             }
         }
 
-        return null;
+        // two brokers: one of the stamps came with the message, and which one is not known
+        return count($systems) === 1 ? $systems[0] : null;
     }
 }

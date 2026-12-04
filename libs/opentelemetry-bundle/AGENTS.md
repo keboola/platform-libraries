@@ -61,8 +61,10 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 
 - `register.php` runs in every PHP process that loads Composer, **PHPUnit included**: it hooks the RoadRunner worker
   and, unless `OTEL_SDK_DISABLED=true`, it registers the setting defaults, the three span exporter factories, the span
-  suppression, a shutdown function, the handlers of `#[WithSpan]` (only while tracing is on or php.ini turns the attributes on) and, in the command line, the clock. A test that needs another
-  environment or an untouched SDK starts a new process (`tests/Support/PhpProcess.php`).
+  suppression, a hook on `MessageBusInterface::dispatch` that describes the `CONSUME` span of the instrumentation
+  (`src/Messenger/ConsumeSpanAttributes.php`, record `0041`), a shutdown function, the handlers of `#[WithSpan]` (only
+  while tracing is on or php.ini turns the attributes on) and, in the command line, the clock. A test that needs
+  another environment or an untouched SDK starts a new process (`tests/Support/PhpProcess.php`).
 - Inside this repository the package is the root package, whose `autoload.files` load last. What depends on the load
   order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).
 - Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`), except the 200 ms
@@ -86,8 +88,9 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
 - The Messenger tests run an application in a new process (`tests/Support/app/messenger.php`). Its in-memory
   workers run with `--no-reset`: a reset of the services empties the queues of that transport. Messenger 6.4, 7.4 and
   8 differ in when they flush a batch handler and in how listeners declare priorities: run all three.
-- The transport packages in `require-dev` (SQS, Pub/Sub, Azure Service Bus) are only for the test that sends the
-  headers through their code (record 0019).
+- The transport packages in `require-dev` (SQS, Pub/Sub, Azure Service Bus) are for the tests that send the headers
+  through their code (record 0019) and for the tests that name the system of a message by the stamp of its receiver
+  (`ConsumeSpanAttributesTest`, `TransportRoundTripTest`, record 0041).
 - The image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`: a change there
   runs the tests of every library. Every suite runs with every extension, so a test of the package without an
   optional extension has to turn it off or replace the check itself.

@@ -352,6 +352,20 @@ worker, needs a [unit of work](#units-of-work).
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
+**The `CONSUME` span has the attributes of messaging**
+([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)). The package adds them to the
+`CONSUME` span of every received message, whatever its transport: a message of a worker, with or without `--bus`, and
+also a message that a `sync://` transport hands to the bus, with the name of that transport:
+
+- `messaging.operation.type` and `messaging.operation.name`: `process`.
+- `messaging.destination.name`: the name of the transport in your configuration, such as `async`. It is not the name of
+  the queue of the broker, and the package never reads the DSN.
+- `messaging.system`: `aws_sqs` for `symfony/amazon-sqs-messenger`, `gcp_pubsub` for `petitpress/gps-messenger-bundle`,
+  `servicebus` for `aymdev/messenger-azure-bundle`. It is left out when it is not certain: for other transports, for a
+  message from the failure transport, and for a message with the stamps of two brokers. One message that is routed to
+  Azure Service Bus and to another transport still says `servicebus` on the copy of the other transport.
+- No message id: for SQS it is a receipt handle.
+
 The limits of this mode are in [Limits](#limits).
 
 ### Console commands
@@ -905,6 +919,9 @@ because Composer loads it with the package. Removing the package with Composer r
     `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
     all transports.
   - **SQS** allows 10 message attributes, and each header of a message is one.
+  - **A `sync://` message sent from inside the handler of a message that a worker consumes** has no `CONSUME` span
+    of its own: the span suppression hides a CONSUMER span inside another one. It shows as a `SEND` span inside the
+    outer `CONSUME` span, and its work stays visible there ([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)).
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
   - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the

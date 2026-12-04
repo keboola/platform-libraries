@@ -17,9 +17,15 @@ use OpenTelemetry\API\Trace\SpanContext;
 use OpenTelemetry\API\Trace\TraceFlags;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ScopeInterface;
+use OpenTelemetry\SDK\Trace\SpanDataInterface;
+use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
+use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
 use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
 use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
 
@@ -94,6 +100,48 @@ class TransportRoundTripTest extends TestCase
 
         self::assertEquals(new Ping('hello'), $received->getMessage());
         self::assertNull($received->last(TraceContextStamp::class));
+    }
+
+    public static function systemProvider(): Generator
+    {
+        yield 'SQS' => [Transports::sqs(...), 'aws_sqs'];
+        yield 'Pub/Sub' => [Transports::pubSub(...), 'gcp_pubsub'];
+        yield 'Azure Service Bus' => [Transports::azureServiceBus(...), 'servicebus'];
+        yield 'Doctrine' => [Transports::doctrine(...), null];
+        yield 'in-memory' => [Transports::inMemory(...), null];
+    }
+
+    /**
+     * What a receiver of each transport gives back is what the span of a worker is described by (record 0041).
+     *
+     * @param Closure(self, SerializerInterface, SerializerInterface, Envelope): Envelope $roundTrip
+     */
+    #[DataProvider('systemProvider')]
+    public function testTheSpanOfAMessageFromEachTransportNamesItsSystem(Closure $roundTrip, ?string $system): void
+    {
+        $exporter = new InMemoryExporter();
+        $scope = Context::storage()->attach(
+            Configurator::create()
+                ->withTracerProvider(new TracerProvider(new SimpleSpanProcessor($exporter)))
+                ->storeInContext(),
+        );
+        $serializer = new PhpSerializer();
+
+        $received = $roundTrip($this, $serializer, $serializer, new Envelope(new Ping('hello')));
+        (new MessageBus())->dispatch($received->with(new ReceivedStamp('transport')));
+
+        $scope->detach();
+        // the round trip makes spans of its own, such as that of the send
+        /** @var list<SpanDataInterface> $exported */
+        $exported = $exporter->getSpans();
+        $consumes = array_values(array_filter(
+            $exported,
+            static fn(SpanDataInterface $span): bool => $span->getName() === 'CONSUME ' . Ping::class,
+        ));
+        self::assertCount(1, $consumes);
+        $attributes = $consumes[0]->getAttributes()->toArray();
+        self::assertSame($system, $attributes['messaging.system'] ?? null);
+        self::assertSame('transport', $attributes['messaging.destination.name'] ?? null);
     }
 
     /**

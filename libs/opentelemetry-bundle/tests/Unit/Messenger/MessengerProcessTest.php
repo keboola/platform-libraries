@@ -24,6 +24,7 @@ use Symfony\Component\Filesystem\Filesystem;
  *     traceId: string,
  *     spanId: string,
  *     parentSpanId: string,
+ *     attributes: array<string, mixed>,
  * }
  */
 class MessengerProcessTest extends TestCase
@@ -278,6 +279,40 @@ class MessengerProcessTest extends TestCase
         }
     }
 
+    public static function workerBusProvider(): Generator
+    {
+        yield 'worker that dispatches through the routing bus' => [false];
+        yield 'worker with --bus' => [true];
+    }
+
+    #[DataProvider('workerBusProvider')]
+    public function testTheSpanOfAReceivedMessageGetsTheAttributesOfMessaging(bool $busOption): void
+    {
+        // fails, fails when retried, and succeeds from the failure transport
+        $result = $this->produceAndConsume('in-memory', 'php', ['fail-twice'], busOption: $busOption);
+
+        self::assertSame(['fail-twice', 'fail-twice', 'fail-twice'], $result['handled']);
+        $consumes = $this->spans('CONSUME ' . Ping::class, 3);
+        // the transport is in memory: no broker, and so no system
+        $attributes = static fn(string $transport): array => [
+            'messaging.operation.type' => 'process',
+            'messaging.operation.name' => 'process',
+            'messaging.destination.name' => $transport,
+        ];
+        self::assertSame(
+            [$attributes('async'), $attributes('async'), $attributes('failed')],
+            array_map($this->messagingAttributes(...), $consumes),
+        );
+        $others = array_filter(
+            $this->collector->spans(),
+            static fn(array $span): bool => !str_starts_with($span['name'], 'CONSUME '),
+        );
+        self::assertNotSame([], $others);
+        foreach ($others as $span) {
+            self::assertSame([], $this->messagingAttributes($span), $span['name']);
+        }
+    }
+
     public function testAConsumerExportsOnceForEachMessage(): void
     {
         $messages = array_map(
@@ -348,6 +383,7 @@ class MessengerProcessTest extends TestCase
         bool $contribConsole = false,
         ?bool $traceCli = false,
         bool $consumerUnits = true,
+        bool $busOption = false,
     ): array {
         $dsn = match ($transport) {
             'in-memory' => 'in-memory://?serialize=true',
@@ -371,7 +407,8 @@ class MessengerProcessTest extends TestCase
                 'MESSENGER_SERIALIZER' => $serializer,
                 'MESSENGER_SETTINGS' => (string) json_encode(['propagation' => $propagation, 'enabled' => $units]),
             ] + ($traceCli === null ? [] : ['KBC_OTEL_TRACE_CLI' => $traceCli ? 'on' : 'off'])
-                + ($contribConsole ? ['MESSENGER_CONTRIB_CONSOLE' => '1'] : []), ['zend.assertions=1']);
+                + ($contribConsole ? ['MESSENGER_CONTRIB_CONSOLE' => '1'] : [])
+                + ($busOption ? ['MESSENGER_BUS' => '1'] : []), ['zend.assertions=1']);
 
             self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
             // neither PHP nor the SDK, and so no scope that was detached out of order, nor a unit of work
@@ -394,6 +431,19 @@ class MessengerProcessTest extends TestCase
             'restored' => (array) $result['restored'],
             'restoredBeforeUnitEnd' => (array) ($result['restoredBeforeUnitEnd'] ?? null),
         ];
+    }
+
+    /**
+     * @param Span $span
+     * @return array<string, mixed>
+     */
+    private function messagingAttributes(array $span): array
+    {
+        return array_filter(
+            $span['attributes'],
+            static fn(string $key): bool => str_starts_with($key, 'messaging.'),
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

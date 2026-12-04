@@ -135,7 +135,39 @@ class InstalledPackageTest extends TestCase
         self::assertEqualsCanonicalizing(['GET', 'handle'], array_column($collector->spans(), 'name'));
     }
 
-    private function installProject(?bool $spiPlugin): void
+    public function testTheInstalledPackageDescribesTheSpanOfAReceivedMessage(): void
+    {
+        $this->installProject(true, ['symfony/messenger' => '^6.4.3 || ^7.4 || ^8.0']);
+        $collector = new Collector();
+
+        $process = PhpProcess::run(
+            'messenger-installed',
+            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url()],
+            [],
+            $this->project . '/vendor/autoload.php',
+        );
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertSame(['CONSUME stdClass'], array_column($spans, 'name'), $process->errorOutput);
+        self::assertSame(
+            [
+                'messaging.operation.type' => 'process',
+                'messaging.operation.name' => 'process',
+                'messaging.destination.name' => 'async',
+            ],
+            array_filter(
+                $spans[0]['attributes'],
+                static fn(string $key): bool => str_starts_with($key, 'messaging.'),
+                ARRAY_FILTER_USE_KEY,
+            ),
+        );
+    }
+
+    /**
+     * @param array<string, string> $require
+     */
+    private function installProject(?bool $spiPlugin, array $require = []): void
     {
         $filesystem = new Filesystem();
         $filesystem->dumpFile($this->project . '/composer.json', json_encode([
@@ -146,7 +178,7 @@ class InstalledPackageTest extends TestCase
             ]],
             'require' => [
                 'keboola/opentelemetry-bundle' => 'dev-tested',
-            ],
+            ] + $require,
             'minimum-stability' => 'stable',
             'config' => [
                 'allow-plugins' => ['php-http/discovery' => false]

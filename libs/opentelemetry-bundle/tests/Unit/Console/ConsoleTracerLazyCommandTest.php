@@ -25,11 +25,14 @@ class ConsoleTracerLazyCommandTest extends TestCase
     private string $workDir;
     private SpanRecorder $recorder;
     private ScopeInterface $scope;
+    /** @var callable(\Throwable): void|null */
+    private $exceptionHandler;
 
     protected function setUp(): void
     {
         parent::setUp();
 
+        $this->exceptionHandler = self::exceptionHandler();
         $this->workDir = sys_get_temp_dir() . '/' . uniqid('otel-bundle-lazy-', true);
         (new Filesystem())->mkdir($this->workDir);
         $this->recorder = new SpanRecorder();
@@ -40,8 +43,20 @@ class ConsoleTracerLazyCommandTest extends TestCase
     {
         $this->scope->detach();
         (new Filesystem())->remove($this->workDir);
+        // booting the kernel in debug mode registers the handlers of the error handler, older versions leave them
+        while (self::exceptionHandler() !== $this->exceptionHandler) {
+            restore_exception_handler();
+        }
 
         parent::tearDown();
+    }
+
+    private static function exceptionHandler(): ?callable
+    {
+        $handler = set_exception_handler(null);
+        restore_exception_handler();
+
+        return $handler;
     }
 
     public function testALazyCommandWithTheAttributeGetsNoRootWhateverNameItIsRunBy(): void

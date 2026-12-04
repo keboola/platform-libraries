@@ -47,7 +47,6 @@ class WorkerContextListener implements EventSubscriberInterface
     public function onStopped(WorkerStoppedEvent $event): void
     {
         $id = spl_object_id($event->getWorker());
-        MessengerWorkers::stopped($id);
         if (!isset($this->scopes[$id])) {
             return;
         }

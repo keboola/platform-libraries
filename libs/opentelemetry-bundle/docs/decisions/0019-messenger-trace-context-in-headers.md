@@ -38,7 +38,7 @@ consumer without the package must not lose a message.
   command. This listener is registered whatever `messenger.enabled` and `messenger.propagation` say. Its scope is
   around the units of work (record [0031](0031-messenger-unit-per-message.md)): attached before the first one and
   detached after the last one.
-  The polls of an HTTP transport are root spans because of this. Record
+  The polls of a transport, HTTP requests or database queries, are root spans because of this. Record
   [0040](0040-messenger-worker-successful-root-client-spans-not-exported.md) keeps the successful ones out of the
   export.
 - The listener of the messages removes a span too before it makes the context of a message current, so a message

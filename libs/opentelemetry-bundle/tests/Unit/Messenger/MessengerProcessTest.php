@@ -179,9 +179,17 @@ class MessengerProcessTest extends TestCase
         $this->produceAndConsume('doctrine', 'php', [], traceCli: true);
 
         $command = $this->onlySpanOfTheCommandTrace();
-        $queries = $this->spansOfScope('io.opentelemetry.contrib.php.pdo');
-        self::assertNotSame([], $queries);
+        $queries = array_values(array_filter(
+            $this->collector->spans(),
+            static fn(array $span): bool => $span['scope'] === 'io.opentelemetry.contrib.php.pdo',
+        ));
         self::assertNotContains($command['traceId'], array_column($queries, 'traceId'));
+        // the poll that finds no table fails, and a failed poll is exported (record 0040). Every other poll
+        // query is a successful root client span of the worker, which is not
+        self::assertNotSame([], $queries);
+        foreach ($queries as $query) {
+            self::assertSame('STATUS_CODE_ERROR', $query['status']['code'] ?? null, $query['name']);
+        }
     }
 
     /**

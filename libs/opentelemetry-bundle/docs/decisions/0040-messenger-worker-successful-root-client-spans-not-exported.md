@@ -2,10 +2,10 @@
 
 ## Context
 
-A transport polls its queue over HTTP: SQS, Pub/Sub and Service Bus do. The HTTP instrumentations make a client span
-for each poll. The worker has no span around it while it runs (record [0019](0019-messenger-trace-context-in-headers.md)),
-so each poll is a root span, a trace of its own, and the worker exports it after each run (record
-[0031](0031-messenger-unit-per-message.md)).
+A transport polls its queue: SQS, Pub/Sub and Service Bus over HTTP, the Doctrine transport with database queries.
+The instrumentations make a client span for each request or query. The worker has no span around it while it runs
+(record [0019](0019-messenger-trace-context-in-headers.md)), so each poll is a root span, a trace of its own, and the
+worker exports it after each run (record [0031](0031-messenger-unit-per-message.md)).
 
 Measured on a consumer of one service, over one hour per stack: the polls were about 28 % of its spans, each took
 several seconds on average (long polling), and an idle worker made one export request per poll. A backend that names
@@ -21,6 +21,9 @@ messages is not visible as an operation.
   - the span has no parent: no valid parent span context, local or remote;
   - its kind is `CLIENT`;
   - its status is not `ERROR`.
+
+  The rule goes by kind, not by protocol: it also drops the successful root `PDO` spans of the Doctrine transport
+  (auto-pdo makes every span a client span), and any other successful root client span that the worker makes.
 - An export that is left with no spans sends no request.
 - The filter stands in the export chain next to the one of record [0023](0023-drop-successful-pdo-helper-spans.md),
   before redaction, so no time is spent on dropped spans. Only the `otlp` span exporter filters: `console` and
@@ -28,6 +31,10 @@ messages is not visible as an operation.
 - **There is no switch.** Add one, such as an environment variable of the kind that record
   [0023](0023-drop-successful-pdo-helper-spans.md) uses, when a deployment needs the polls.
 - The state "a worker runs" is process state, held in `MessengerWorkers`: the exporter is built before the container.
+- The state is read when the spans are exported, not when they end. With units of work (record
+  [0031](0031-messenger-unit-per-message.md)) the last export of a worker comes before the flag clears. With
+  `messenger.enabled: false` there are no units: the spans wait for the batch processor or for the end of the process,
+  and spans exported after the worker has stopped keep their polls.
 - Kept: every failed poll, and everything inside a message, because its spans have a parent.
 
 This is the second case where the package removes spans (the first is record
@@ -47,13 +54,18 @@ What is lost:
 
 - The latency and the count of successful polls.
 - The acknowledgement span of a message that has no trace context: it is a root client span too.
+- The acknowledgement of a batched message that a flush outside a message settles: an idle run, the timer of 30 s or
+  the stop of the worker. No message context is current then, so the call of the transport is a root client span.
+- The poll queries of the Doctrine transport, and any other successful root client span that is not an HTTP poll.
 - A successful call outside a message, such as one that fetches metadata or credentials.
 - In Datadog, the request count of the client spans (`trace.http.client.request.hits`) of a consumer: the statistics
   come from the spans that the collector gets.
-- A poll that fails without an `ERROR` status, such as an HTTP error that the code of the transport handles itself.
+- A poll that fails without an `ERROR` status, such as a response with a 2xx status that the transport then cannot
+  decode. The HTTP instrumentations set `ERROR` on 4xx and 5xx responses, so those polls stay.
 
-Not tested: a consumer of a real transport. The tests run the listeners of a worker and the filter on one SDK, with
-client spans made by hand.
+Tested with a real transport: a consumer on the Doctrine transport (SQLite) exports only the failed poll query, and
+none of its spans is in the trace of the command. Not tested: a transport over HTTP with long polls. The tests of the
+listeners and the filter use client spans made by hand.
 
 ## Alternatives rejected
 

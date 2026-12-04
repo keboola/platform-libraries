@@ -349,10 +349,10 @@ worker, needs a [unit of work](#units-of-work).
   without losing messages.
 - A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
   of the transport stays out of that span too, whatever the `messenger` settings say.
-- While a worker runs, the `otlp` exporter drops the successful client spans that have no parent, which are the polls
-  of an HTTP transport. Failed polls and everything inside a message are exported, so an idle worker exports nothing
-  ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)). There is no
-  switch.
+- While a worker runs, the `otlp` exporter drops the successful client spans that have no parent, such as the polls of
+  an HTTP transport and the queries of the Doctrine transport. Failed polls and everything inside a message are
+  exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)). There
+  is no switch.
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
@@ -693,7 +693,9 @@ Add attributes to the span of a request, command or message and never rename it.
 - `open-telemetry/opentelemetry-auto-pdo`, which the package requires, covers PDO, and with it Doctrine DBAL and ORM.
 - Composer refuses `open-telemetry/opentelemetry-auto-doctrine` next to the package.
 - The span of each execution carries the SQL, with its literals removed. The successful `PDO::prepare` and
-  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`).
+  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`). In a Messenger worker, the successful
+  queries that have no parent, such as the polls of the Doctrine transport, are dropped too
+  ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
 
 ## Logs
 
@@ -911,8 +913,11 @@ because Composer loads it with the package. Removing the package with Composer r
   - **SQS** allows 10 message attributes, and each header of a message is one.
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
-  - **Polls:** the latency and the count of successful polls, and the acknowledgement of a message without a trace
-    context, are not exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
+  - **Polls:** every successful root client span of a worker is not exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
+    That is the latency and the count of successful polls, the poll queries of the Doctrine transport, the
+    acknowledgement of a message without a trace context, and the acknowledgement of a batched message that a flush
+    outside a message settles (an idle run, after 30 s, at stop). With `messenger.enabled: false`, spans exported after
+    the worker has stopped keep their polls.
   - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
     acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
 - **Console commands and scripts:** a command or script that is killed, or that a signal that nothing handles stops,

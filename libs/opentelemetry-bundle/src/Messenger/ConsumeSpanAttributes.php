@@ -19,7 +19,7 @@ use function OpenTelemetry\Instrumentation\hook;
 
 /**
  * Adds the attributes of the semantic conventions for messaging to the CONSUMER span that the instrumentation of
- * contrib starts around a message that a worker dispatches (record 0041).
+ * contrib starts around a received message: one of a worker, or one of a `sync://` transport (record 0041).
  *
  * @internal
  */

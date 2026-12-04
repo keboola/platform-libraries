@@ -35,8 +35,8 @@ use Symfony\Component\Messenger\Transport\Sync\SyncTransport;
 
 /**
  * The span that the instrumentation of contrib starts around a message gets the attributes of the semantic
- * conventions for messaging when a worker dispatches the message (record 0041). The span is the real one: its
- * instrumentation is registered in this process, as it is in a service.
+ * conventions for messaging when a worker or a `sync://` transport dispatches the message (record 0041). The span is
+ * the real one: its instrumentation is registered in this process, as it is in a service.
  */
 class ConsumeSpanAttributesTest extends TestCase
 {

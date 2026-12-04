@@ -9,6 +9,7 @@ extension `protobuf` is loaded. The export runs in the process of the service, a
 
 - The extension is a Composer suggestion, not a requirement.
 - When the container is built without it, the bundle logs one warning through the logger of the OpenTelemetry API.
+  Record [0037](0037-build-warning-about-protobuf-can-be-turned-off.md) adds a setting that turns off this warning.
 
 ## Why
 
@@ -25,6 +26,8 @@ Limits:
   extensions, the warning can be wrong in both directions.
 - It goes where the OpenTelemetry API logs: the PHP error log by default. `OTEL_PHP_LOG_DESTINATION` and
   `OTEL_LOG_LEVEL` change that. It does not fail the build.
+
+Record [0038](0038-ci-job-without-protobuf.md) adds a CI job that runs the tests without the extension.
 
 ## Alternatives rejected
 

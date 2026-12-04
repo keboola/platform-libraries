@@ -63,6 +63,48 @@ class BuildWarningsPassTest extends TestCase
         );
     }
 
+    public function testTheSettingTurnsOffTheWarningAboutProtobufOnly(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('keboola_open_telemetry.build_warnings.missing_protobuf', false);
+        $container->register('marked', MarkedService::class);
+        $pass = new BuildWarningsPass(static fn(): bool => false, static fn(): bool => true);
+
+        $pass->process($container);
+
+        $messages = array_column($this->log->records, 'message');
+        self::assertCount(1, $messages);
+        self::assertIsString($messages[0]);
+        self::assertStringStartsWith('php.ini turns opentelemetry.attr_hooks_enabled off', $messages[0]);
+    }
+
+    public function testWarnsAboutProtobufWhenTheSettingIsOn(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('keboola_open_telemetry.build_warnings.missing_protobuf', true);
+
+        (new BuildWarningsPass(static fn(): bool => false, static fn(): bool => false))->process($container);
+
+        self::assertSame([self::PROTOBUF], array_column($this->log->records, 'message'));
+    }
+
+    public function testNoWarningAboutProtobufWhenTheContainerIsBuiltWithTheSettingOff(): void
+    {
+        $workDir = sys_get_temp_dir() . '/' . uniqid('otel-bundle-warnings-', true);
+        (new Filesystem())->mkdir($workDir);
+        $config = ['app_name' => 'my-app', 'build_warnings' => ['missing_protobuf' => false]];
+        $kernel = new TestKernel($config, $workDir);
+
+        try {
+            $kernel->boot();
+
+            self::assertSame([], array_column($this->log->records, 'message'));
+        } finally {
+            $kernel->shutdown();
+            (new Filesystem())->remove($workDir);
+        }
+    }
+
     public static function attributeUseProvider(): Generator
     {
         yield 'a marked method' => [MarkedService::class, true];

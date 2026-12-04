@@ -82,6 +82,12 @@ class Configuration implements ConfigurationInterface
                         ->booleanNode('decorate_json_formatter')->defaultTrue()->end()
                     ->end()
                 ->end()
+                ->arrayNode('build_warnings')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('missing_protobuf')->defaultTrue()->end()
+                    ->end()
+                ->end()
             ->end();
 
         return $treeBuilder;

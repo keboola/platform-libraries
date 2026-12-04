@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\DependencyInjection\Compiler;
 
 use Closure;
+use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
 use Keboola\OpenTelemetryBundle\Tracing\WithSpanHooks;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Instrumentation\WithSpan;
@@ -40,8 +41,8 @@ class BuildWarningsPass implements CompilerPassInterface
 
     public function process(ContainerBuilder $container): void
     {
-        // record 0024
-        if (!($this->isExtensionLoaded)('protobuf')) {
+        // records 0024 and 0037
+        if ($this->warnsAboutProtobuf($container) && !($this->isExtensionLoaded)('protobuf')) {
             self::logWarning('The PHP extension protobuf is not loaded, the export of spans costs much more CPU');
         }
 
@@ -56,6 +57,13 @@ class BuildWarningsPass implements CompilerPassInterface
                 ));
             }
         }
+    }
+
+    private function warnsAboutProtobuf(ContainerBuilder $container): bool
+    {
+        $parameter = KeboolaOpenTelemetryExtension::MISSING_PROTOBUF_WARNING_PARAMETER;
+
+        return !$container->hasParameter($parameter) || $container->getParameter($parameter) !== false;
     }
 
     /**

@@ -89,6 +89,10 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
             $app + ['logs' => ['decorate_json_formatter' => '%env(bool:TEST_VALUE)%']],
             'logs.decorate_json_formatter',
         ];
+        yield 'build_warnings.missing_protobuf' => [
+            $app + ['build_warnings' => ['missing_protobuf' => '%env(bool:TEST_VALUE)%']],
+            'build_warnings.missing_protobuf',
+        ];
         yield 'console.untraced_commands' => [
             $app + ['console' => ['untraced_commands' => ['%env(TEST_VALUE)%']]],
             'console.untraced_commands',

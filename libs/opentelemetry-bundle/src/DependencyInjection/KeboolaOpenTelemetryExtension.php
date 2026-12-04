@@ -30,6 +30,7 @@ use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 class KeboolaOpenTelemetryExtension extends Extension
 {
     public const APP_NAME_PARAMETER = 'keboola_open_telemetry.app_name';
+    public const MISSING_PROTOBUF_WARNING_PARAMETER = 'keboola_open_telemetry.build_warnings.missing_protobuf';
 
     private const BUILD_TIME_SETTINGS = [
         'app_name',
@@ -38,6 +39,7 @@ class KeboolaOpenTelemetryExtension extends Extension
         'console.untraced_commands',
         'logs.processor',
         'logs.decorate_json_formatter',
+        'build_warnings.missing_protobuf',
     ];
 
     public function load(array $configs, ContainerBuilder $container): void
@@ -57,6 +59,7 @@ class KeboolaOpenTelemetryExtension extends Extension
          *     messenger: array{enabled: bool, propagation: bool},
          *     console: array{untraced_commands: list<string>},
          *     logs: array{processor: bool, decorate_json_formatter: bool},
+         *     build_warnings: array{missing_protobuf: bool},
          * } $config
          */
         $config = $this->processConfiguration(new Configuration(), $configs);
@@ -65,6 +68,10 @@ class KeboolaOpenTelemetryExtension extends Extension
         $this->registerConsole($config['console'], $container);
         $this->registerMessenger($config['messenger'], $container);
         $this->registerLogs($config['logs'], $container);
+        $container->setParameter(
+            self::MISSING_PROTOBUF_WARNING_PARAMETER,
+            $config['build_warnings']['missing_protobuf'],
+        );
     }
 
     /**

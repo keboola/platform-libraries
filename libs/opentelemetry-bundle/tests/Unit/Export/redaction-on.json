@@ -45,8 +45,6 @@
                     },
                     "spans": [
                         {
-                            "name": "GET",
-                            "kind": "SPAN_KIND_CLIENT",
                             "attributes": [
                                 {
                                     "key": "http.request.method",
@@ -135,7 +133,6 @@
                             ],
                             "events": [
                                 {
-                                    "name": "exception",
                                     "attributes": [
                                         {
                                             "key": "exception.type",
@@ -155,14 +152,17 @@
                                                 "stringValue": "GuzzleHttp.Exception.ServerException: [redacted]\n\tat GuzzleHttp.Client.request(Client.php:1)"
                                             }
                                         }
-                                    ]
+                                    ],
+                                    "name": "exception"
                                 }
                             ],
+                            "flags": 259,
+                            "kind": "SPAN_KIND_CLIENT",
+                            "name": "GET",
                             "status": {
-                                "message": "[redacted]",
-                                "code": "STATUS_CODE_ERROR"
-                            },
-                            "flags": 259
+                                "code": "STATUS_CODE_ERROR",
+                                "message": "[redacted]"
+                            }
                         }
                     ]
                 },
@@ -172,8 +172,6 @@
                     },
                     "spans": [
                         {
-                            "name": "PDOStatement::execute",
-                            "kind": "SPAN_KIND_CLIENT",
                             "attributes": [
                                 {
                                     "key": "db.system.name",
@@ -196,7 +194,6 @@
                             ],
                             "events": [
                                 {
-                                    "name": "exception",
                                     "attributes": [
                                         {
                                             "key": "exception.type",
@@ -216,10 +213,10 @@
                                                 "stringValue": "PDOException: Incorrect integer value: '?' for column '?'\n\tat PDOStatement.execute(Statement.php:1)\n"
                                             }
                                         }
-                                    ]
+                                    ],
+                                    "name": "exception"
                                 },
                                 {
-                                    "name": "exception",
                                     "attributes": [
                                         {
                                             "key": "exception.type",
@@ -233,14 +230,17 @@
                                                 "stringValue": "SQLSTATE[HY000]: General error: '?'"
                                             }
                                         }
-                                    ]
+                                    ],
+                                    "name": "exception"
                                 }
                             ],
+                            "flags": 259,
+                            "kind": "SPAN_KIND_CLIENT",
+                            "name": "PDOStatement::execute",
                             "status": {
-                                "message": "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '?' for key '?'",
-                                "code": "STATUS_CODE_ERROR"
-                            },
-                            "flags": 259
+                                "code": "STATUS_CODE_ERROR",
+                                "message": "SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '?' for key '?'"
+                            }
                         }
                     ]
                 },
@@ -250,8 +250,6 @@
                     },
                     "spans": [
                         {
-                            "name": "SELECT",
-                            "kind": "SPAN_KIND_CLIENT",
                             "attributes": [
                                 {
                                     "key": "db.system.name",
@@ -266,13 +264,12 @@
                                     }
                                 }
                             ],
-                            "status": [],
-                            "flags": 259
+                            "flags": 259,
+                            "kind": "SPAN_KIND_CLIENT",
+                            "name": "SELECT",
+                            "status": []
                         },
                         {
-                            "traceState": "kbc=[redacted],src=https://cdn.example.com",
-                            "name": "import https://files.example.com",
-                            "kind": "SPAN_KIND_INTERNAL",
                             "attributes": [
                                 {
                                     "key": "app.note",
@@ -322,34 +319,6 @@
                             ],
                             "events": [
                                 {
-                                    "name": "fetched https://files.example.com",
-                                    "attributes": [
-                                        {
-                                            "key": "app.token",
-                                            "value": {
-                                                "stringValue": "[redacted]"
-                                            }
-                                        }
-                                    ]
-                                }
-                            ],
-                            "status": [],
-                            "flags": 769
-                        },
-                        {
-                            "name": "jobs process",
-                            "kind": "SPAN_KIND_CONSUMER",
-                            "attributes": [
-                                {
-                                    "key": "url.full",
-                                    "value": {
-                                        "stringValue": "amqp://broker.example.com/vhost"
-                                    }
-                                }
-                            ],
-                            "links": [
-                                {
-                                    "traceState": "other=https://cdn.example.com,tk=[redacted]",
                                     "attributes": [
                                         {
                                             "key": "app.token",
@@ -358,15 +327,44 @@
                                             }
                                         }
                                     ],
-                                    "flags": 257
+                                    "name": "fetched https://files.example.com"
                                 }
                             ],
+                            "flags": 769,
+                            "kind": "SPAN_KIND_INTERNAL",
+                            "name": "import https://files.example.com",
                             "status": [],
-                            "flags": 259
+                            "traceState": "kbc=[redacted],src=https://cdn.example.com"
                         },
                         {
-                            "name": "jobs publish",
-                            "kind": "SPAN_KIND_PRODUCER",
+                            "attributes": [
+                                {
+                                    "key": "url.full",
+                                    "value": {
+                                        "stringValue": "amqp://broker.example.com/vhost"
+                                    }
+                                }
+                            ],
+                            "flags": 259,
+                            "kind": "SPAN_KIND_CONSUMER",
+                            "links": [
+                                {
+                                    "attributes": [
+                                        {
+                                            "key": "app.token",
+                                            "value": {
+                                                "stringValue": "[redacted]"
+                                            }
+                                        }
+                                    ],
+                                    "flags": 257,
+                                    "traceState": "other=https://cdn.example.com,tk=[redacted]"
+                                }
+                            ],
+                            "name": "jobs process",
+                            "status": []
+                        },
+                        {
                             "attributes": [
                                 {
                                     "key": "http.request.header.x-auth-token",
@@ -381,8 +379,10 @@
                                     }
                                 }
                             ],
-                            "status": [],
-                            "flags": 259
+                            "flags": 259,
+                            "kind": "SPAN_KIND_PRODUCER",
+                            "name": "jobs publish",
+                            "status": []
                         }
                     ]
                 },
@@ -392,8 +392,6 @@
                     },
                     "spans": [
                         {
-                            "name": "GET /hooks/{id}",
-                            "kind": "SPAN_KIND_SERVER",
                             "attributes": [
                                 {
                                     "key": "url.full",
@@ -458,7 +456,6 @@
                             ],
                             "events": [
                                 {
-                                    "name": "exception",
                                     "attributes": [
                                         {
                                             "key": "exception.type",
@@ -472,10 +469,10 @@
                                                 "stringValue": "Duplicate entry '?' for key 'x', query was: ?"
                                             }
                                         }
-                                    ]
+                                    ],
+                                    "name": "exception"
                                 },
                                 {
-                                    "name": "exception",
                                     "attributes": [
                                         {
                                             "key": "exception.type",
@@ -489,14 +486,17 @@
                                                 "stringValue": "The token [redacted] was refused"
                                             }
                                         }
-                                    ]
+                                    ],
+                                    "name": "exception"
                                 }
                             ],
+                            "flags": 259,
+                            "kind": "SPAN_KIND_SERVER",
+                            "name": "GET /hooks/{id}",
                             "status": {
-                                "message": "Failed with params ?",
-                                "code": "STATUS_CODE_ERROR"
-                            },
-                            "flags": 259
+                                "code": "STATUS_CODE_ERROR",
+                                "message": "Failed with params ?"
+                            }
                         }
                     ]
                 }

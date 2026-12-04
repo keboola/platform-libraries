@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Integration;
 
 use Generator;
+use Keboola\OpenTelemetryBundle\Tests\Support\Extensions;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -14,7 +15,6 @@ class EnvironmentTest extends TestCase
     public static function extensionProvider(): Generator
     {
         yield 'opentelemetry' => ['opentelemetry'];
-        yield 'protobuf' => ['protobuf'];
         yield 'apcu' => ['apcu'];
         yield 'pcntl' => ['pcntl'];
         yield 'sockets' => ['sockets'];
@@ -25,6 +25,15 @@ class EnvironmentTest extends TestCase
     public function testExtensionIsLoaded(string $extension): void
     {
         self::assertTrue(extension_loaded($extension), sprintf('Extension "%s" is not loaded', $extension));
+    }
+
+    public function testProtobufIsLoadedExceptInTheJobWithoutIt(): void
+    {
+        self::assertSame(
+            Extensions::isProtobufExpected(),
+            extension_loaded('protobuf'),
+            'The job without protobuf (TEST_WITHOUT_PROTOBUF=1) must not load it, every other job must',
+        );
     }
 
     public function testApcuIsEnabledInCli(): void

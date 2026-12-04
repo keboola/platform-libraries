@@ -55,6 +55,13 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
   with `-e`. Several `require-dev` entries are only floors for that run: they keep out old versions of indirect
   dependencies that report deprecations on PHP 8.4, or that the tests cannot use.
   Select a Symfony version locally with `-e SYMFONY_REQUIRE='6.4.*'`, then run `composer update`.
+- CI also runs the job `no-protobuf` on PHP 8.4: it removes `/usr/local/etc/php/conf.d/docker-php-ext-protobuf.ini` in
+  the container, sets `TEST_WITHOUT_PROTOBUF=1` and runs the `integration` and `web` suites (record
+  [0038](docs/decisions/0038-ci-job-without-protobuf.md)). To run it locally, do the same in
+  `docker compose run --rm -e TEST_WITHOUT_PROTOBUF=1 dev-opentelemetry-bundle bash`. A test that asserts a loaded
+  extension reads the flag through `tests/Support/Extensions.php`. Run the `unit` suite without the extension locally
+  after a change to the export. Compare the JSON of an export with the keys sorted:
+  the extension and the library write them in another order.
 - Symfony is selected with `^8.0`, not `8.0.*`: Composer blocks the 8.0 releases for security advisories.
 
 ## Gotchas
@@ -92,8 +99,8 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
   through their code (record 0019) and for the tests that name the system of a message by the stamp of its receiver
   (`ConsumeSpanAttributesTest`, `TransportRoundTripTest`, record 0041).
 - The image and its extensions live in `docker/Dockerfile`. Keep them out of the root `Dockerfile`: a change there
-  runs the tests of every library. Every suite runs with every extension, so a test of the package without an
-  optional extension has to turn it off or replace the check itself.
+  runs the tests of every library. Every job but `no-protobuf` runs with every extension, so a test of the package
+  without an optional extension has to turn it off or replace the check itself.
 - Every design decision gets a record in `docs/decisions/` (record `0001` has the format) in the same pull
   request as the code. This directory is published to a public repository: no private information.
 - `auto-curl`, `auto-psr18`, `auto-doctrine` and `symfony-sdk-bundle` are in Composer `conflict` on purpose

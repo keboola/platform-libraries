@@ -1,260 +1,225 @@
 services:
-  mockserver:
-    image: mockserver/mockserver:5.13.2
-
-  dev: &dev
-    build: &dev-build
-      context: .
-    working_dir: /code
-    command: [/bin/bash]
-    volumes:
-      - .:/code
-
-  dev81: &dev81
-    <<: *dev
-    image: keboola/php-dev81
-    build:
-      <<: *dev-build
-      args:
-        PHP_VERSION: "8.1"
-
-  dev82: &dev82
-    <<: *dev
-    image: keboola/php-dev82
-    build:
-      <<: *dev-build
-      args:
-        PHP_VERSION: "8.2"
-        XDEBUG_VERSION: ""
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
-  dev83: &dev83
-    <<: *dev
-    image: keboola/php-dev83
-    build:
-      <<: *dev-build
-      args:
-        PHP_VERSION: "8.3"
-        XDEBUG_VERSION: ""
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
-  dev84: &dev84
-    <<: *dev
-    image: keboola/php-dev84
-    build:
-      <<: *dev-build
-      args:
-        PHP_VERSION: "8.4"
-        XDEBUG_VERSION: ""
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
-  dev-api-bundle:
-    <<: *dev83
-    image: keboola/api-bundle
-    working_dir: /code/libs/api-bundle
-
-  dev-apps-api-client:
-    <<: *dev82
-    image: keboola/apps-api-client
-    working_dir: /code/libs/apps-api-client
-
-  dev-azure-api-client:
-    <<: *dev81
-    image: keboola/azure-api-client
-    working_dir: /code/libs/azure-api-client
-    depends_on:
-      - mockserver
-
-  dev-configuration-variables-resolver:
-    <<: *dev82
-    image: keboola/configuration-variables-resolver
-    working_dir: /code/libs/configuration-variables-resolver
-    environment:
-      - STORAGE_API_TOKEN
-      - STORAGE_API_TOKEN_MASTER
-      - STORAGE_API_URL
-    depends_on:
-      - mockserver
-
-  dev-doctrine-retry-bundle:
-    <<: *dev84
-    image: keboola/doctrine-retry-bundle
-    working_dir: /code/libs/doctrine-retry-bundle
-    environment:
-      TEST_DATABASE_HOST: mysql
-      TEST_DATABASE_USER: root
-      TEST_DATABASE_PASSWORD: root
-      TEST_DATABASE_PORT: 3306
-      TEST_DATABASE_DB: testdatabase
-      TEST_PROXY_HOST: toxiproxy
-    depends_on:
-      toxiproxy:
-        condition: service_started
-      mysql:
-        condition: service_healthy
-
-  dev-input-mapping:
-    <<: *dev82
-    image: keboola/input-mapping
-    working_dir: /code/libs/input-mapping
-    environment:
-      - STORAGE_API_TOKEN
-      - STORAGE_API_TOKEN_MASTER
-      - STORAGE_API_URL
-
-  dev-k8s-client:
-    <<: *dev82
-    image: keboola/k8s-client
-    working_dir: /code/libs/k8s-client
-
-  dev-key-generator:
-    <<: *dev82
-    image: keboola/key-generator
-    working_dir: /code/libs/key-generator
-
-  dev-logging-bundle:
-    <<: *dev
-    working_dir: /code/libs/logging-bundle
-
-  dev-messenger-bundle:
-    <<: *dev82
-    working_dir: /code/libs/messenger-bundle
-    environment:
-      APP_ENV: dev
-
-  dev-opentelemetry-bundle:
-    <<: *dev82
-    # a tag per PHP version, so that `run` never takes the image of another version
-    image: keboola/opentelemetry-bundle:php${PHP_VERSION:-8.2}
-    working_dir: /code/libs/opentelemetry-bundle
-    build:
-      context: libs/opentelemetry-bundle/docker
-      args:
-        PHP_VERSION: ${PHP_VERSION:-8.2}
-    environment:
-      TEST_DATABASE_HOST: mysql
-      TEST_DATABASE_USER: root
-      TEST_DATABASE_PASSWORD: root
-      TEST_DATABASE_PORT: 3306
-      TEST_DATABASE_DB: testdatabase
-    depends_on:
-      mysql:
-        condition: service_healthy
-
-  dev-output-mapping:
-    <<: *dev82
-    image: keboola/output-mapping
-    working_dir: /code/libs/output-mapping
-    environment:
-      - STORAGE_API_TOKEN
-      - STORAGE_API_TOKEN_MASTER
-      - STORAGE_API_URL
-      - BIGQUERY_STORAGE_API_TOKEN
-      - BIGQUERY_STORAGE_API_URL
-
-  dev-permission-checker:
-    <<: *dev82
-    image: keboola/permission-checker
-    working_dir: /code/libs/permission-checker
-
-  dev-php-storage-names-sanitizer:
-    <<: *dev82
-    image: keboola/php-storage-names-sanitizer
-    working_dir: /code/libs/php-storage-names-sanitizer
-
-  dev-php-test-utils:
-    <<: *dev84
-    image: keboola/php-test-utils
-    working_dir: /code/libs/php-test-utils
-    environment:
-      - HOSTNAME_SUFFIX
-      - TEST_STORAGE_API_TOKEN_SNOWFLAKE
-
-  dev-sync-actions-api-php-client:
-    <<: *dev84
-    image: keboola/sync-actions-api-php-client
-    working_dir: /code/libs/sync-actions-api-php-client
-    environment:
-      - STORAGE_API_TOKEN
-      - HOSTNAME_SUFFIX
-
-  dev-query-service-api-client:
-    <<: *dev84
-    image: keboola/query-service-api-client
-    working_dir: /code/libs/query-service-api-client
-    environment:
-      - HOSTNAME_SUFFIX
-      - STORAGE_API_TOKEN
-      - STORAGE_API_URL
-
-  dev-sandboxes-service-api-client:
-    <<: *dev82
-    image: keboola/sandboxes-service-api-client
-    working_dir: /code/libs/sandboxes-service-api-client
-    depends_on:
-      - mockserver
-
-  dev-service-client:
-    <<: *dev83
-    image: keboola/service-client
-    working_dir: /code/libs/service-client
-
-  dev-settle:
-    <<: *dev84
-    image: keboola/settle
-    working_dir: /code/libs/settle
-
-  dev-slicer:
-    <<: *dev
-    image: keboola/slicer
-    working_dir: /code/libs/slicer
-
-  dev-staging-provider:
-    <<: *dev82
-    image: keboola/staging-provider
-    working_dir: /code/libs/staging-provider
-    environment:
-      - STORAGE_API_TOKEN
-      - STORAGE_API_URL
-
-  dev-git-service-api-client:
-    <<: *dev82
-    image: keboola/git-service-api-client
-    working_dir: /code/libs/git-service-api-client
-
-  dev-php-api-client-base:
-    <<: *dev82
-    image: keboola/php-api-client-base
-    working_dir: /code/libs/php-api-client-base
-
-  dev-vault-api-client:
-    <<: *dev82
-    image: keboola/vault-api-client
-    working_dir: /code/libs/vault-api-client
-
-  mysql:
-    platform: linux/x86_64
-    image: mysql:8.0
-    command: --default-authentication-plugin=mysql_native_password
-    environment:
-      - MYSQL_DATABASE=testdatabase
-      - MYSQL_ROOT_PASSWORD=root
-    volumes:
-      - mysql_data:/var/lib/mysql
-    ports:
-      - "13306:3306"
-    healthcheck:
-      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
-      timeout: 60s
-      retries: 10
-
-  toxiproxy:
-    image: ghcr.io/shopify/toxiproxy
-    depends_on:
-      - mysql
-
+    mockserver:
+        image: mockserver/mockserver:5.13.2
+    dev: &dev
+        build: &dev-build
+            context: .
+        working_dir: /code
+        command: [/bin/bash]
+        volumes:
+            - .:/code
+    dev81: &dev81
+        !!merge <<: *dev
+        image: keboola/php-dev81
+        build:
+            !!merge <<: *dev-build
+            args:
+                PHP_VERSION: "8.1"
+    dev82: &dev82
+        !!merge <<: *dev
+        image: keboola/php-dev82
+        build:
+            !!merge <<: *dev-build
+            args:
+                PHP_VERSION: "8.2"
+                XDEBUG_VERSION: ""
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+    dev83: &dev83
+        !!merge <<: *dev
+        image: keboola/php-dev83
+        build:
+            !!merge <<: *dev-build
+            args:
+                PHP_VERSION: "8.3"
+                XDEBUG_VERSION: ""
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+    dev84: &dev84
+        !!merge <<: *dev
+        image: keboola/php-dev84
+        build:
+            !!merge <<: *dev-build
+            args:
+                PHP_VERSION: "8.4"
+                XDEBUG_VERSION: ""
+        extra_hosts:
+            - "host.docker.internal:host-gateway"
+    dev-api-bundle:
+        !!merge <<: *dev83
+        image: keboola/api-bundle
+        working_dir: /code/libs/api-bundle
+    dev-apps-api-client:
+        !!merge <<: *dev82
+        image: keboola/apps-api-client
+        working_dir: /code/libs/apps-api-client
+    dev-azure-api-client:
+        !!merge <<: *dev81
+        image: keboola/azure-api-client
+        working_dir: /code/libs/azure-api-client
+        depends_on:
+            - mockserver
+    dev-configuration-variables-resolver:
+        !!merge <<: *dev82
+        image: keboola/configuration-variables-resolver
+        working_dir: /code/libs/configuration-variables-resolver
+        environment:
+            - STORAGE_API_TOKEN
+            - STORAGE_API_TOKEN_MASTER
+            - STORAGE_API_URL
+        depends_on:
+            - mockserver
+    dev-doctrine-retry-bundle:
+        !!merge <<: *dev84
+        image: keboola/doctrine-retry-bundle
+        working_dir: /code/libs/doctrine-retry-bundle
+        environment:
+            TEST_DATABASE_HOST: mysql
+            TEST_DATABASE_USER: root
+            TEST_DATABASE_PASSWORD: root
+            TEST_DATABASE_PORT: 3306
+            TEST_DATABASE_DB: testdatabase
+            TEST_PROXY_HOST: toxiproxy
+        depends_on:
+            toxiproxy:
+                condition: service_started
+            mysql:
+                condition: service_healthy
+    dev-input-mapping:
+        !!merge <<: *dev82
+        image: keboola/input-mapping
+        working_dir: /code/libs/input-mapping
+        environment:
+            - STORAGE_API_TOKEN
+            - STORAGE_API_TOKEN_MASTER
+            - STORAGE_API_URL
+    dev-k8s-client:
+        !!merge <<: *dev82
+        image: keboola/k8s-client
+        working_dir: /code/libs/k8s-client
+    dev-key-generator:
+        !!merge <<: *dev82
+        image: keboola/key-generator
+        working_dir: /code/libs/key-generator
+    dev-logging-bundle:
+        !!merge <<: *dev
+        working_dir: /code/libs/logging-bundle
+    dev-messenger-bundle:
+        !!merge <<: *dev82
+        working_dir: /code/libs/messenger-bundle
+        environment:
+            APP_ENV: dev
+    dev-opentelemetry-bundle:
+        !!merge <<: *dev82
+        # a tag per PHP version, so that `run` never takes the image of another version
+        image: keboola/opentelemetry-bundle:php${PHP_VERSION:-8.2}
+        working_dir: /code/libs/opentelemetry-bundle
+        build:
+            context: libs/opentelemetry-bundle/docker
+            args:
+                PHP_VERSION: ${PHP_VERSION:-8.2}
+        environment:
+            TEST_DATABASE_HOST: mysql
+            TEST_DATABASE_USER: root
+            TEST_DATABASE_PASSWORD: root
+            TEST_DATABASE_PORT: 3306
+            TEST_DATABASE_DB: testdatabase
+        depends_on:
+            mysql:
+                condition: service_healthy
+    dev-output-mapping:
+        !!merge <<: *dev82
+        image: keboola/output-mapping
+        working_dir: /code/libs/output-mapping
+        environment:
+            - STORAGE_API_TOKEN
+            - STORAGE_API_TOKEN_MASTER
+            - STORAGE_API_URL
+            - BIGQUERY_STORAGE_API_TOKEN
+            - BIGQUERY_STORAGE_API_URL
+    dev-permission-checker:
+        !!merge <<: *dev82
+        image: keboola/permission-checker
+        working_dir: /code/libs/permission-checker
+    dev-php-storage-names-sanitizer:
+        !!merge <<: *dev82
+        image: keboola/php-storage-names-sanitizer
+        working_dir: /code/libs/php-storage-names-sanitizer
+    dev-php-test-utils:
+        !!merge <<: *dev84
+        image: keboola/php-test-utils
+        working_dir: /code/libs/php-test-utils
+        environment:
+            - HOSTNAME_SUFFIX
+            - TEST_STORAGE_API_TOKEN_SNOWFLAKE
+    dev-sync-actions-api-php-client:
+        !!merge <<: *dev84
+        image: keboola/sync-actions-api-php-client
+        working_dir: /code/libs/sync-actions-api-php-client
+        environment:
+            - STORAGE_API_TOKEN
+            - HOSTNAME_SUFFIX
+    dev-query-service-api-client:
+        !!merge <<: *dev84
+        image: keboola/query-service-api-client
+        working_dir: /code/libs/query-service-api-client
+        environment:
+            - HOSTNAME_SUFFIX
+            - STORAGE_API_TOKEN
+            - STORAGE_API_URL
+    dev-sandboxes-service-api-client:
+        !!merge <<: *dev82
+        image: keboola/sandboxes-service-api-client
+        working_dir: /code/libs/sandboxes-service-api-client
+        depends_on:
+            - mockserver
+    dev-service-client:
+        !!merge <<: *dev83
+        image: keboola/service-client
+        working_dir: /code/libs/service-client
+    dev-settle:
+        !!merge <<: *dev84
+        image: keboola/settle
+        working_dir: /code/libs/settle
+    dev-slicer:
+        !!merge <<: *dev
+        image: keboola/slicer
+        working_dir: /code/libs/slicer
+    dev-staging-provider:
+        !!merge <<: *dev82
+        image: keboola/staging-provider
+        working_dir: /code/libs/staging-provider
+        environment:
+            - STORAGE_API_TOKEN
+            - STORAGE_API_URL
+    dev-git-service-api-client:
+        !!merge <<: *dev82
+        image: keboola/git-service-api-client
+        working_dir: /code/libs/git-service-api-client
+    dev-php-api-client-base:
+        !!merge <<: *dev82
+        image: keboola/php-api-client-base
+        working_dir: /code/libs/php-api-client-base
+    dev-vault-api-client:
+        !!merge <<: *dev82
+        image: keboola/vault-api-client
+        working_dir: /code/libs/vault-api-client
+    mysql:
+        platform: linux/x86_64
+        image: mysql:8.0
+        command: --default-authentication-plugin=mysql_native_password
+        environment:
+            - MYSQL_DATABASE=testdatabase
+            - MYSQL_ROOT_PASSWORD=root
+        volumes:
+            - mysql_data:/var/lib/mysql
+        healthcheck:
+            test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+            timeout: 60s
+            retries: 10
+    toxiproxy:
+        image: ghcr.io/shopify/toxiproxy
+        depends_on:
+            - mysql
 volumes:
-  mysql_data:
+    mysql_data:

@@ -7,6 +7,7 @@ declare(strict_types=1);
 require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
@@ -87,7 +88,10 @@ if (str_contains($scenario, 'handled')) {
         }
     };
 } else {
-    $command = new Command(str_contains($scenario, 'daemon') ? 'messenger:consume' : 'app:report');
+    // a command of the list, or one that has the attribute
+    $command = str_contains($scenario, 'marked')
+        ? new MarkedCommand()
+        : new Command(str_contains($scenario, 'daemon') ? 'messenger:consume' : 'app:report');
     $command->setCode($work);
 }
 
@@ -96,7 +100,9 @@ if (str_contains($scenario, 'nested')) {
     // the signal reaches the process while a command that the traced one runs is working
     $inner = new Command('app:inner');
     $inner->setCode($work);
-    $command = $outer = new Command(str_contains($scenario, 'daemon') ? 'messenger:consume' : 'app:report');
+    $command = $outer = str_contains($scenario, 'marked')
+        ? new MarkedCommand()
+        : new Command(str_contains($scenario, 'daemon') ? 'messenger:consume' : 'app:report');
     $outer->setCode(static fn(): int => (int) $outer->getApplication()?->run(
         new ArrayInput(['command' => 'app:inner']),
         new NullOutput(),

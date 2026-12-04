@@ -29,6 +29,9 @@ class ConfigurationTest extends TestCase
                     'processor' => true,
                     'decorate_json_formatter' => true,
                 ],
+                'build_warnings' => [
+                    'missing_protobuf' => true,
+                ],
             ],
             $this->process(['app_name' => 'my-app']),
         );
@@ -53,6 +56,9 @@ class ConfigurationTest extends TestCase
             'logs' => [
                 'processor' => false,
                 'decorate_json_formatter' => false,
+            ],
+            'build_warnings' => [
+                'missing_protobuf' => false,
             ],
         ];
 

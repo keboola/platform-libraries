@@ -388,6 +388,10 @@ class RedactionAreasTest extends TestCase
                 $kept[$key] = self::withoutIdsAndTimes($item);
             }
         }
+        // the order of the keys depends on the encoder: the extension protobuf and the library write them differently
+        if (!array_is_list($kept)) {
+            ksort($kept);
+        }
 
         return $kept;
     }

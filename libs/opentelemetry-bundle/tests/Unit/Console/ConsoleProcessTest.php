@@ -213,6 +213,10 @@ class ConsoleProcessTest extends TestCase
                 $environment,
             ];
         }
+        yield 'attribute, SIGTERM ends a command on its own' => ['marked sigterm', []];
+        yield 'attribute, SIGTERM ends the command' => ['process marked sigterm', []];
+        yield 'attribute, SIGTERM that a listener ignores' => ['process marked sigterm ignored', []];
+        yield 'attribute, SIGTERM ends a command that the command runs' => ['process marked nested sigterm', []];
     }
 
     /**
@@ -231,6 +235,7 @@ class ConsoleProcessTest extends TestCase
         }
         self::assertContains('open step', $collector->spanNames());
         self::assertNotContains('messenger:consume', $collector->spanNames());
+        self::assertNotContains('app:daemon', $collector->spanNames());
         self::assertSame(str_contains($scenario, 'process'), in_array('process', $collector->spanNames(), true));
     }
 
@@ -274,6 +279,12 @@ class ConsoleProcessTest extends TestCase
                 $environment,
             ];
         }
+        yield 'attribute, alone' => ['contrib marked', ['finished step', 'app:daemon'], []];
+        yield 'attribute, under a span of the process' => [
+            'contrib marked process',
+            ['finished step', 'app:daemon', 'process'],
+            [],
+        ];
     }
 
     /**

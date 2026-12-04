@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\DependencyInjection;
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\DecorateJsonFormatterPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerializersPass;
+use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
@@ -30,6 +31,7 @@ use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 class KeboolaOpenTelemetryExtension extends Extension
 {
     public const APP_NAME_PARAMETER = 'keboola_open_telemetry.app_name';
+    public const MISSING_PROTOBUF_WARNING_PARAMETER = 'keboola_open_telemetry.build_warnings.missing_protobuf';
 
     private const BUILD_TIME_SETTINGS = [
         'app_name',
@@ -38,6 +40,7 @@ class KeboolaOpenTelemetryExtension extends Extension
         'console.untraced_commands',
         'logs.processor',
         'logs.decorate_json_formatter',
+        'build_warnings.missing_protobuf',
     ];
 
     public function load(array $configs, ContainerBuilder $container): void
@@ -57,6 +60,7 @@ class KeboolaOpenTelemetryExtension extends Extension
          *     messenger: array{enabled: bool, propagation: bool},
          *     console: array{untraced_commands: list<string>},
          *     logs: array{processor: bool, decorate_json_formatter: bool},
+         *     build_warnings: array{missing_protobuf: bool},
          * } $config
          */
         $config = $this->processConfiguration(new Configuration(), $configs);
@@ -65,6 +69,10 @@ class KeboolaOpenTelemetryExtension extends Extension
         $this->registerConsole($config['console'], $container);
         $this->registerMessenger($config['messenger'], $container);
         $this->registerLogs($config['logs'], $container);
+        $container->setParameter(
+            self::MISSING_PROTOBUF_WARNING_PARAMETER,
+            $config['build_warnings']['missing_protobuf'],
+        );
     }
 
     /**
@@ -158,9 +166,11 @@ class KeboolaOpenTelemetryExtension extends Extension
             ->setFactory([Globals::class, 'tracerProvider']);
         $container->register(TextMapPropagatorInterface::class, TextMapPropagatorInterface::class)
             ->setFactory([Globals::class, 'propagator']);
-        $container->register('keboola_open_telemetry.tracer', TracerInterface::class)
+        $container->register(KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID, TracerInterface::class)
             ->setFactory([$this->globalTracerProvider(), 'getTracer'])
             ->setArguments([$appName]);
+        // by type only: a service has one app tracer, and an alias of the application for the type wins
+        $container->setAlias(TracerInterface::class, KeboolaOpenTelemetryBundle::TRACER_SERVICE_ID);
     }
 
     // not the service of the interface: the application may define its own

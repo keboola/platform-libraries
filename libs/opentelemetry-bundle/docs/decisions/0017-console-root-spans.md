@@ -30,6 +30,9 @@ then traced, `messenger:consume` included. An entry that is not a string is reje
 setting is read when the container is built, so an environment variable cannot set it (the same rule as for the other
 settings of the bundle).
 
+Record [0036](0036-untraced-command-attribute.md) adds the attribute `#[UntracedCommand]`: a marked command gets no
+root while the switch is unset, also with `[]`.
+
 The switch is read when each command starts, from the environment or php.ini, in the forms of record
 [0028](0028-package-owns-its-otel-defaults.md). A value that is not a boolean counts as unset, with one warning. **The
 deployment of a daemon that is not in the list sets the switch to off.** When the switch cannot be read, the list
@@ -87,7 +90,8 @@ Limits:
 - With the switch off, no command of the process gets a root, also not those that a daemon runs. A process that
   inherits the environment inherits the switch.
 - A list that misses a daemon, or a pattern that is too wide, changes what is traced without a warning. The list
-  holds the names of commands, not their aliases.
+  holds the names of commands, not their aliases. A marked parent class marks its subclasses
+  (record [0036](0036-untraced-command-attribute.md)).
 - php.ini reads an unquoted `off`, `false` or `no` as an empty value, which counts as unset, so the list decides,
   with a warning. Quote the word there, or write `0`.
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.

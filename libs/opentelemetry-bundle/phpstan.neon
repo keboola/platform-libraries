@@ -4,6 +4,9 @@ parameters:
         - src
         - tests
         - register.php
+    excludePaths:
+        # #[AsCommand] on a method exists from Symfony 8.1
+        - tests/Support/Console/AsCommandOnMethods
 
     ignoreErrors:
         # Command::getCode() exists from Symfony 7.3; the check is for 6.4, so it is not an error where it is true

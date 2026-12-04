@@ -222,12 +222,31 @@ class ConsoleTracer implements EventSubscriberInterface
 
     private function isMarkedAsUntraced(Command $command): bool
     {
-        // an invokable command (Symfony 7.3 and newer) runs in an instance of Command that holds the marked class
+        /** @var list<class-string|null> $classes */
+        $classes = [$command::class];
+        // Symfony 7.3 and newer: an invokable command, or a command of a method, is an instance of Command that
+        // runs the closure of the invokable or of the method
         $code = method_exists($command, 'getCode') ? $command->getCode() : null;
-        $target = $code instanceof Closure ? (new ReflectionFunction($code))->getClosureThis() : $code;
+        if (is_callable($code)) {
+            try {
+                $function = new ReflectionFunction($code instanceof Closure ? $code : Closure::fromCallable($code));
+            } catch (Throwable) {
+                // a code that cannot be reflected is not marked
+                $function = null;
+            }
+            if ($function !== null) {
+                // the attributes of the method, not of the class
+                if ($function->getAttributes(UntracedCommand::class) !== []) {
+                    return true;
+                }
+                // a static method has no object, only the class that it belongs to
+                $object = $function->getClosureThis();
+                $classes[] = $object !== null ? $object::class : $function->getClosureScopeClass()?->getName();
+            }
+        }
 
-        foreach ([$command, $target] as $object) {
-            if (is_object($object) && $this->isMarkedClass($object::class)) {
+        foreach ($classes as $class) {
+            if ($class !== null && $this->isMarkedClass($class)) {
                 return true;
             }
         }

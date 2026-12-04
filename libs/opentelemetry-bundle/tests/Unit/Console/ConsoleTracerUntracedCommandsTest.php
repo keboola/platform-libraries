@@ -7,9 +7,13 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Console;
 use Generator;
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\ChildOfMarkedCommand;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\ChildOfMarkedMethodCommands;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\ImplementsMarkedInterfaceCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedInvokable;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedInvokeMethod;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedMethodCommands;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\MethodCommands;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\UnmarkedService;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
@@ -285,6 +289,100 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
         $application->run(new ArrayInput(['command' => 'app:daemon']), new BufferedOutput());
 
         self::assertSame(['app:inner'], $this->names($recorder));
+    }
+
+    public function testAMarkedMethodGetsNoRoot(): void
+    {
+        self::skipBeforeSymfony73();
+        $command = new Command('app:method-daemon');
+        $command->setCode([new MethodCommands(), 'daemon']);
+
+        self::assertSame([], $this->runCommand($command, []));
+    }
+
+    public function testTheMarkOfAMethodIsFoundThroughTheClosureThatSymfonyRuns(): void
+    {
+        self::skipBeforeSymfony73();
+        $command = new Command('app:method-daemon');
+        $command->setCode((new MethodCommands())->daemon(...));
+
+        self::assertSame([], $this->runCommand($command, []));
+    }
+
+    public function testAMarkedMethodDoesNotMarkItsSiblings(): void
+    {
+        self::skipBeforeSymfony73();
+        $service = new MethodCommands();
+        $daemon = new Command('app:method-daemon');
+        $daemon->setCode($service->daemon(...));
+        $job = new Command('app:method-job');
+        $job->setCode($service->job(...));
+
+        self::assertSame(['app:method-job'], $this->runCommands([], [$daemon, $job]));
+    }
+
+    public function testTheMarkOfAClassCoversEveryCommandOfItsMethods(): void
+    {
+        self::skipBeforeSymfony73();
+        $service = new MarkedMethodCommands();
+        $one = new Command('app:marked-class-one');
+        $one->setCode($service->one(...));
+        $two = new Command('app:marked-class-two');
+        $two->setCode($service->two(...));
+
+        self::assertSame([], $this->runCommands([], [$one, $two]));
+    }
+
+    public function testTheMarkOfAParentClassCoversTheMethodCommandsOfASubclass(): void
+    {
+        self::skipBeforeSymfony73();
+        $command = new Command('app:marked-class-one');
+        $command->setCode((new ChildOfMarkedMethodCommands())->one(...));
+
+        self::assertSame([], $this->runCommand($command, []));
+    }
+
+    public function testAMarkedMethodRunThroughAnAliasGetsNoRoot(): void
+    {
+        self::skipBeforeSymfony73();
+        $recorder = new SpanRecorder();
+        $application = $this->application($recorder, []);
+        $command = new Command('app:method-daemon');
+        $command->setAliases(['app:method-alias']);
+        $command->setCode((new MethodCommands())->daemon(...));
+        $application->addCommands([$command]);
+
+        $application->run(new ArrayInput(['command' => 'app:method-alias']), new BufferedOutput());
+
+        self::assertSame([], $this->names($recorder));
+    }
+
+    public function testTheSwitchOnTracesAMarkedMethod(): void
+    {
+        self::skipBeforeSymfony73();
+        $this->setEnvironment(self::SWITCH, 'on');
+        $command = new Command('app:method-daemon');
+        $command->setCode((new MethodCommands())->daemon(...));
+
+        self::assertSame(['app:method-daemon'], $this->runCommand($command, []));
+    }
+
+    public function testTheMarkOfTheInvokeMethodCounts(): void
+    {
+        self::skipBeforeSymfony73();
+        $command = new Command('app:invoke');
+        $command->setCode(new MarkedInvokeMethod());
+
+        self::assertSame([], $this->runCommand($command, []));
+    }
+
+    public function testAMethodWithoutTheMarkInAnUnmarkedClassIsTraced(): void
+    {
+        self::skipBeforeSymfony73();
+        $command = new Command('app:method-job');
+        $command->setCode((new MethodCommands())->job(...));
+
+        self::assertSame(['app:method-job'], $this->runCommand($command, []));
     }
 
     private static function skipBeforeSymfony73(): void

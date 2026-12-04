@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Support\Console;
 
 use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\AsCommandOnMethods\MarkedMethodCommandsService;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\AsCommandOnMethods\MethodCommandsService;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Component\Config\Loader\LoaderInterface;
@@ -39,7 +41,12 @@ class LazyCommandKernel extends Kernel
             ] + (Kernel::VERSION_ID >= 70300 ? ['property_info' => ['with_constructor_extractor' => true]] : []));
             $container->loadFromExtension('keboola_open_telemetry', ['app_name' => 'my-app']);
             $container->register('logger', NullLogger::class);
-            foreach ([LazyMarkedCommand::class, LazyPlainCommand::class] as $command) {
+            $commands = [LazyMarkedCommand::class, LazyPlainCommand::class];
+            if (MethodCommandSupport::isAvailable()) {
+                $commands[] = MethodCommandsService::class;
+                $commands[] = MarkedMethodCommandsService::class;
+            }
+            foreach ($commands as $command) {
                 $container->register($command, $command)->setAutoconfigured(true);
             }
         });

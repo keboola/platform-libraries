@@ -395,15 +395,29 @@ keboola_open_telemetry:
 | every command traced, also those of the list | `KBC_OTEL_TRACE_CLI=on` |
 | a RoadRunner worker | nothing |
 
-The attribute `Keboola\OpenTelemetryBundle\Console\UntracedCommand` is for the commands of your own service. The class
-and its parent classes count, so one mark on the base class of your daemons covers all of them. The list stays for
-commands of other packages and for patterns. A marked command is treated like a command of the list in every way
+The attribute `Keboola\OpenTelemetryBundle\Console\UntracedCommand` is for the commands of your own service. On a
+class, it marks every command of the class, and of the classes that extend it, so one mark on the base class of your
+daemons covers all of them. On a method (Symfony 8.1 and newer, where one class defines several commands), it marks
+the command of that method only, also on `__invoke()` of an invokable command. The list stays for commands of other
+packages and for patterns. A marked command is treated like a command of the list in every way
 ([record 0036](docs/decisions/0036-untraced-command-attribute.md)).
 
 ```php
 #[AsCommand('app:queue:receive')]
 #[UntracedCommand]
 class QueueReceiveCommand extends Command
+
+class QueueCommands
+{
+    #[AsCommand('app:queue:receive')]
+    #[UntracedCommand]   // only this command
+    public function receive(): int
+    ...
+
+    #[AsCommand('app:queue:purge')]
+    public function purge(): int
+    ...
+}
 ```
 
 **Keep every consumer and daemon out of the traced commands.** Otherwise one span covers the whole life of the

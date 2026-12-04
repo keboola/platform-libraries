@@ -26,7 +26,9 @@ traces none. The list is a setting of the bundle, `keboola_open_telemetry.consol
 or shell patterns (`fnmatch`: `*`, `?` and `[…]`, case sensitive), matched against the whole name of the command, not an
 alias. The default is `['messenger:consume', 'cache:*', 'assets:*']`. A list in the configuration replaces the default,
 also when it comes from several files. `[]` leaves no command out, and so does an empty value (`~`): every command is
-then traced, `messenger:consume` included. An entry that is not a string is rejected when the container is built. The
+then traced, `messenger:consume` included.
+Record [0036](0036-untraced-command-attribute.md) adds the attribute `#[UntracedCommand]`: a marked command gets no
+root while the switch is unset, also with `[]`. An entry that is not a string is rejected when the container is built. The
 setting is read when the container is built, so an environment variable cannot set it (the same rule as for the other
 settings of the bundle).
 
@@ -87,7 +89,8 @@ Limits:
 - With the switch off, no command of the process gets a root, also not those that a daemon runs. A process that
   inherits the environment inherits the switch.
 - A list that misses a daemon, or a pattern that is too wide, changes what is traced without a warning. The list
-  holds the names of commands, not their aliases.
+  holds the names of commands, not their aliases. A marked parent class marks its subclasses
+  (record [0036](0036-untraced-command-attribute.md)).
 - php.ini reads an unquoted `off`, `false` or `no` as an empty value, which counts as unset, so the list decides,
   with a warning. Quote the word there, or write `0`.
 - Without `pcntl`, Symfony Console handles no signal, and the process dies without an export.

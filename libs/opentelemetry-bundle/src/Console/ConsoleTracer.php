@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Console;
 
+use Closure;
 use Keboola\OpenTelemetryBundle\Sdk\ShutdownSpanCloser;
 use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Trace\LocalRootSpan;
@@ -16,6 +17,8 @@ use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
+use ReflectionClass;
+use ReflectionFunction;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
@@ -178,7 +181,7 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
-        $isUntraced = getenv('RR_MODE') !== false || !$this->isTraced($name);
+        $isUntraced = getenv('RR_MODE') !== false || !$this->isTraced($command, $name);
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {
@@ -204,17 +207,48 @@ class ConsoleTracer implements EventSubscriberInterface
         return new TracedCommand($command, $span, true, $this->activate($span->storeInContext(Context::getCurrent())));
     }
 
-    // the switch wins over the list: on traces every command, off none
-    private function isTraced(string $name): bool
+    // the switch wins over the list and the attribute: on traces every command, off none
+    private function isTraced(Command $command, string $name): bool
     {
         try {
             $switch = Switches::get(self::SWITCH_VARIABLE);
         } catch (Throwable) {
-            // tracing is best effort: no command may fail on it, and the list still decides
-            return !$this->isListedAsUntraced($name);
+            // tracing is best effort: no command may fail on it, and the list and the attribute still decide
+            $switch = null;
         }
 
-        return $switch ?? !$this->isListedAsUntraced($name);
+        return $switch ?? !($this->isListedAsUntraced($name) || $this->isMarkedAsUntraced($command));
+    }
+
+    private function isMarkedAsUntraced(Command $command): bool
+    {
+        // an invokable command (Symfony 7.3 and newer) runs in an instance of Command that holds the marked class
+        $code = method_exists($command, 'getCode') ? $command->getCode() : null;
+        $target = $code instanceof Closure ? (new ReflectionFunction($code))->getClosureThis() : $code;
+
+        foreach ([$command, $target] as $object) {
+            if (is_object($object) && $this->isMarkedClass($object::class)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private function isMarkedClass(string $class): bool
+    {
+        $reflection = new ReflectionClass($class);
+        while ($reflection !== false) {
+            if ($reflection->getAttributes(UntracedCommand::class) !== []) {
+                return true;
+            }
+            $reflection = $reflection->getParentClass();
+        }
+
+        return false;
     }
 
     private function isListedAsUntraced(string $name): bool

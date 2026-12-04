@@ -56,9 +56,7 @@ and only when that span is an SDK span of kind CONSUMER of the instrumentation s
 - **Every received message gets them, whatever its transport.** A `sync://` transport adds a `ReceivedStamp` and
   dispatches on the bus, so a message that is handled at once has a `CONSUME` span with the name of that transport,
   as one that a worker received has. The user decided this: "every message should get a span, regardless of a
-  transport". A `sync://` message sent from the handler of a message that a worker is consuming has no `CONSUME` span
-  of its own, because the span suppression hides a CONSUMER span inside another, so the outer span keeps the
-  transport of the worker.
+  transport". The one exception is in the limits below.
 - The attributes are set after the span has started. The semantic conventions want them at the start, for samplers.
   The package samples everything.
 - No switch: the attributes are part of the span of the package.
@@ -104,6 +102,10 @@ and without `--bus`, and by a project that has the package installed as a depend
 
 What is lost, or not done:
 
+- **A `sync://` message from inside the handler of a consumed message has no `CONSUME` span of its own.** The span
+  suppression of the package hides a CONSUMER span inside another one, so the inner message shows as a `SEND` span
+  inside the outer `CONSUME` span, and the outer span keeps the transport of the worker. The work of the inner
+  message stays visible there. This is accepted and not changed (decision of the user).
 - **An operation per message class.** A backend that groups by destination shows one operation per transport.
 - A message of another transport, such as Doctrine, AMQP or in-memory, has no `messaging.system`.
 - A message that is received from a broker and sent on through a failure transport on the same broker also has no

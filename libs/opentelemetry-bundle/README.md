@@ -919,6 +919,9 @@ because Composer loads it with the package. Removing the package with Composer r
     `AmazonSqsFifoStamp` with a deduplication id, or set `messenger.propagation: false`, which turns the link off for
     all transports.
   - **SQS** allows 10 message attributes, and each header of a message is one.
+  - **A `sync://` message sent from inside the handler of a message that a worker consumes** has no `CONSUME` span
+    of its own: the span suppression hides a CONSUMER span inside another one. It shows as a `SEND` span inside the
+    outer `CONSUME` span, and its work stays visible there ([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)).
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
   - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the

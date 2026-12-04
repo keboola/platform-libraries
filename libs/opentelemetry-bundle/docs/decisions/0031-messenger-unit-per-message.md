@@ -38,7 +38,11 @@ Costs:
 - An export takes place between two messages. Its time was not measured with a consumer. With a collector that does
   not answer, a worker waits 200 ms once in 30 s (record [0012](0012-export-at-unit-end-with-circuit-breaker.md)).
 - An instrumentation that traces how a transport polls, such as PDO for the Doctrine transport (seen in the tests),
-  makes spans in every run of an idle worker, each a trace of its own, and they are exported after each run.
+  makes spans in every run of an idle worker, each a trace of its own, and they are exported after each run. The
+  successful root client spans of a worker, such as the polls of an HTTP transport and the queries of the Doctrine
+  transport, are the exception: the `otlp` exporter drops them (record
+  [0040](0040-messenger-worker-successful-root-client-spans-not-exported.md)). An idle run exports no span of that
+  kind, and exports nothing when it has no other span.
 - With Messenger 8.2, a worker with a batch handler that holds an unfinished batch asks it to flush in each idle
   run. The instrumentation traces that as a root `CONSUME` span without work, so each idle run exports one small
   trace until the batch is handled. 6.4 and 7.4 do not do this.

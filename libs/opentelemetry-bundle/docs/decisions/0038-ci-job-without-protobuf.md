@@ -26,8 +26,8 @@ the extension. Nothing is skipped.
   again for the time of a job.
 - A local run of the `unit` suite without the extension found a test that depended on it: the file
   `tests/Unit/Export/redaction-on.json` held the order of the JSON keys of the extension, and the library writes
-  `flags` at another place. The content is the same, so the test now sorts the keys of both sides. The suite stays out of
-  the job, so the next test of this kind is found by a local run (`libs/opentelemetry-bundle/AGENTS.md`).
+  `flags` at another place. The content is the same, so the test now sorts the keys of both sides. The suite stays out
+  of the job, so the next test of this kind is found by a local run (`libs/opentelemetry-bundle/AGENTS.md`).
 - The same image keeps the two ways of exporting on the same versions of everything else. The removal happens at
   run time, so no second image is built.
 - Tested with PHP 8.2 on a local run: 78 integration and 68 web tests pass without the extension, and so do the unit

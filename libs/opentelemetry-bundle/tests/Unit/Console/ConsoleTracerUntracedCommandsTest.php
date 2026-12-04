@@ -13,6 +13,7 @@ use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedInvokable;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedInvokeMethod;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedMethodCommands;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedStaticMethod;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MethodCommands;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\UnmarkedService;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
@@ -224,6 +225,15 @@ class ConsoleTracerUntracedCommandsTest extends TestCase
         self::skipBeforeSymfony73();
         $command = new Command('app:invokable');
         $command->setCode(new MarkedInvokable());
+
+        self::assertSame([], $this->runCommand($command, []));
+    }
+
+    public function testAStaticMethodOfAMarkedClassMarksTheCommand(): void
+    {
+        self::skipBeforeSymfony73();
+        $command = new Command('app:static');
+        $command->setCode(MarkedStaticMethod::run(...));
 
         self::assertSame([], $this->runCommand($command, []));
     }

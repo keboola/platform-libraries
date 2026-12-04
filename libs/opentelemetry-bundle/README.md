@@ -398,8 +398,9 @@ keboola_open_telemetry:
 The attribute `Keboola\OpenTelemetryBundle\Console\UntracedCommand` is for the commands of your own service. On a
 class, it marks every command of the class, and of the classes that extend it, so one mark on the base class of your
 daemons covers all of them. On a method (Symfony 8.1 and newer, where one class defines several commands), it marks
-the command of that method only, also on `__invoke()` of an invokable command. A mark counts only where it is written: a
-plain closure does not take the mark of its object. The list stays for commands of other packages and for patterns. A marked command is treated like a command of the list in every way
+the command of that method only. On `__invoke()` of an invokable command (Symfony 7.3 and newer), it marks that
+command. A mark counts only where it is written: a plain closure does not take the mark of its object. The list stays
+for commands of other packages and for patterns. A marked command is treated like a command of the list in every way
 ([record 0036](docs/decisions/0036-untraced-command-attribute.md)).
 
 ```php

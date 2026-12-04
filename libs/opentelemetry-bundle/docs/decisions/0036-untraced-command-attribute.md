@@ -33,7 +33,8 @@ has the attribute `#[UntracedCommand]`". The other rules stay. The switch wins o
 command, `off` traces none.
 
 The tracer reads the attribute when each command starts, from the command that runs and from the code that it runs,
-only while the switch is unset. `[]` as the list leaves no command of the list out, but a marked command still gets no root span. A marked
+only while the switch is unset. `[]` as the list leaves no command of the list out, but a marked command still gets
+no root span. A marked
 command counts as a command of the list in every respect, also for signals: a signal that stops it sets no status
 (record [0016](0016-status-on-abnormal-end.md)), and under the console span of contrib its units do not join that span.
 
@@ -63,9 +64,10 @@ class QueueCommands
 - Read at runtime, the attribute is found on every command that the tracer sees: lazy commands (Symfony runs the
   real command, not its `LazyCommand`), aliases, hidden commands, invokable commands, commands of a method, commands
   named only in `configure()`, commands that the application adds in code, and commands that `bin/console --profile`
-  wraps (the tracer reads the command inside the wrapper). Symfony 8.2 registers a command of a
-  method as an instance of `Command` whose code is a closure of the method. `getCode()` gives that closure, and
-  reflection on it gives the attributes of the method and the object (or class) that it belongs to. A pass at the container build sees only services
+  wraps (the tracer reads the command inside the wrapper). Symfony 8.1 and newer register a
+  command of a method as an instance of `Command` whose code is a closure of the method. `getCode()` gives that
+  closure, and reflection on it gives the attributes of the method and the object (or class) that it belongs to. A
+  pass at the container build sees only services
   with a name known at build time, and has to repeat how Symfony reads names, which changed in Symfony 8.
 - The check costs about 0.3 µs per command, measured with PHP 8.4 in a warm loop of 100 000 checks; the first check
   of a process was not measured. Symfony has built the command already when the tracer reads it.
@@ -81,10 +83,11 @@ Limits:
 
 - The attribute does not stop the spans inside the command: without a root, each of them starts a trace, as for a
   command of the list.
-- An interface or a trait with the attribute does not mark the class that uses it.
+- An interface, a method of an interface or a trait with the attribute does not mark the class that uses it.
 - On Symfony 6.4 there are no invokable commands and no `Command::getCode()`: the class of the command decides, and
   the attribute on a method has no effect.
-- A class with `#[AsCommand]` and method commands also registers a command of its own name that only groups them. It
+- From Symfony 8.2, a class with `#[AsCommand]` and method commands also registers a command of its own name that
+  only groups them. It
   is an instance of `Command` without code, so the attribute on the class does not mark it.
 - A command that a marked daemon runs is not marked by the daemon: it gets its own root, as with the list. The same
   holds for a command whose code is a closure of the daemon.

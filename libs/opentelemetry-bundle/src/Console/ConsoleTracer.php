@@ -43,7 +43,7 @@ class ConsoleTracer implements EventSubscriberInterface
 {
     public const SCOPE = 'keboola.opentelemetry_bundle.console';
 
-    private const SWITCH_VARIABLE = 'KBC_OTEL_TRACE_CLI';
+    public const SWITCH_VARIABLE = 'KBC_OTEL_TRACE_CLI';
 
     /** Not released: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/661 (record 0025) */
     private const CONTRIB_CONSOLE_SCOPE = 'io.opentelemetry.contrib.php.symfony_console';

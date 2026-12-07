@@ -10,11 +10,13 @@ use Keboola\OpenTelemetryBundle\Console\DroppedTraces;
 use Keboola\OpenTelemetryBundle\Console\UntracedCommands;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\ServiceApplication;
+use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
@@ -26,6 +28,8 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
  */
 class ConsoleRunSpanPairingTest extends TestCase
 {
+    use SetsEnvironment;
+
     private SpanRecorder $recorder;
     private ScopeInterface $scope;
 
@@ -111,10 +115,60 @@ class ConsoleRunSpanPairingTest extends TestCase
         ));
     }
 
-    private function runApplication(Command $command): void
+    public function testOpensTheWindowOfABareApplicationOnceAndClosesItWithTheCommand(): void
+    {
+        $during = [];
+        $command = new Command('app:report');
+        $command->setCode(static function () use (&$during): int {
+            $during[] = UntracedCommands::covers(PHP_INT_MAX);
+
+            return 0;
+        });
+
+        $this->runApplication($command, isBare: true);
+
+        self::assertSame([true], $during);
+        self::assertFalse(UntracedCommands::covers(PHP_INT_MAX), 'the window is closed');
+        self::assertSame(['lock acquire', 'lock release', 'console'], $this->droppedNames());
+    }
+
+    public function testOpensNoWindowForABareApplicationWhenTheSwitchIsOn(): void
+    {
+        $this->setEnvironment('KBC_OTEL_TRACE_CLI', 'on');
+        $during = [];
+        $command = new Command('app:report');
+        $command->setCode(static function () use (&$during): int {
+            $during[] = UntracedCommands::covers(PHP_INT_MAX);
+
+            return 0;
+        });
+
+        $this->runApplication($command, isBare: true);
+
+        self::assertSame([false], $during);
+        self::assertSame([], $this->droppedNames());
+        self::assertEqualsCanonicalizing(
+            ['lock acquire', 'lock release', 'app:report'],
+            array_map(static fn(ImmutableSpan $span) => $span->getName(), $this->recorder->exportedSpans()),
+        );
+    }
+
+    public function testClosesTheWindowOfABareApplicationWhoseCommandThrows(): void
+    {
+        $command = new Command('app:report');
+        $command->setCode(static fn(): int => throw new RuntimeException('failed'));
+
+        $this->runApplication($command, isBare: true);
+
+        self::assertFalse(UntracedCommands::covers(PHP_INT_MAX), 'the window is closed');
+    }
+
+    private function runApplication(Command $command, bool $isBare = false): void
     {
         $dispatcher = new EventDispatcher();
-        $dispatcher->addSubscriber(new ConsoleTracer($this->recorder->tracerProvider()));
+        if (!$isBare) {
+            $dispatcher->addSubscriber(new ConsoleTracer($this->recorder->tracerProvider()));
+        }
         $application = new ServiceApplication();
         $application->setDispatcher($dispatcher);
         $application->setAutoExit(false);

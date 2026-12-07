@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Console;
 
+use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Command\Command;
 use Throwable;
 
 use function OpenTelemetry\Instrumentation\hook;
@@ -47,6 +49,24 @@ final class ConsoleRunSpan
                 );
             },
         );
+        hook(
+            Command::class,
+            'run',
+            pre: static function ($command): void {
+                if ($command instanceof Command) {
+                    self::commandStarted($command);
+                }
+            },
+            post: static function ($command, $params, $returnValue, $exception): void {
+                if ($command instanceof Command) {
+                    self::commandEnded(
+                        $command,
+                        is_int($returnValue) ? $returnValue : null,
+                        $exception instanceof Throwable ? $exception : null,
+                    );
+                }
+            },
+        );
         hook(Application::class, 'renderThrowable', pre: static function ($application, $params): void {
             $error = is_array($params) ? ($params[0] ?? null) : null;
             if ($error instanceof Throwable) {
@@ -60,10 +80,23 @@ final class ConsoleRunSpan
      */
     public static function claim(): ?ProvisionalSpan
     {
+        $run = self::unclaimed();
+        if ($run !== null) {
+            $run->isClaimed = true;
+        }
+
+        return $run;
+    }
+
+    public static function reset(): void
+    {
+        self::$runs = [];
+    }
+
+    private static function unclaimed(): ?ProvisionalSpan
+    {
         foreach (self::$runs as $run) {
             if ($run !== null && !$run->isClaimed && !$run->isFinished) {
-                $run->isClaimed = true;
-
                 return $run;
             }
         }
@@ -71,9 +104,77 @@ final class ConsoleRunSpan
         return null;
     }
 
-    public static function reset(): void
+    /**
+     * The first command that runs while nothing took over the span: the application has no console tracer, so it is
+     * untraced unless the switch is on. A kernel application never gets here with an unclaimed span: the tracer takes
+     * it over at the command event, which comes before run().
+     */
+    private static function commandStarted(Command $command): void
     {
-        self::$runs = [];
+        $run = self::unclaimed();
+        if ($run === null) {
+            return;
+        }
+
+        try {
+            $run->isClaimed = true;
+            $run->bareCommand = $command;
+            if (self::switch() === true) {
+                $run->span->updateName($command->getName() ?: 'console command');
+
+                return;
+            }
+            $run->drop();
+            $run->quietScope = Context::storage()->attach(Span::getInvalid()->storeInContext(Context::getCurrent()));
+        } catch (Throwable) {
+            // tracing is best effort
+        }
+    }
+
+    private static function commandEnded(Command $command, ?int $exitCode, ?Throwable $exception): void
+    {
+        foreach (self::$runs as $run) {
+            if ($run === null || $run->isFinished || $run->bareCommand !== $command) {
+                continue;
+            }
+            $run->bareCommand = null;
+
+            try {
+                $run->quietScope?->detach();
+                $run->quietScope = null;
+                if (!$run->isDropped) {
+                    self::result($run, $exitCode, $exception);
+                }
+            } catch (Throwable) {
+                // tracing is best effort
+            }
+        }
+    }
+
+    private static function result(ProvisionalSpan $run, ?int $exitCode, ?Throwable $exception): void
+    {
+        if ($exitCode !== null) {
+            $run->span->setAttribute('process.exit.code', $exitCode);
+        }
+        if ($exception !== null) {
+            $run->span->recordException($exception);
+        }
+        if ($exception !== null || ($exitCode ?? 0) !== 0) {
+            $run->span->setStatus(
+                StatusCode::STATUS_ERROR,
+                $exception?->getMessage() ?: sprintf('Exit code %d', $exitCode),
+            );
+        }
+    }
+
+    // null while the switch is unset, or cannot be read
+    private static function switch(): ?bool
+    {
+        try {
+            return Switches::get(ConsoleTracer::SWITCH_VARIABLE);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private static function start(): void
@@ -92,6 +193,7 @@ final class ConsoleRunSpan
         // the process of a RoadRunner worker, which sets RR_MODE, serves requests: no command is its trace
         return PHP_SAPI === 'cli'
             && getenv('RR_MODE') === false
+            && self::switch() !== false
             && !Span::getCurrent()->getContext()->isValid();
     }
 

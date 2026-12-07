@@ -15,6 +15,7 @@ use OpenTelemetry\API\Trace\StatusCode;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
+use Symfony\Component\Console\SingleCommandApplication;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 
 $scenario = (string) getenv('TEST_SCENARIO');
@@ -51,25 +52,43 @@ $work = static function () use ($scenario, $unit, $internal, $tracer): int {
         usleep(1000);
     }
 
+    if (str_contains($scenario, 'throwing')) {
+        throw new RuntimeException('command failed');
+    }
+
     return str_contains($scenario, 'failing') ? 3 : 0;
 };
+
+if (str_contains($scenario, 'single')) {
+    // an application of its own that Symfony makes, with no event dispatcher
+    $single = new SingleCommandApplication();
+    $single->setCode($work);
+    $single->setAutoExit(false);
+
+    exit($single->run(new ArrayInput([]), new NullOutput()));
+}
 
 $command = str_contains($scenario, 'untraced') ? new MarkedCommand('app:report') : new Command('app:report');
 $command->setCode($work);
 
 $application = new ServiceApplication(str_contains($scenario, 'locked'));
 $inner = null;
-if (str_contains($scenario, 'nested')) {
+if (str_contains($scenario, 'nested')) {  // also nestedfind
     $inner = new Command('app:inner');
     $inner->setCode(static function () use ($unit): int {
         $unit('inner work');
 
         return 0;
     });
-    $command->setCode(static function () use ($application, $unit): int {
+    $command->setCode(static function () use ($application, $unit, $scenario): int {
         $unit('command work');
+        $input = new ArrayInput(['command' => 'app:inner']);
+        // a command that another one runs without a new run of the application
+        if (str_contains($scenario, 'nestedfind')) {
+            return $application->find('app:inner')->run($input, new NullOutput());
+        }
 
-        return $application->run(new ArrayInput(['command' => 'app:inner']), new NullOutput());
+        return $application->run($input, new NullOutput());
     });
 }
 

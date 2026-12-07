@@ -397,7 +397,8 @@ ends are ERROR too.
 ([record 0044](docs/decisions/0044-console-root-span-starts-at-application-run.md)). The span is named `console` until
 the command is known. Two limits: the boot of the kernel before `run()` is not covered, and for a command without a
 root span the span of the run is dropped with everything in it. A run with no COMMAND event, e.g. `--version` or an
-unknown command, is dropped unless it ends with an error; `list` and `help` are ordinary commands.
+unknown command, is dropped unless it ends with an error; `list` and `help` are ordinary commands. A bare console application, one without the console tracer of this bundle (a plain `Application`, a
+`SingleCommandApplication`), is untraced unless `KBC_OTEL_TRACE_CLI=on`.
 
 **Which commands get a root span** is decided by the setting `console.untraced_commands` and the switch
 `KBC_OTEL_TRACE_CLI`. The switch wins:

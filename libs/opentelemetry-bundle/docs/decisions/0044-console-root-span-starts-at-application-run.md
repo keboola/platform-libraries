@@ -31,11 +31,25 @@ The work cannot be moved into the command: the service owns `doRun()`.
   [0025](0025-contrib-console-instrumentation.md). Without it, a failed call of the command would be a child of the dropped span
   and vanish, and a successful one would lose its parent. A span that the application starts after the command, such as the
   release of a lock, still belongs to the dropped trace.
-- The window of record 0043 (`UntracedCommands`) is opened and closed only by the console tracer, once for each
-  untraced command, as before. The hook does not count a run. The calls before the event need no window: they belong
-  to the dropped trace.
+- The window of record 0043 (`UntracedCommands`) is opened and closed once for each untraced command: by the console
+  tracer for a kernel command, as before, and by the `Command::run()` hook for a bare application (below). The two
+  never both count a run. The calls before the event need no window: they belong to the dropped trace.
+- **A bare console application** is one where nothing takes over the span: a plain `Application` without the bundle's
+  event subscriber, a `SingleCommandApplication`, a script that uses a vendor tool. A hook on `Command::run()` finds it:
+  a kernel application has the tracer take the span over at the command event, which comes before `run()`, and a
+  command that another command runs finds the span taken. **A bare application is untraced unless `KBC_OTEL_TRACE_CLI`
+  is `on`.** Untraced, the hook treats its first command as an untraced command: the trace is dropped, the command runs
+  in a context without a span, and the window of record 0043 is open while it runs (the hook opens and closes it;
+  the tracer does not take part). The result is the same as for an untraced kernel command: successful loose root
+  client spans are dropped, failed ones and the units of work are kept. With the switch on, the hook names the span
+  after the command (`console command` without a name) and puts the exit code, the exception and the status on it, as
+  the tracer does for a kernel command; the span stays a normal root, on success and on failure.
+- **The switch `off`** keeps the span: the run is untraced like any other, so the work around the command is dropped
+  with its trace, not left as loose roots. A run without a command is then dropped also when it fails, because `off`
+  traces nothing.
 - **A run with no `console.command` event**, for example `--version` or an unknown command, is dropped unless it ends
-  with an error. Its span keeps the name `console`. An error is an exception that `run()` throws, an exit code that is
+  with an error. Its span keeps the name `console`. Without a command nothing tells a bare application from a
+  kernel one, so the rule is the same for both. An error is an exception that `run()` throws, an exit code that is
   not 0 returned by `run()`, or an exception that the application renders (the package hooks `renderThrowable()` for
   that). `list` and `help` are ordinary commands: they have the event, and get a root span like any other command that is
   not in the list.
@@ -52,7 +66,9 @@ The work cannot be moved into the command: the service owns `doRun()`.
 - Tested in a process with an application that overrides `doRun()` and does query-like work before and after
   `parent::doRun()`: those spans are children of the command span, with and without auto exit; with a command that
   fails, a signal, a nested `run()`, `RR_MODE`, the stand-in of the contrib instrumentation (record 0025), an untraced
-  command, `--version`, an unknown command and an error before the command. The post hook was seen to run after
+  command, `--version`, an unknown command and an error before the command. A bare application runs as a plain
+  `Application` and as a `SingleCommandApplication`, with the switch unset, on and off, with exit code 0, a non-zero
+  exit code and an exception, and a command that runs another one with `find()->run()`. The post hook was seen to run after
   `exit()` with ext-opentelemetry 1.5.0 on PHP 8.2 and 8.4.
 
 What changes for a service:
@@ -75,11 +91,8 @@ What is lost or not covered:
 - A run that ends with `exit()` inside `run()` without a rendered exception gives the package no exit code. A service
   that returns a non-zero code from its own `doRun()` without an exception and with auto exit is dropped when it has
   no command.
-- **An application without the console tracer** (a plain `Application` with no event dispatcher of the bundle, a
-  `SingleCommandApplication`, a tool from `vendor/bin`) never takes over the span. Everything in the run is a child of
-  `console`. A run that ends with exit code 0 is dropped with its trace, `INTERNAL` unit spans included, and a run that
-  fails is exported as one trace named `console`. Tested. A hook on `Command::run()` could release a span that nobody
-  took over; it is not built, because the hook runs only where the SDK is on and the application has no tracer.
+- The `Command::run()` hook runs for every command of a process whose span nobody took over. A tool that embeds
+  Symfony Console and sets no `KBC_OTEL_TRACE_CLI=on` is untraced, whatever its commands do.
 - The span of an untraced daemon stays open for the life of the process. It holds no data of the daemon, and it ends
   at shutdown with the other spans in scope (record [0016](0016-status-on-abnormal-end.md)); the trace is dropped, so a
   signal changes nothing that is exported (tested with `SIGTERM`).
@@ -93,6 +106,10 @@ What is lost or not covered:
 - **Making the work around the command traced by the service:** each service would repeat it, and the lock work would
   still need a root.
 - **Starting the span when the SDK loads:** see above; kept for later.
+- **Tracing a bare application by default:** its commands are mostly migrations and deploy scripts, which are not
+  worth a trace, and nothing there says which command is a daemon. `KBC_OTEL_TRACE_CLI=on` turns it on.
+- **Releasing the span of a bare application when its command runs, and exporting it unnamed:** one trace named
+  `console` for every script, with no name to tell them apart.
 - **Adding `list` and `help` to the default list:** they are traced in released versions, so this change alters
   nothing for them.
 

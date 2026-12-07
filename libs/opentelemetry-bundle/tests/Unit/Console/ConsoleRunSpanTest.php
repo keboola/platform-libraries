@@ -94,14 +94,13 @@ class ConsoleRunSpanTest extends TestCase
         self::assertNotSame($spans[0]['traceId'], $spans[1]['traceId']);
     }
 
-    public function testKeepsAFailedCallOfAnUntracedCommandAsARootOfItsOwn(): void
+    // a root client span is dropped whatever its status: no span is exported without its parent
+    public function testDropsAFailedCallOfAnUntracedCommandThatIsARoot(): void
     {
         [$collector, $process] = $this->runApp('untraced failedcall');
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
-        $spans = $collector->spans();
-        self::assertSame(['failed call'], array_column($spans, 'name'));
-        self::assertSame('', $spans[0]['parent']);
+        self::assertSame([], $collector->spanNames());
     }
 
     public function testKeepsTheUnitsOfAnUntracedCommandThatASignalStops(): void
@@ -131,23 +130,145 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame($spans['app:report']['spanId'], $spans['command work']['parent']);
     }
 
-    // a limit of record 0044: nothing takes over the span of the run
-    public function testDropsTheTraceOfASuccessfulRunOfAnApplicationWithoutTheConsoleTracer(): void
+    public static function bareAppProvider(): Generator
     {
-        [$collector, $process] = $this->runApp('notracer units');
+        yield 'a plain application' => ['notracer'];
+        yield 'a single command application' => ['single'];
+    }
+
+    public static function untracedBareProvider(): Generator
+    {
+        $apps = ['a plain application' => 'notracer', 'a single command application' => 'single'];
+        foreach ($apps as $name => $scenario) {
+            yield $name . ', switch unset' => [$scenario, []];
+            yield $name . ', switch off' => [$scenario, ['KBC_OTEL_TRACE_CLI' => 'off']];
+        }
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('untracedBareProvider')]
+    public function testTreatsABareApplicationAsAnUntracedCommand(string $scenario, array $environment): void
+    {
+        [$collector, $process] = $this->runApp($scenario . ' units', $environment);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        // the loose client spans are dropped as roots, the units are kept as roots of their own
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(['unit 1', 'unit 2'], array_column($spans, 'name'));
+        self::assertSame(['', ''], array_column($spans, 'parent'));
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('untracedBareProvider')]
+    public function testKeepsNoRunSpanForAFailedRunOfABareApplication(string $scenario, array $environment): void
+    {
+        [$collector, $process] = $this->runApp($scenario . ' failing', $environment);
+
+        self::assertSame(3, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testDropsAFailedCallOfABareApplicationThatIsARoot(): void
+    {
+        [$collector, $process] = $this->runApp('notracer failedcall');
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         self::assertSame([], $collector->spanNames());
     }
 
-    public function testKeepsTheTraceOfAFailedRunOfAnApplicationWithoutTheConsoleTracerUnderTheRunSpan(): void
+    #[DataProvider('bareAppProvider')]
+    public function testTracesABareApplicationWhenTheSwitchIsOn(string $scenario): void
     {
-        [$collector, $process] = $this->runApp('notracer failing');
+        [$collector, $process] = $this->runApp($scenario . ' units', ['KBC_OTEL_TRACE_CLI' => 'on']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        $roots = array_values(array_filter($spans, static fn(array $span) => $span['parent'] === ''));
+        self::assertCount(1, $roots);
+        self::assertSame('SPAN_KIND_SERVER', $roots[0]['kind']);
+        self::assertSame(self::SCOPE, $roots[0]['scope']);
+        self::assertSame([], $roots[0]['status']);
+        self::assertSame('0', $roots[0]['attributes']['process.exit.code']);
+        self::assertCount(1, array_unique(array_column($spans, 'traceId')));
+        self::assertContains('command work', array_column($spans, 'name'));
+        self::assertContains('unit 2', array_column($spans, 'name'));
+        if ($scenario === 'notracer') {
+            self::assertSame('app:report', $roots[0]['name']);
+            self::assertContains('lock acquire', array_column($spans, 'name'));
+        }
+    }
+
+    public function testFailsTheRootOfABareApplicationThatReturnsAnExitCodeWhenTheSwitchIsOn(): void
+    {
+        [$collector, $process] = $this->runApp('notracer failing', ['KBC_OTEL_TRACE_CLI' => 'on']);
 
         self::assertSame(3, $process->exitCode, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'name');
-        self::assertSame(['console'], self::rootNames($collector->spans()));
-        self::assertSame($spans['console']['spanId'], $spans['command work']['parent']);
+        self::assertSame('3', $spans['app:report']['attributes']['process.exit.code']);
+        self::assertEquals(
+            ['message' => 'Exit code 3', 'code' => 'STATUS_CODE_ERROR'],
+            $spans['app:report']['status'],
+        );
+        self::assertSame($spans['app:report']['spanId'], $spans['lock release']['parent']);
+    }
+
+    public function testRecordsTheExceptionOfABareApplicationWhenTheSwitchIsOn(): void
+    {
+        [$collector, $process] = $this->runApp('notracer throwing', ['KBC_OTEL_TRACE_CLI' => 'on']);
+
+        self::assertSame(1, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEquals(
+            ['message' => 'command failed', 'code' => 'STATUS_CODE_ERROR'],
+            $spans['app:report']['status'],
+        );
+        self::assertSame(['exception'], $spans['app:report']['eventNames']);
+    }
+
+    public function testKeepsTheRootOfACommandThatRunsAnotherWithoutANewRun(): void
+    {
+        [$collector, $process] = $this->runApp('nestedfind');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['app:report', 'lock acquire', 'lock release', 'command work', 'inner work'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['app:report'], self::rootNames($spans));
+    }
+
+    public function testKeepsOneRootForABareApplicationWhoseCommandRunsAnotherWhenTheSwitchIsOn(): void
+    {
+        [$collector, $process] = $this->runApp('notracer nestedfind', ['KBC_OTEL_TRACE_CLI' => 'on']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['app:report', 'lock acquire', 'lock release', 'command work', 'inner work'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['app:report'], self::rootNames($spans));
+    }
+
+    public function testDropsTheRunOfABareApplicationWithoutACommandWhenItEndsWithoutAnError(): void
+    {
+        [$collector, $process] = $this->runApp('notracer version', ['KBC_OTEL_TRACE_CLI' => 'on']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testDropsAFailedRunWithoutACommandWhenTheSwitchIsOff(): void
+    {
+        [$collector, $process] = $this->runApp('unknown', ['KBC_OTEL_TRACE_CLI' => 'off']);
+
+        self::assertSame(1, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
     }
 
     public function testStartsNoSpanInAWorkerOfRoadRunner(): void

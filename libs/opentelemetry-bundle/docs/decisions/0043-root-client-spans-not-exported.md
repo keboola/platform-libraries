@@ -35,8 +35,12 @@ Two parts do it:
   `console` and `otlp/stdout` export every span that is made.
 
 If the loader of the strategy cannot be registered, the package falls back to `spankind` and warns, because a name
-without a loader makes the whole tracer provider do nothing. If the environment or php.ini sets another strategy, the
-package warns too. The start rule is then off, and the backstop drops the spans, with the gap below.
+without a loader makes the whole tracer provider do nothing. The fallback does not apply when the environment sets
+`kbc_spankind` itself: then the provider does nothing, but registration fails only when an SDK class is missing, which
+no allowed version does. No test makes the registration fail, as only test code can. If the process starts with another
+strategy in the environment or php.ini, the package warns too; a value that a framework loads later (such as from
+`.env`) turns the rule off without a warning. The start rule is then off, and the backstop drops the spans, with the gap
+below.
 
 **Rule for services:** a call is exported when a span of the application surrounds it. Wrap the work in a span of kind
 `INTERNAL`, `CONSUMER` or `SERVER` (never `CLIENT`): a root span of any of these kinds is exported, and the calls
@@ -74,14 +78,16 @@ Risk: `SpanSuppressionStrategy`, `SpanSuppressor` and `SpanSuppression` are `@ex
 allows `open-telemetry/sdk ^1.17`. A release can change them. The jobs that install the lowest versions of the
 dependencies run these tests.
 
-Tested: the real SDK in a process, for a root client span that gets no span and no `traceparent`, for Guzzle, Symfony
-HttpClient and PDO calls without a parent, for a local and a remote parent (kept and propagated), for a client span
-inside a client span (still one span), for `INTERNAL` and `PRODUCER` spans inside a suppressed one (new trace), for
-another strategy in the environment (warning, span made, dropped at the export), and by removing the rule. The filter
-for a root client span that succeeded and that failed, for one with a local and a remote parent, and for root spans of
-every other kind; a simulated web request, with a hand-made `SERVER` span, with a call inside it and one after it; a
-Messenger worker; a console command that is traced, in the list, with the switch off, run by RoadRunner, and run by another command. Not
-tested: a daemon under a real batch processor, and the effect on a collector or a backend.
+Tested: the real SDK in a process, for a root client span that gets no span and no `traceparent`, for Guzzle (sync and
+async) and Symfony HttpClient calls without a parent, whose requests a server records without a `traceparent` (with the
+`console` exporter, so the filter plays no part), for Messenger headers inside a root client span, for a local and a
+remote parent (kept and propagated), for a client span inside a client span (still one span), for `INTERNAL` and
+`PRODUCER` spans inside a suppressed one (new trace), for another strategy in the environment (warning, span made,
+dropped at the export), and by removing the rule. The filter for a root client span that succeeded and that failed, for
+one with a local and a remote parent, and for root spans of every other kind; a simulated web request, with a hand-made
+`SERVER` span, with a call inside it and one after it; a Messenger worker; a console command that is traced, in the
+list, with the switch off, run by RoadRunner, and run by another command. Not tested: a daemon under a real batch
+processor, and the effect on a collector or a backend.
 
 ## Alternatives rejected
 

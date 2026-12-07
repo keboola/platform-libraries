@@ -42,10 +42,16 @@ class RootClientSuppressionTest extends TestCase
 
     public function testAProducerSpanInsideASuppressedRootClientSpanStartsANewTrace(): void
     {
-        $result = $this->trace('producer-in-root-client', new Collector());
+        $collector = new Collector();
+
+        $result = $this->trace('producer-in-root-client', $collector);
 
         self::assertTrue($result['producerRecording']);
         self::assertTrue($result['producerValid']);
+        $spans = $collector->spans();
+        self::assertCount(1, $spans);
+        self::assertSame('producer', $spans[0]['name']);
+        self::assertEmpty($spans[0]['parentSpanId']);
     }
 
     public function testGuzzleSymfonyHttpClientAndPdoWithoutAParentMakeNoSpan(): void

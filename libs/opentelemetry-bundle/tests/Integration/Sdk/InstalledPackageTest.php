@@ -74,6 +74,7 @@ class InstalledPackageTest extends TestCase
             [
                 'propagators' => ['traceparent', 'tracestate'],
                 'recordsUnsampledCaller' => true,
+                'recordsRootClient' => false,
                 'recordsNestedClient' => false,
                 'requestsDuringWork' => 0,
             ],

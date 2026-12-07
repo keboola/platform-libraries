@@ -9,6 +9,7 @@ use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Messenger\ConsumeSpanAttributes;
 use Keboola\OpenTelemetryBundle\RoadRunner\WorkerLoopHook;
+use Keboola\OpenTelemetryBundle\Sdk\Suppression\RootClientSuppressionLoader;
 use Keboola\OpenTelemetryBundle\Tracing\WithSpanHooks;
 use Nevay\SPI\ServiceLoader;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
@@ -34,6 +35,8 @@ class Bootstrap
 {
     use LogsMessagesTrait;
 
+    private const SUPPRESSION_STRATEGY = 'OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY';
+
     private const SPAN_SUPPRESSION_LOADERS = [
         SpanSuppressionStrategySemConv::class,
         SpanSuppressionStrategySpanKind::class,
@@ -54,9 +57,14 @@ class Bootstrap
             return;
         }
 
-        CompositeResolver::instance()->addResolver(new PackageDefaults());
+        $ownStrategy = Configuration::has(self::SUPPRESSION_STRATEGY)
+            ? Configuration::getString(self::SUPPRESSION_STRATEGY) === RootClientSuppressionLoader::NAME
+            : null;
+        $hasRootClientStrategy = self::registerSpanSuppression();
+        CompositeResolver::instance()->addResolver(
+            new PackageDefaults($hasRootClientStrategy ? RootClientSuppressionLoader::NAME : 'spankind'),
+        );
         ExportSettings::read();
-        self::registerSpanSuppression();
         // each replaces the factory of the SDK or exporter-otlp, whichever of the two registers first
         Registry::registerSpanExporterFactory('otlp', OtlpSpanExporterFactory::class, true);
         Registry::registerSpanExporterFactory('console', ConsoleSpanExporterFactory::class, true);
@@ -70,19 +78,34 @@ class Bootstrap
         }
 
         self::warnAboutUnsupportedSettings();
+        if ($ownStrategy === false) {
+            self::logWarning(
+                'OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY is not ' . RootClientSuppressionLoader::NAME
+                . ': client spans without a parent are made, and dropped when they are exported',
+            );
+        }
     }
 
     /**
      * The SDK finds these through the tbachert/spi Composer plugin. A service need not allow the plugin: what it
      * has registered is not registered again.
      */
-    private static function registerSpanSuppression(): void
+    private static function registerSpanSuppression(): bool
     {
         foreach (self::SPAN_SUPPRESSION_LOADERS as $loader) {
             if (!ServiceLoader::register(EnvComponentLoader::class, $loader)) {
                 self::logWarning('Cannot register ' . $loader . ': the span suppression may be off');
             }
         }
+        if (ServiceLoader::register(EnvComponentLoader::class, RootClientSuppressionLoader::class)) {
+            return true;
+        }
+        self::logWarning(
+            'Cannot register ' . RootClientSuppressionLoader::class
+            . ': client spans without a parent are made, and dropped when they are exported',
+        );
+
+        return false;
     }
 
     private static function warnAboutUnsupportedSettings(): void

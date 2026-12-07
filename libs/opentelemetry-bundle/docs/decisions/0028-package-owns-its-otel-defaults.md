@@ -15,7 +15,7 @@ each, as a way out for one service.
 |---|---|---|
 | `OTEL_PROPAGATORS` | `tracecontext` | record [0004](0004-w3c-tracecontext-only.md) |
 | `OTEL_TRACES_SAMPLER` | `always_on` | sampling is decided after the export, where the whole trace is known, so every span has to leave the service. With the SDK default, `parentbased_always_on`, a caller that did not sample a trace would hide the work of the service |
-| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `spankind` | two instrumentations of one call give one client span |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `kbc_spankind` | two instrumentations of one call give one client span, and no client span without a parent (record [0043](0043-root-client-spans-not-exported.md)); `spankind` when the package cannot register its strategy |
 | `OTEL_BSP_SCHEDULE_DELAY` | `600000` | export at the end of a unit of work, record [0012](0012-export-at-unit-end-with-circuit-breaker.md) |
 | `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `2048` | the same |
 | `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | 200 ms, for traces | record 0012 |
@@ -73,7 +73,7 @@ tracing of every command on, or of none), and the breaker settings, as a way out
 - Each default of the first table is tested with nothing set and with an override (sdk 1.18.0, auto-pdo 0.6.0,
   PHP 8.2 and 8.4), all but the timeout in a real process in which only the endpoint and the autoload switch are
   set. The package installed as a dependency was tested with the `tbachert/spi` plugin on, off and not listed in
-  `allow-plugins` (Composer 2.11): the redaction and all defaults work in each, `spankind` included. Without the
+  `allow-plugins` (Composer 2.11): the redaction and all defaults work in each, `spankind` included (the strategy of record 0043 is registered by the package itself, not by the plugin). Without the
   registration of the package, a client span inside a client span was recorded when the plugin did not run.
 - A smaller queue size from the environment also limits the batch size: the SDK lowers it and logs a warning.
 

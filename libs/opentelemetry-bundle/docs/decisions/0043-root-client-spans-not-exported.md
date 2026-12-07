@@ -16,12 +16,27 @@ fills the operation list of the service as "Unknown operation" and skews its lat
 
 ## Decision
 
-The `otlp` exporter drops every span whose kind is `CLIENT` and which has no parent: no valid parent span context,
-local or remote. This holds in every process, for web requests, console commands (traced or untraced), Messenger
-workers and RoadRunner workers, and whatever the status of the span. There is no switch.
+A span of kind `CLIENT` with no parent (no valid parent span context, local or remote) is not made, and the `otlp`
+exporter drops one that is made anyway. This holds in every process, for web requests, console commands (traced or
+untraced), Messenger workers and RoadRunner workers, and whatever the status of the span. There is no switch.
 
 This replaces the rule of record 0040, which dropped only the successful ones, and only in a Messenger worker.
-`console` and `otlp/stdout` export every span.
+
+Two parts do it:
+
+- **At the start.** The package sets `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` to `kbc_spankind`. It is the strategy
+  `spankind` of the SDK (record [0028](0028-package-owns-its-otel-defaults.md)) with one more rule: for a `CLIENT`
+  span, the span is suppressed when the parent context holds no valid span. A suppressed span is the invalid span of
+  its parent, so nothing is exported and the propagator sends no `traceparent`. A span inside it that is not a client
+  span starts a trace of its own, with no missing parent. The classes are in `src/Sdk/Suppression/` and use only the
+  public experimental types of the SDK.
+- **At the export.** `RootClientSpanFilterExporter` stays as a stateless backstop. It drops the same spans when another
+  strategy is set, and for spans from a tracer that the strategy does not reach. Only the `otlp` exporter filters:
+  `console` and `otlp/stdout` export every span that is made.
+
+If the loader of the strategy cannot be registered, the package falls back to `spankind` and warns, because a name
+without a loader makes the whole tracer provider do nothing. If the environment or php.ini sets another strategy, the
+package warns too. The start rule is then off, and the backstop drops the spans, with the gap below.
 
 **Rule for services:** a call is exported when a span of the application surrounds it. Wrap the work in a span of kind
 `INTERNAL`, `CONSUMER` or `SERVER` (never `CLIENT`): a root span of any of these kinds is exported, and the calls
@@ -43,17 +58,28 @@ What is lost:
   failed call outside a span is visible only in the logs of the service, if it logs it.
 - The ends of work that nothing surrounds: the lock around `doRun()` of a console command, the work of a shutdown
   function, the acknowledgement of a batched message that a flush settles outside a message.
-- The parent of a trace in another service. The instrumentation sends the context of the client span with the request
-  before the exporter drops the span, so the `SERVER` span of a service that has tracing has a parent that is never
-  exported, and the trace shows no root. This is a known gap. A fix has to decide at the start of the span, which the
-  exporter cannot do. A service that wants the trace whole wraps the call in a span of the kinds above.
+- The call itself: a root client call is made with no `traceparent`, so the service it calls starts a trace of its own.
+  A service that wants the trace whole wraps the call in a span of the kinds above.
+
+Only when another strategy is set (the start rule is off, the backstop works):
+
+- The parent of a trace in another service. The context of the client span goes with the request before the exporter
+  drops the span, so the called service has a parent that is never exported, and its trace shows no root.
 - `#[WithSpan]` and `Spans::traceMethod()` spans of kind `CLIENT` that have no parent. The filter looks at the span
   itself, so the spans inside it are exported, with a parent that never arrives; the context of a `PRODUCER` span
-  inside also goes to the consumer. The instrumentations of the package do not make such a tree.
+  inside also goes to the consumer.
 
-Tested: the filter for a root client span that succeeded and that failed, for one with a local and a remote parent,
-and for root spans of every other kind; a simulated web request, with a hand-made `SERVER` span, with a call inside it and one after it; a Messenger worker; a
-console command that is traced, in the list, with the switch off, run by RoadRunner, and run by another command. Not
+Risk: `SpanSuppressionStrategy`, `SpanSuppressor` and `SpanSuppression` are `@experimental` in the SDK, and the bundle
+allows `open-telemetry/sdk ^1.17`. A release can change them. The jobs that install the lowest versions of the
+dependencies run these tests.
+
+Tested: the real SDK in a process, for a root client span that gets no span and no `traceparent`, for Guzzle, Symfony
+HttpClient and PDO calls without a parent, for a local and a remote parent (kept and propagated), for a client span
+inside a client span (still one span), for `INTERNAL` and `PRODUCER` spans inside a suppressed one (new trace), for
+another strategy in the environment (warning, span made, dropped at the export), and by removing the rule. The filter
+for a root client span that succeeded and that failed, for one with a local and a remote parent, and for root spans of
+every other kind; a simulated web request, with a hand-made `SERVER` span, with a call inside it and one after it; a
+Messenger worker; a console command that is traced, in the list, with the switch off, run by RoadRunner, and run by another command. Not
 tested: a daemon under a real batch processor, and the effect on a collector or a backend.
 
 ## Alternatives rejected
@@ -61,8 +87,11 @@ tested: a daemon under a real batch processor, and the effect on a collector or 
 - **Only the successful root client spans (record 0040, extended to untraced commands):** needs process state and
   a time window, because a short command exports after it ended, and leaves the failed ones as orphans.
 - **A switch:** record 0040 had none, and the user decided that the rule has none either.
-- **Dropping the span when it starts, so no context is sent:** it needs a sampler or a processor that knows the parent
-  at the start. Not done here; a separate investigation looks at it.
+- **A sampler that drops the span:** a dropped span still has a valid context, so the request carries a `traceparent`
+  with the flag "not sampled". A service with `always_on` records an orphan under it, and one with a parent-based
+  sampler drops its whole trace.
+- **The start rule alone, without the filter:** a service can set another strategy, and a tracer that the rule does not
+  reach still makes root client spans.
 - **A root span of its own around every untraced command:** one trace that never ends for a daemon, the reason for
   record 0017.
 

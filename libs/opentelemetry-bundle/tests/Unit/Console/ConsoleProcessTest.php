@@ -68,23 +68,26 @@ class ConsoleProcessTest extends TestCase
 
     public static function signalProvider(): Generator
     {
-        yield 'SIGTERM ends the command' => ['sigterm', 'terminated by signal 15'];
-        yield 'SIGTERM whose handleSignal() returns 0' => ['sigterm handled returns0', 'terminated by signal 15'];
-        yield 'SIGTERM whose handleSignal() returns 3' => ['sigterm handled returns3', 'terminated by signal 15'];
-        yield 'SIGTERM whose exit code a listener sets' => ['sigterm setcode', 'terminated by signal 15'];
-        yield 'SIGUSR1 ends the command' => ['sigusr1', 'terminated by signal 10'];
-        yield 'SIGTERM ends a command that the command runs' => ['nested sigterm', 'terminated by signal 15'];
+        yield 'SIGTERM ends the command' => ['sigterm', 'terminated by signal 15', null];
+        yield 'SIGTERM whose handleSignal() returns 0' => ['sigterm handled returns0', 'terminated by signal 15', null];
+        yield 'SIGTERM whose handleSignal() returns 3' => ['sigterm handled returns3', 'terminated by signal 15', 3];
+        yield 'SIGTERM whose exit code a listener sets' => ['sigterm setcode', 'terminated by signal 15', 3];
+        yield 'SIGUSR1 ends the command' => ['sigusr1', 'terminated by signal 10', null];
+        yield 'SIGTERM ends a command that the command runs' => ['nested sigterm', 'terminated by signal 15', null];
     }
 
     #[DataProvider('signalProvider')]
-    public function testFailsTheRootOfACommandStoppedByASignal(string $scenario, string $description): void
-    {
+    public function testFailsTheRootOfACommandStoppedByASignal(
+        string $scenario,
+        string $description,
+        ?int $exitCode,
+    ): void {
         [$collector, $process] = $this->runConsole($scenario);
 
         // a code that the service picks wins over the default of Symfony
-        str_contains($scenario, '3') || str_contains($scenario, 'setcode')
-            ? self::assertSame(3, $process->exitCode, $process->errorOutput)
-            : self::assertEndedBySignal($process);
+        $exitCode === null
+            ? self::assertEndedBySignal($process)
+            : self::assertSame($exitCode, $process->exitCode, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'name');
         self::assertEqualsCanonicalizing(['app:report', 'finished step', 'open step'], array_keys($spans));
         self::assertEquals(

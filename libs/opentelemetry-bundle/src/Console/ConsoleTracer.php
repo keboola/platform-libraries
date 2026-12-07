@@ -117,9 +117,8 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($traced->span !== null) {
             $exitCode = $event->getExitCode();
             $traced->span->setAttribute('process.exit.code', $exitCode);
-            $isStoppedUntraced = $traced->isUntraced && $event->getInterruptingSignal() !== null;
             // the status of a signal says more than the exit code
-            if (!$traced->isStopped && !$isStoppedUntraced && $exitCode !== 0) {
+            if ($signal === null && $exitCode !== 0) {
                 $traced->span->setStatus(
                     StatusCode::STATUS_ERROR,
                     $traced->error?->getMessage() ?: sprintf('Exit code %d', $exitCode),
@@ -129,7 +128,7 @@ class ConsoleTracer implements EventSubscriberInterface
         $this->end($traced);
     }
 
-    private function isRunning(?Command $command): bool
+    private function isRunning(Command $command): bool
     {
         return in_array($command, array_column($this->running, 'command'), true);
     }
@@ -144,7 +143,6 @@ class ConsoleTracer implements EventSubscriberInterface
                 continue;
             }
 
-            $traced->isStopped = true;
             $traced->span?->setStatus(StatusCode::STATUS_ERROR, $description);
             if (!$this->isInUntraced()) {
                 // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)

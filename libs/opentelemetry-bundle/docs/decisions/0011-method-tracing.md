@@ -1,5 +1,8 @@
 # 0011. Method tracing: `Spans::traceMethod()` and `#[WithSpan]` with handlers of the package
 
+> Record [0045](0045-signal-that-a-command-survives.md) replaces "also when the command handles the signal and finishes
+> the call": a signal that a command handles and goes on after marks no call.
+
 ## Context
 
 An application needs spans of its own, where a kind of work picks the code path

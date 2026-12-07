@@ -32,17 +32,19 @@ class ConsoleSignalBehaviourTest extends TestCase
     #[DataProvider('signalProvider')]
     public function testDoesNotChangeWhatASignalDoes(string $scenario, bool $goesOn): void
     {
+        // Symfony 6.4.32 and 7.4.7 crash in some scenarios, and the arguments in the trace hold the process ID
+        $iniSettings = ['zend.exception_ignore_args=1'];
         $without = PhpProcess::run('console-signal', [
             'TEST_SCENARIO' => $scenario,
             'TEST_TRACER' => 'off',
             'OTEL_SDK_DISABLED' => 'true',
-        ]);
+        ], $iniSettings);
         $collector = new Collector();
         $with = PhpProcess::run('console-signal', [
             'TEST_SCENARIO' => $scenario,
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
-        ]);
+        ], $iniSettings);
 
         self::assertSame(
             [$without->exitCode, $without->output],

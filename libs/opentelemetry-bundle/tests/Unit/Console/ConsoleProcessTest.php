@@ -124,6 +124,7 @@ class ConsoleProcessTest extends TestCase
         yield 'in debug mode' => ['debug sigterm handled'];
         yield 'SIGTERM during a command that the command runs' => ['nested sigterm ignored'];
         yield 'SIGTERM during a traced call' => ['traced sigterm handled'];
+        yield 'a handleSignal() that throws into a traced call' => ['traced sigterm handled throws'];
         yield 'under the console span of contrib' => ['contrib sigterm handled'];
         yield 'under a span of the process' => ['process sigterm handled'];
         yield 'under a span of the process, a listener' => ['process sigterm ignored'];
@@ -167,8 +168,9 @@ class ConsoleProcessTest extends TestCase
     public static function exitAfterSignalProvider(): Generator
     {
         yield 'handleSignal() ends the process' => ['sigterm handled dies', 'app:report'];
-        yield 'a listener ends the process' => ['sigterm quitting', 'app:report'];
         yield 'under a span of the process' => ['process sigterm handled dies', 'process'];
+        yield 'a traced call' => ['traced sigterm handled dies', 'app:report'];
+        yield 'handleSignal() calls its parent first' => ['sigterm handled dies inherited', 'app:report'];
     }
 
     #[DataProvider('exitAfterSignalProvider')]
@@ -189,6 +191,29 @@ class ConsoleProcessTest extends TestCase
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         self::assertEqualsCanonicalizing(['app:report', 'finished step', 'open step'], $collector->spanNames());
+        foreach ($collector->spans() as $span) {
+            self::assertSame([], $span['status'], $span['name']);
+        }
+    }
+
+    // a limit of record 0045
+    public function testMarksNothingWhenAListenerEndsTheProcessInTheSignalEvent(): void
+    {
+        [$collector, $process] = $this->runConsole('sigterm quitting');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('app:report', $collector->spanNames());
+        foreach ($collector->spans() as $span) {
+            self::assertSame([], $span['status'], $span['name']);
+        }
+    }
+
+    public function testDoesNotBlameASurvivedSignalForTheExitOfAnotherOne(): void
+    {
+        [$collector, $process] = $this->runConsole('sigterm handled twosignals');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('app:report', $collector->spanNames());
         foreach ($collector->spans() as $span) {
             self::assertSame([], $span['status'], $span['name']);
         }

@@ -26,7 +26,6 @@ use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
 use Symfony\Component\Console\Event\ConsoleSignalEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
-use Symfony\Component\Console\SignalRegistry\SignalRegistry;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Throwable;
 
@@ -68,7 +67,6 @@ class ConsoleTracer implements EventSubscriberInterface
             // first in, last out: the span covers the other listeners
             ConsoleEvents::COMMAND => ['onCommand', 1024],
             ConsoleEvents::ERROR => ['onError', 1024],
-            // before a listener can end the process
             ConsoleEvents::SIGNAL => ['onSignal', 1024],
             ConsoleEvents::TERMINATE => ['onTerminate', -1024],
         ];
@@ -79,7 +77,6 @@ class ConsoleTracer implements EventSubscriberInterface
         $command = $event->getCommand();
         if ($command !== null) {
             $this->running[] = $this->start($command);
-            $this->watchSurvivedSignals();
         }
     }
 
@@ -99,16 +96,14 @@ class ConsoleTracer implements EventSubscriberInterface
         }
     }
 
-    // no status on a span here: the listeners after this one and handleSignal() decide if the command goes on
+    // no status here: the listeners after this one and handleSignal() decide if the command goes on
     public function onSignal(ConsoleSignalEvent $event): void
     {
         // the other signals stop the command only when Symfony ends the process, which onTerminate() sees
-        if (in_array($event->getHandlingSignal(), $this->stopSignals(), true)
+        $isStopSignal = in_array($event->getHandlingSignal(), [SIGINT, SIGQUIT, SIGTERM], true)
             && $this->isRunning($event->getCommand())
-            && !$this->isInUntraced()
-        ) {
-            ShutdownSpanCloser::failOpenSpans($this->signalDescription($event->getHandlingSignal()));
-        }
+            && !$this->isInUntraced();
+        ConsoleRunSpan::signalArrived($isStopSignal ? $event->getHandlingSignal() : null);
     }
 
     public function onTerminate(ConsoleTerminateEvent $event): void
@@ -148,43 +143,6 @@ class ConsoleTracer implements EventSubscriberInterface
             }
         }
         $this->end($traced);
-    }
-
-    // a handler behind the one of Symfony runs only when no listener and no handleSignal() has ended the process
-    private function watchSurvivedSignals(): void
-    {
-        if (!function_exists('pcntl_signal_get_handler')) {
-            return;
-        }
-
-        foreach ($this->stopSignals() as $signal) {
-            // only where Symfony handles the signal: as its first handler this would keep it from ending the process
-            $this->signalRegistryOf(pcntl_signal_get_handler($signal))
-                ?->register($signal, static fn() => ShutdownSpanCloser::failOpenSpans(null));
-        }
-    }
-
-    // the registry installs [$this, 'handle'], and in older versions of Symfony a closure of handle()
-    private function signalRegistryOf(mixed $handler): ?SignalRegistry
-    {
-        $object = match (true) {
-            $handler instanceof Closure => (new ReflectionFunction($handler))->getClosureThis(),
-            is_array($handler) => $handler[0] ?? null,
-            default => null,
-        };
-
-        return $object instanceof SignalRegistry ? $object : null;
-    }
-
-    /**
-     * Not a class constant: without ext-pcntl the constants do not exist, and PHP resolves class constants when it
-     * creates the object.
-     *
-     * @return list<int>
-     */
-    private function stopSignals(): array
-    {
-        return [SIGINT, SIGQUIT, SIGTERM];
     }
 
     private function isRunning(?Command $command): bool

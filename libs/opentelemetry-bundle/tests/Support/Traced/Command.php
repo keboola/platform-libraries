@@ -50,8 +50,12 @@ class Command
                 usleep(1000);
                 throw new LogicException('The signal did not end the process');
             case 'signal that the command survives':
-                posix_kill((int) getmypid(), SIGTERM);
-                usleep(1000);
+                try {
+                    posix_kill((int) getmypid(), SIGTERM);
+                    usleep(1000);
+                } catch (RuntimeException) {
+                    // thrown by a handleSignal() that interrupts the work this way
+                }
                 break;
             case 'fatal':
                 ini_set('memory_limit', '32M');

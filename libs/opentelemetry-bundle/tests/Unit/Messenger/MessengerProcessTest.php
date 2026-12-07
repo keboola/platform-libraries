@@ -80,6 +80,18 @@ class MessengerProcessTest extends TestCase
             $this->spansOfScope('keboola.opentelemetry_bundle.console'),
             'with the switch off, a consumer has no root span of its command',
         );
+        if ($transport === 'doctrine') {
+            // the acknowledgement runs in the context of the message: a client span with a remote parent is kept
+            $acknowledgements = array_values(array_filter(
+                $this->spansOfScope('io.opentelemetry.contrib.php.pdo'),
+                static fn(array $span): bool => str_contains(
+                    (string) ($span['attributes']['db.query.text'] ?? ''),
+                    'DELETE FROM messenger_messages',
+                ),
+            ));
+            self::assertCount(1, $acknowledgements);
+            self::assertSame($dispatch['spanId'], $acknowledgements[0]['parentSpanId']);
+        }
     }
 
     #[DataProvider('transportProvider')]

@@ -31,13 +31,15 @@ class ServiceApplication extends Application
             throw new RuntimeException('lock is held');
         }
         try {
-            return parent::doRun($input, $output);
+            $exitCode = parent::doRun($input, $output);
         } finally {
             self::query('lock release');
-            if ($this->isReleaseFailing) {
-                throw new RuntimeException('lock release failed');
-            }
         }
+        if ($this->isReleaseFailing) {
+            throw new RuntimeException('lock release failed');
+        }
+
+        return $exitCode;
     }
 
     /**

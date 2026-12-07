@@ -84,10 +84,8 @@ class MessengerProcessTest extends TestCase
             // the acknowledgement runs in the context of the message: a client span with a remote parent is kept
             $acknowledgements = array_values(array_filter(
                 $this->spansOfScope('io.opentelemetry.contrib.php.pdo'),
-                static fn(array $span): bool => str_contains(
-                    (string) ($span['attributes']['db.query.text'] ?? ''),
-                    'DELETE FROM messenger_messages',
-                ),
+                static fn(array $span): bool => is_string($span['attributes']['db.query.text'] ?? null)
+                    && str_contains($span['attributes']['db.query.text'], 'DELETE FROM messenger_messages'),
             ));
             self::assertCount(1, $acknowledgements);
             self::assertSame($dispatch['spanId'], $acknowledgements[0]['parentSpanId']);

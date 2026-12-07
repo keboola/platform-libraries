@@ -519,6 +519,33 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame(['app:report'], self::rootNames($collector->spans()));
     }
 
+    public static function clientCallProvider(): Generator
+    {
+        yield 'a traced command' => ['clientprobe', [], true];
+        yield 'a traced command of a kernel application' => ['kernelapp clientprobe', [], true];
+        yield 'an untraced command' => ['untraced clientprobe', [], false];
+        yield 'a bare application' => ['notracer clientprobe', [], false];
+        yield 'a bare application, switch on' => ['notracer clientprobe', ['KBC_OTEL_TRACE_CLI' => 'on'], true];
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('clientCallProvider')]
+    public function testStartsAClientCallOnlyUnderASpan(string $scenario, array $environment, bool $isStarted): void
+    {
+        $collector = new Collector();
+        $process = PhpProcess::run('console-run', $environment + [
+            'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+            'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
+            'TEST_SCENARIO' => $scenario,
+        ], ['zend.assertions=1', 'display_errors=stderr']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame('', $process->errorOutput);
+        self::assertSame(['client' => $isStarted], json_decode($process->output, true));
+    }
+
     public function testEndsTheRootWhenRunEnds(): void
     {
         [$collector, $process] = $this->runApp('');

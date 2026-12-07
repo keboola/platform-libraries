@@ -54,7 +54,7 @@ The work cannot be moved into the command: the service owns `doRun()`.
   command; the span stays a normal root, on success and on failure. A `SingleCommandApplication` gets
   `console command` too: Symfony names it after the path of the script.
 - **The switch `off`** makes the hook of `run()` do nothing, and the `Command::run()` hook finds no span. The loose
-  client spans that remain, such as a lock around `doRun()`, are dropped by record
+  client spans that remain, such as a lock around `doRun()`, are not started by record
   [0043](0043-root-client-spans-not-exported.md).
 - **A run with no `console.command` event**, for example `--version` or an unknown command, is dropped unless it ends
   with an error. Its span keeps the name `console`. Without a command nothing tells a bare application from a
@@ -94,7 +94,8 @@ What is lost or not covered:
   calls `run()`) is not covered. A start when the SDK loads would cover it, and would also trace every PHP command
   line process, `composer` included. It is built only if a later test drive shows that the boot is needed.
 - In an untraced command, a call before the event or after the command is dropped with its trace, and a call inside
-  the command that has no parent is dropped by record 0043, failed or not.
+  the command that has no parent is not started (record 0043), failed or not: it sends no `traceparent`. A call under
+  the span of a traced run, or under a bare application that the switch traces, has a parent and is kept.
 - A span of the dropped trace that was already exported before the decision stays exported: the exporter sends a batch
   when it is full, or when the process flushes it. The decision comes at the first command event, usually
   milliseconds after the start.

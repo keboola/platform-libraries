@@ -62,6 +62,12 @@ $work = static function () use ($scenario, $unit, $internal, $tracer): int {
             $span->end();
         }
     }
+    if (str_contains($scenario, 'clientprobe')) {
+        // whether the SDK starts a client span here, and so sends a traceparent with the call
+        $probe = $tracer->spanBuilder('probe call')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan();
+        $probe->end();
+        fwrite(STDOUT, json_encode(['client' => $probe->getContext()->isValid()], JSON_THROW_ON_ERROR));
+    }
     if (str_contains($scenario, 'sigterm')) {
         posix_kill((int) getmypid(), SIGTERM);
         // the handler runs between two statements

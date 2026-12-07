@@ -16,6 +16,10 @@ use WeakMap;
  */
 class ResourceRedactor
 {
+    // Set by the operator or the platform, and hold image tags such as `pr-test-<build number>-<sha>`, which has the
+    // shape of a Manage token.
+    private const DEPLOYMENT_KEYS = '~^(?:service\.version|deployment\.environment|k8s\.|container\.image\.)~';
+
     /** @var WeakMap<ResourceInfo, ResourceInfo> */
     private WeakMap $redacted;
 
@@ -43,6 +47,9 @@ class ResourceRedactor
 
         if ($this->areas->token) {
             foreach ($kept as $key => $value) {
+                if (preg_match(self::DEPLOYMENT_KEYS, (string) $key) === 1) {
+                    continue;
+                }
                 if (is_string($value)) {
                     $kept[$key] = TokenRedactor::redact($value);
                 } elseif (is_array($value)) {

@@ -8,6 +8,8 @@ require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
+use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Command as TracedWork;
+use Keboola\OpenTelemetryBundle\Tracing\Spans;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
@@ -52,22 +54,36 @@ $work = static function () use ($scenario, $tracer, $activate): int {
     if ($signal !== null) {
         $step = $tracer->spanBuilder('open step')->startSpan();
         $scope = $activate($step);
-        posix_kill((int) getmypid(), $signal);
+        if (str_contains($scenario, 'traced')) {
+            (new TracedWork())->traced('signal that the command survives');
+        } else {
+            posix_kill((int) getmypid(), $signal);
+        }
         // the handler runs between two statements, so the lines below run only when it let the command go on
         usleep(1000);
+        if (str_contains($scenario, 'walksoff')) {
+            exit(0);
+        }
+        if (str_contains($scenario, 'crashes')) {
+            ini_set('memory_limit', '32M');
+            echo str_repeat('x', 64 * 1024 * 1024);
+        }
         $scope->detach();
         $step->end();
     }
 
-    return 0;
+    return str_contains($scenario, 'failing') ? 3 : 0;
 };
+if (str_contains($scenario, 'traced')) {
+    Spans::traceMethod(TracedWork::class, 'traced', static fn(): array => ['name' => 'traced work']);
+}
 
 if (str_contains($scenario, 'handled')) {
-    $command = new class ($work) extends Command implements SignalableCommandInterface {
+    $command = new class ($work, $scenario) extends Command implements SignalableCommandInterface {
         /**
          * @param Closure(): int $work
          */
-        public function __construct(private readonly Closure $work)
+        public function __construct(private readonly Closure $work, private readonly string $scenario)
         {
             parent::__construct('app:report');
             $this->setCode(fn(): int => ($this->work)());
@@ -84,7 +100,15 @@ if (str_contains($scenario, 'handled')) {
         // without a parameter type: its signature differs between the versions of Symfony
         public function handleSignal(int $signal, int|false $previousExitCode = 0): int|false
         {
-            return false;
+            if (str_contains($this->scenario, 'dies')) {
+                exit(0);
+            }
+
+            return match (true) {
+                str_contains($this->scenario, 'returns0') => 0,
+                str_contains($this->scenario, 'returns3') => 3,
+                default => false,
+            };
         }
     };
 } else {
@@ -114,6 +138,14 @@ $dispatcher->addSubscriber(new ConsoleTracer(Globals::tracerProvider()));
 if (str_contains($scenario, 'ignored')) {
     $dispatcher->addListener(ConsoleEvents::SIGNAL, static fn(ConsoleSignalEvent $event) => $event->abortExit());
 }
+if (str_contains($scenario, 'setcode')) {
+    $dispatcher->addListener(ConsoleEvents::SIGNAL, static fn(ConsoleSignalEvent $event) => $event->setExitCode(3));
+}
+if (str_contains($scenario, 'quitting')) {
+    $dispatcher->addListener(ConsoleEvents::SIGNAL, static function (): void {
+        exit(0);
+    });
+}
 // as the application of FrameworkBundle does, which overrides doRun() and calls the one of Symfony Console
 $application = str_contains($scenario, 'framework') ? new class extends Application {
     public function doRun(InputInterface $input, OutputInterface $output): int
@@ -122,7 +154,10 @@ $application = str_contains($scenario, 'framework') ? new class extends Applicat
     }
 } : new Application();
 $application->setDispatcher($dispatcher);
-$application->setAutoExit(false);
+if (str_contains($scenario, 'unsubscribed')) {
+    $application->setSignalsToDispatchEvent();
+}
+$application->setAutoExit(str_contains($scenario, 'selfending'));
 $application->addCommands(array_filter([$command, $inner]));
 
 $processSpan = null;

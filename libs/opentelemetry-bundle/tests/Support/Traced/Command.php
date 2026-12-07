@@ -49,6 +49,10 @@ class Command
                 // the handler runs between two statements, and ends the process
                 usleep(1000);
                 throw new LogicException('The signal did not end the process');
+            case 'signal that the command survives':
+                posix_kill((int) getmypid(), SIGTERM);
+                usleep(1000);
+                break;
             case 'fatal':
                 ini_set('memory_limit', '32M');
                 echo str_repeat('x', 64 * 1024 * 1024);

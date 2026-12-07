@@ -30,9 +30,10 @@ class ShutdownSpanCloser
     private static bool $shuttingDown = false;
 
     /**
-     * Makes the spans that are still open at shutdown fail with this description, such as after a signal.
+     * Makes the spans that are still open at shutdown fail with this description, such as after a signal. Null
+     * takes it back.
      */
-    public static function failOpenSpans(string $description): void
+    public static function failOpenSpans(?string $description): void
     {
         self::$failure = $description;
     }

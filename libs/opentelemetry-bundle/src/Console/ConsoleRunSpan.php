@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Console;
 
+use Keboola\OpenTelemetryBundle\Sdk\ShutdownSpanCloser;
 use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
@@ -278,6 +279,11 @@ final class ConsoleRunSpan
             $run->quietScope = null;
             $run->scope->detach();
             if ($run->isClaimed) {
+                // no code and no exception: exit() ends the run, maybe from a signal handler, with no terminate event
+                $signal = $exitCode === null && $exception === null ? ShutdownSpanCloser::pendingFailure() : null;
+                if ($signal !== null) {
+                    $run->span->setStatus(StatusCode::STATUS_ERROR, $signal);
+                }
                 if ($exitCode !== null) {
                     $run->span->setAttribute('process.exit.code', $exitCode);
                     if ($exitCode !== 0 && !self::isFailed($run->span)) {

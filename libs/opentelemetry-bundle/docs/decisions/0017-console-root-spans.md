@@ -2,6 +2,9 @@
 
 > Record [0044](0044-console-root-span-starts-at-application-run.md) moves the start of the root span from the
 > `console.command` event to `Application::run()`; the rules below decide which command keeps it.
+>
+> Record [0045](0045-signal-that-a-command-survives.md) replaces "also when the command then finishes" for SIGINT,
+> SIGQUIT and SIGTERM: a signal fails a command only when it stops it.
 
 ## Context
 

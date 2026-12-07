@@ -6,9 +6,11 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Console;
 
 use Keboola\OpenTelemetryBundle\Console\DroppedTraces;
 use Keboola\OpenTelemetryBundle\Console\ProvisionalSpan;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\SDK\Trace\Sampler\AlwaysOffSampler;
 use OpenTelemetry\SDK\Trace\Sampler\AlwaysOnSampler;
+use OpenTelemetry\SDK\Trace\SamplerInterface;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -30,7 +32,7 @@ class ProvisionalSpanTest extends TestCase
 
     public function testDropsTheTraceOfARecordedSpan(): void
     {
-        $span = (new TracerProvider(null, new AlwaysOnSampler()))->getTracer('test')->spanBuilder('console')->startSpan();
+        $span = $this->span(new AlwaysOnSampler());
 
         (new ProvisionalSpan($span, Context::storage()->attach(Context::getCurrent()), Context::getCurrent()))->drop();
 
@@ -40,11 +42,16 @@ class ProvisionalSpanTest extends TestCase
 
     public function testRegistersNoTraceThatNothingExports(): void
     {
-        $span = (new TracerProvider(null, new AlwaysOffSampler()))->getTracer('test')->spanBuilder('console')->startSpan();
+        $span = $this->span(new AlwaysOffSampler());
 
         (new ProvisionalSpan($span, Context::storage()->attach(Context::getCurrent()), Context::getCurrent()))->drop();
 
         self::assertFalse(DroppedTraces::has($span->getContext()->getTraceId()));
         Context::storage()->scope()?->detach();
+    }
+
+    private function span(SamplerInterface $sampler): SpanInterface
+    {
+        return (new TracerProvider([], $sampler))->getTracer('test')->spanBuilder('console')->startSpan();
     }
 }

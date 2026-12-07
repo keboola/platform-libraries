@@ -20,8 +20,7 @@ class ServiceApplication extends Application
     public function __construct(
         private readonly bool $isLockHeld = false,
         private readonly bool $isReleaseFailing = false,
-    )
-    {
+    ) {
         parent::__construct();
     }
 

@@ -56,8 +56,8 @@ class RunModesTest extends TestCase
         [$collector, $process] = $this->runScript(['TEST_MODE' => 'contrib']);
 
         self::assertSame("no network in this test\n", $process->output, $process->errorOutput);
-        self::assertSame(
-            ['io.opentelemetry.contrib.php.symfony_http'],
+        self::assertEqualsCanonicalizing(
+            ['io.opentelemetry.contrib.php.symfony_http', 'test'],
             array_column($collector->spans(), 'scope'),
         );
     }
@@ -68,7 +68,7 @@ class RunModesTest extends TestCase
 
         self::assertSame("no network in this test\n", $process->output, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'scope');
-        self::assertCount(2, $collector->spans());
+        self::assertCount(3, $collector->spans());
         $contrib = $spans['io.opentelemetry.contrib.php.symfony_http'];
         $own = $spans['keboola.opentelemetry_bundle.trace_method'];
         // the hooks of the class run before those of its interfaces
@@ -83,7 +83,7 @@ class RunModesTest extends TestCase
 
         self::assertSame("no network in this test\n", $process->output, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'scope');
-        self::assertCount(2, $collector->spans());
+        self::assertCount(3, $collector->spans());
         self::assertSame(
             $spans['io.opentelemetry.contrib.php.symfony_http']['spanId'],
             $spans['keboola.opentelemetry_bundle.trace_method']['parentSpanId'],

@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Messenger;
 
-use Keboola\OpenTelemetryBundle\Export\MessengerPollSpanFilterExporter;
-use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
+use Keboola\OpenTelemetryBundle\Export\RootClientSpanFilterExporter;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -25,17 +24,8 @@ class MessengerPollSpansTest extends WorkerListenerTestCase
 {
     protected function setUp(): void
     {
-        MessengerWorkers::reset();
-
         parent::setUp();
         $this->dispatcher->addSubscriber(new WorkerUnitListener());
-    }
-
-    protected function tearDown(): void
-    {
-        MessengerWorkers::reset();
-
-        parent::tearDown();
     }
 
     protected function listener(): EventSubscriberInterface
@@ -45,7 +35,7 @@ class MessengerPollSpansTest extends WorkerListenerTestCase
 
     protected function spanExporter(SpanExporterInterface $exporter): SpanExporterInterface
     {
-        return new MessengerPollSpanFilterExporter($exporter);
+        return new RootClientSpanFilterExporter($exporter);
     }
 
     public function testAnIdleWorkerExportsNothing(): void
@@ -62,7 +52,7 @@ class MessengerPollSpansTest extends WorkerListenerTestCase
         self::assertSame(0, $this->exporter->calls);
     }
 
-    public function testAFailedPollIsExportedWithItsError(): void
+    public function testAFailedPollIsNotExportedEither(): void
     {
         $worker = $this->worker();
         $this->dispatcher->dispatch(new WorkerStartedEvent($worker));
@@ -70,11 +60,10 @@ class MessengerPollSpansTest extends WorkerListenerTestCase
         $this->poll(fails: true);
         $this->dispatcher->dispatch(new WorkerRunningEvent($worker, true));
 
-        self::assertSame(['poll'], $this->exportedNames());
-        self::assertSame(StatusCode::STATUS_ERROR, $this->exporter->batches[0][0]->getStatus()->getCode());
+        self::assertSame(0, $this->exporter->calls);
     }
 
-    public function testEverythingInsideAMessageIsExported(): void
+    public function testTheCallsInsideAMessageAreExportedWithItAndThePollsAreNot(): void
     {
         $worker = $this->worker();
         $this->dispatcher->dispatch(new WorkerStartedEvent($worker));
@@ -87,10 +76,11 @@ class MessengerPollSpansTest extends WorkerListenerTestCase
         $message->end();
         $this->dispatcher->dispatch(new WorkerRunningEvent($worker, false));
 
-        self::assertSame(['poll', 'CONSUME'], $this->exportedNames());
+        self::assertEqualsCanonicalizing(['poll', 'CONSUME'], $this->exportedNames());
+        self::assertCount(2, $this->exportedNames(), 'the poll before the message is not one of them');
     }
 
-    public function testAClientSpanAfterTheWorkerStoppedIsExported(): void
+    public function testAClientSpanAfterTheWorkerStoppedIsNotExported(): void
     {
         $worker = $this->worker();
         $this->dispatcher->dispatch(new WorkerStartedEvent($worker));
@@ -99,7 +89,7 @@ class MessengerPollSpansTest extends WorkerListenerTestCase
         $this->poll();
         $this->tracerProvider->forceFlush();
 
-        self::assertSame(['poll'], $this->exportedNames());
+        self::assertSame([], $this->exportedNames());
     }
 
     private function poll(bool $fails = false): void

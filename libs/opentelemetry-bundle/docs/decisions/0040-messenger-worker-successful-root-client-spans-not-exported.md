@@ -15,6 +15,10 @@ messages is not visible as an operation.
 
 ## Decision
 
+Record [0043](0043-root-client-spans-not-exported.md) replaces this rule: the package drops
+every root client span, successful or failed, in every process. Release 0.2.0 has the rule below. The text stays as the
+reasons of the first step.
+
 - Before export, the package drops a span when **all** of these hold:
   - the process runs a Messenger worker: `WorkerContextListener` records it on `WorkerStartedEvent` and clears it on
     `WorkerStoppedEvent`, so it stays on until the last worker has stopped;

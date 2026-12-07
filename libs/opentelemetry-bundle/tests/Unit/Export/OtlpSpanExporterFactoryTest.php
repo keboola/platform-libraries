@@ -6,7 +6,6 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
 use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
-use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
 use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
@@ -15,6 +14,8 @@ use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use Keboola\OpenTelemetryBundle\Tests\Support\StalledServer;
 use OpenTelemetry\API\Behavior\Internal\Logging;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Context\Context;
 use PHPUnit\Framework\TestCase;
 
 class OtlpSpanExporterFactoryTest extends TestCase
@@ -27,12 +28,10 @@ class OtlpSpanExporterFactoryTest extends TestCase
         $this->clearSharedPause();
         // the settings are read once, and the tests set them after that
         ExportSettings::reset();
-        MessengerWorkers::reset();
     }
 
     protected function tearDown(): void
     {
-        MessengerWorkers::reset();
         $this->clearSharedPause();
         ExportSettings::reset();
         Logging::reset();
@@ -53,34 +52,36 @@ class OtlpSpanExporterFactoryTest extends TestCase
         $this->setEnvironment('OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS', 'true');
         $recorder = new SpanRecorder();
         $recorder->span('PDO::prepare', 'io.opentelemetry.contrib.php.pdo')->startSpan()->end();
+        $parent = $recorder->span('unit')->startSpan();
         $recorder->span('GET')
             ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setParent($parent->storeInContext(Context::getRoot()))
             ->setAttribute('url.full', 'http://user:SECRET-CANARY@host.test/SECRET-CANARY')
             ->startSpan()
             ->end();
+        $parent->end();
+        $recorder->span('POST')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
 
         self::assertTrue((new OtlpSpanExporterFactory())->create()->export($recorder->finishedSpans())->await());
 
         self::assertSame(['/v1/traces'], $collector->requestPaths());
-        self::assertSame(['GET'], $collector->spanNames());
+        self::assertEqualsCanonicalizing(['GET', 'unit'], $collector->spanNames());
         self::assertStringNotContainsString('SECRET-CANARY', $collector->payload());
     }
 
-    public function testSendsNoRequestForTheSuccessfulPollsOfAWorker(): void
+    public function testSendsNoRequestForRootClientSpans(): void
     {
         $collector = new Collector();
         $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $collector->url());
-        MessengerWorkers::started(1);
         $recorder = new SpanRecorder();
         $recorder->span('POST')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
-        $exporter = (new OtlpSpanExporterFactory())->create();
+        $recorder->span('GET')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()
+            ->setStatus(StatusCode::STATUS_ERROR)
+            ->end();
 
-        self::assertTrue($exporter->export($recorder->finishedSpans())->await());
+        self::assertTrue((new OtlpSpanExporterFactory())->create()->export($recorder->finishedSpans())->await());
+
         self::assertSame([], $collector->requestPaths());
-
-        MessengerWorkers::stopped(1);
-        self::assertTrue($exporter->export($recorder->finishedSpans())->await());
-        self::assertSame(['POST'], $collector->spanNames());
     }
 
     public function testWaitsOnceForAStalledCollectorAndThenPauses(): void

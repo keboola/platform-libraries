@@ -17,6 +17,7 @@ The work cannot be moved into the command: the service owns `doRun()`.
   starts none:
   - outside the command line (`PHP_SAPI` is not `cli`);
   - while the environment has `RR_MODE` (record [0018](0018-roadrunner-unit-per-request.md));
+  - while the switch `KBC_OTEL_TRACE_CLI` is off;
   - while a valid span is current. So a command that runs another command with `run()` has one span, and so has a
     process under the span of `ProcessSpan` (record [0030](0030-command-line-process-span-and-signals.md)).
 - At the `console.command` event the console tracer **takes over this span** as the root of the outermost command: it
@@ -24,29 +25,24 @@ The work cannot be moved into the command: the service owns `doRun()`.
   exception, signals. The span ends at the end of `run()`, so it covers what the application does after
   `parent::doRun()`. `run()` that ends the process (auto exit, or `exit()` in a command) ends it too: the post hook
   also runs then.
-- **An untraced command** (the list `console.untraced_commands`, `#[UntracedCommand]`, `KBC_OTEL_TRACE_CLI=off`): at
+- **An untraced command** (the list `console.untraced_commands` or `#[UntracedCommand]`): at
   the event the tracer records the trace id of the span in `DroppedTraces`, and the `otlp` exporter drops every span
   of that trace. The units of work of the command start after the event, as roots of traces of their own: the tracer
   puts a context without a span on top, as it does for the span of contrib in record
-  [0025](0025-contrib-console-instrumentation.md). Without it, a failed call of the command would be a child of the dropped span
-  and vanish, and a successful one would lose its parent. A span that the application starts after the command, such as the
+  [0025](0025-contrib-console-instrumentation.md). Without it, the work of the command would be a child of the dropped
+  span and vanish. A span that the application starts after the command, such as the
   release of a lock, still belongs to the dropped trace.
-- The window of record 0043 (`UntracedCommands`) is opened and closed once for each untraced command: by the console
-  tracer for a kernel command, as before, and by the `Command::run()` hook for a bare application (below). The two
-  never both count a run. The calls before the event need no window: they belong to the dropped trace.
 - **A bare console application** is one where nothing takes over the span: a plain `Application` without the bundle's
   event subscriber, a `SingleCommandApplication`, a script that uses a vendor tool. A hook on `Command::run()` finds it:
   a kernel application has the tracer take the span over at the command event, which comes before `run()`, and a
   command that another command runs finds the span taken. **A bare application is untraced unless `KBC_OTEL_TRACE_CLI`
-  is `on`.** Untraced, the hook treats its first command as an untraced command: the trace is dropped, the command runs
-  in a context without a span, and the window of record 0043 is open while it runs (the hook opens and closes it;
-  the tracer does not take part). The result is the same as for an untraced kernel command: successful loose root
-  client spans are dropped, failed ones and the units of work are kept. With the switch on, the hook names the span
-  after the command (`console command` without a name) and puts the exit code, the exception and the status on it, as
-  the tracer does for a kernel command; the span stays a normal root, on success and on failure.
-- **The switch `off`** keeps the span: the run is untraced like any other, so the work around the command is dropped
-  with its trace, not left as loose roots. A run without a command is then dropped also when it fails, because `off`
-  traces nothing.
+  is `on`.** Untraced, the hook drops the trace and runs the command in a context without a span, as the tracer does
+  for an untraced kernel command. With the switch on, the hook names the span after the command (`console command`
+  without a name) and puts the exit code, the exception and the status on it, as the tracer does for a kernel
+  command; the span stays a normal root, on success and on failure.
+- **The switch `off`** makes the hook of `run()` do nothing, and the `Command::run()` hook finds no span. The loose
+  client spans that remain, such as a lock around `doRun()`, are dropped by record
+  [0043](0043-root-client-spans-not-exported.md).
 - **A run with no `console.command` event**, for example `--version` or an unknown command, is dropped unless it ends
   with an error. Its span keeps the name `console`. Without a command nothing tells a bare application from a
   kernel one, so the rule is the same for both. An error is an exception that `run()` throws, an exit code that is
@@ -83,8 +79,8 @@ What is lost or not covered:
 - **The boot of the kernel in a front script before `run()`** (for example a `cli.php` that builds the kernel and then
   calls `run()`) is not covered. A start when the SDK loads would cover it, and would also trace every PHP command
   line process, `composer` included. It is built only if a later test drive shows that the boot is needed.
-- In an untraced command, a failed query or call before the event or after the command is dropped with its trace.
-  Record 0043 keeps failures; here the span of the run has no error status to keep them with.
+- In an untraced command, a call before the event or after the command is dropped with its trace, and a call inside
+  the command that has no parent is dropped by record 0043, failed or not.
 - A span of the dropped trace that was already exported before the decision stays exported: the exporter sends a batch
   when it is full, or when the process flushes it. The decision comes at the first command event, usually
   milliseconds after the start.
@@ -106,6 +102,8 @@ What is lost or not covered:
 - **Making the work around the command traced by the service:** each service would repeat it, and the lock work would
   still need a root.
 - **Starting the span when the SDK loads:** see above; kept for later.
+- **Opening the untraced window of an earlier record for a bare application:** record 0043 now drops every client
+  span without a parent, so no window is needed.
 - **Tracing a bare application by default:** its commands are mostly migrations and deploy scripts, which are not
   worth a trace, and nothing there says which command is a daemon. `KBC_OTEL_TRACE_CLI=on` turns it on.
 - **Releasing the span of a bare application when its command runs, and exporting it unnamed:** one trace named

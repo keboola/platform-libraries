@@ -273,15 +273,13 @@ class ConsoleRunSpanTest extends TestCase
 
     public function testStartsNoSpanInAWorkerOfRoadRunner(): void
     {
-        [$collector, $process] = $this->runApp('', ['RR_MODE' => 'jobs']);
+        [$collector, $process] = $this->runApp('units', ['RR_MODE' => 'jobs']);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
+        // the client spans of the lock and the command have no parent and are dropped; the units are kept
         $spans = $collector->spans();
-        self::assertEqualsCanonicalizing(
-            ['lock acquire', 'command work', 'lock release'],
-            array_column($spans, 'name'),
-        );
-        self::assertSame(['', '', ''], array_column($spans, 'parent'));
+        self::assertEqualsCanonicalizing(['unit 1', 'unit 2'], array_column($spans, 'name'));
+        self::assertSame(['', ''], array_column($spans, 'parent'));
         self::assertNotContains(self::SCOPE, array_column($spans, 'scope'));
     }
 

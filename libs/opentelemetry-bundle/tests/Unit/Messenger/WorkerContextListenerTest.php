@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Messenger;
 
-use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
 use OpenTelemetry\API\Trace\Span;
@@ -18,62 +17,9 @@ use Symfony\Component\Messenger\Event\WorkerStoppedEvent;
 
 class WorkerContextListenerTest extends WorkerListenerTestCase
 {
-    protected function setUp(): void
-    {
-        MessengerWorkers::reset();
-
-        parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        MessengerWorkers::reset();
-
-        parent::tearDown();
-    }
-
     protected function listener(): EventSubscriberInterface
     {
         return new WorkerContextListener();
-    }
-
-    public function testAWorkerIsRunningFromItsStartToItsStop(): void
-    {
-        $worker = $this->worker();
-        self::assertFalse(MessengerWorkers::isRunning());
-
-        $this->dispatcher->dispatch(new WorkerStartedEvent($worker));
-        $this->dispatcher->dispatch(new WorkerRunningEvent($worker, true));
-        self::assertTrue(MessengerWorkers::isRunning());
-
-        $this->dispatcher->dispatch(new WorkerStoppedEvent($worker));
-        self::assertFalse(MessengerWorkers::isRunning());
-    }
-
-    public function testStaysRunningUntilTheLastWorkerStops(): void
-    {
-        $outer = $this->worker();
-        $inner = $this->worker();
-        $this->dispatcher->dispatch(new WorkerStartedEvent($outer));
-        $this->dispatcher->dispatch(new WorkerStartedEvent($inner));
-
-        $this->dispatcher->dispatch(new WorkerStoppedEvent($inner));
-        self::assertTrue(MessengerWorkers::isRunning());
-
-        $this->dispatcher->dispatch(new WorkerStoppedEvent($outer));
-        self::assertFalse(MessengerWorkers::isRunning());
-    }
-
-    public function testAnInnerWorkerThatFailedDoesNotKeepTheOuterOneRunning(): void
-    {
-        $outer = $this->worker();
-        $inner = $this->worker();
-        $this->dispatcher->dispatch(new WorkerStartedEvent($outer));
-        $this->dispatcher->dispatch(new WorkerStartedEvent($inner));
-
-        $this->dispatcher->dispatch(new WorkerStoppedEvent($outer));
-
-        self::assertFalse(MessengerWorkers::isRunning());
     }
 
     public function testTheWorkOfAWorkerNeverJoinsTheSpanAroundIt(): void

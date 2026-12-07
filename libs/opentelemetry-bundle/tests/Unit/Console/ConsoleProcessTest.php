@@ -44,22 +44,6 @@ class ConsoleProcessTest extends TestCase
         self::assertSame(['finished step'], $collector->spanNames());
     }
 
-    public function testKeepsTheClientSpanOfAShutdownFunctionAfterAnUntracedCommandThatReturned(): void
-    {
-        [$collector, $process] = $this->runConsole('marked clientspans shutdownclient');
-
-        self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
-        self::assertEqualsCanonicalizing(['finished step', 'after command'], $collector->spanNames());
-    }
-
-    public function testKeepsTheClientSpanOfAShutdownFunctionAfterAnUntracedCommandThatCalledExit(): void
-    {
-        [$collector, $process] = $this->runConsole('marked clientspans bail shutdownclient');
-
-        self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
-        self::assertEqualsCanonicalizing(['finished step', 'after command'], $collector->spanNames());
-    }
-
     public function testExportsTheSpansWhenPhpIniSetsTheSwitchOfThePdoSpansToZero(): void
     {
         [$collector, $process] = $this->runConsole('success', iniSettings: ['KBC_OTEL_PDO_DROP_HELPER_SPANS=0']);
@@ -296,14 +280,10 @@ class ConsoleProcessTest extends TestCase
 
     public static function contribDaemonProvider(): Generator
     {
-        // the span of the run is dropped with its trace, and so is the span of contrib inside it; no run span starts in
-        // a RoadRunner worker
-        $causes = [
-            'switch off' => [['KBC_OTEL_TRACE_CLI' => 'off'], ['finished step']],
-            'RoadRunner' => [['RR_MODE' => 'jobs'], ['finished step', 'messenger:consume']],
-        ];
-        foreach ($causes as $cause => [$environment, $alone]) {
-            yield $cause . ', alone' => ['contrib daemon', $alone, $environment];
+        // no span of the run starts with the switch off and in a RoadRunner worker, so the span of contrib is the root
+        $causes = ['switch off' => ['KBC_OTEL_TRACE_CLI' => 'off'], 'RoadRunner' => ['RR_MODE' => 'jobs']];
+        foreach ($causes as $cause => $environment) {
+            yield $cause . ', alone' => ['contrib daemon', ['finished step', 'messenger:consume'], $environment];
             yield $cause . ', under a span of the process' => [
                 'contrib daemon process',
                 // the process span of this script is never ended by it, the package ends it at shutdown

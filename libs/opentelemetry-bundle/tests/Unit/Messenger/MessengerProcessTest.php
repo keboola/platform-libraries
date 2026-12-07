@@ -185,12 +185,8 @@ class MessengerProcessTest extends TestCase
             static fn(array $span): bool => $span['scope'] === 'io.opentelemetry.contrib.php.pdo',
         ));
         self::assertNotContains($command['traceId'], array_column($queries, 'traceId'));
-        // the poll that finds no table fails, and a failed poll is exported (record 0040). Every other poll
-        // query is a successful root client span of the worker, which is not
-        self::assertNotSame([], $queries);
-        foreach ($queries as $query) {
-            self::assertSame('STATUS_CODE_ERROR', $query['status']['code'] ?? null, $query['name']);
-        }
+        // every poll query is a root client span, failed or not, and none of them is exported (record 0043)
+        self::assertSame([], $queries);
     }
 
     /**

@@ -161,9 +161,8 @@ Costs:
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.
 - Secrets in the path of a request that the service received, and under query keys not listed above.
 - Attribute keys, instrumentation scope attributes, and secrets other than tokens in other resource attributes.
-- Classic and Manage tokens in the resource keys that hold a name (`service.version`, `deployment.environment`,
-  `container.image.*`, `k8s.<resource>.name` and `.uid`): a build tag has their shape (record
-  [0042](0042-image-tags-in-resource-attributes-are-no-tokens.md)).
+- Classic and Manage tokens in the resource keys that hold the name of a build or of a place, which record
+  [0042](0042-image-tags-in-resource-attributes-are-no-tokens.md) lists: a build tag has their shape.
 - Logs and metrics.
 - Span exporters other than `otlp`, `console` and `otlp/stdout`, such as those of other packages.
 - The **transaction span** of the SDK is **not supported**: `OTEL_PHP_TRANSACTION_SPAN_ENABLED` for web requests

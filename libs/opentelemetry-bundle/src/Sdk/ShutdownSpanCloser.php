@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Sdk;
 
-use Keboola\OpenTelemetryBundle\Console\UntracedCommands;
-use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
@@ -66,8 +64,6 @@ class ShutdownSpanCloser
     {
         register_shutdown_function(static function (): void {
             self::$shuttingDown = true;
-            // the work of the shutdown functions that follow is outside the command, which `exit()` left open
-            UntracedCommands::closeAll(Clock::getDefault()->now());
             // read now, because a shutdown function of the application can replace the last error
             $fatalError = self::fatalError();
             // queued again, to run after the shutdown functions that the application has registered, and still

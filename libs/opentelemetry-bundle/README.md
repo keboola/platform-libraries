@@ -353,16 +353,9 @@ worker, needs a [unit of work](#units-of-work).
   without losing messages.
 - A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
   of the transport stays out of that span too, whatever the `messenger` settings say.
-- While a worker runs, the `otlp` exporter drops the successful client spans that have no parent, such as the polls of
-  an HTTP transport and the queries of the Doctrine transport. Failed polls and everything inside a message are
-  exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)). There
-  is no switch.
-- The same holds for a console command without a root span (the list, `#[UntracedCommand]` or the switch off): the
-  successful client spans without a parent that end while it runs are dropped, such as the polls of a queue consumer
-  and the queries of a metrics job. A service gets its own spans back in such a loop by wrapping the unit of work in a
-  span of kind `INTERNAL` or `CONSUMER`, never `CLIENT`. A service that has tracing and is called from such a loop gets
-  a parent that is not exported, unless the call is inside such a span
-  ([record 0043](docs/decisions/0043-untraced-command-successful-root-client-spans-not-exported.md)).
+- A client span without a parent is never exported, in a worker too: the polls of a transport, such as the requests of
+  an HTTP transport and the queries of the Doctrine transport, are dropped, failed ones included. Everything inside a
+  message is exported ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
@@ -753,6 +746,11 @@ Add attributes to the span of a request, command or message and never rename it.
 - **Every outgoing call sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
   ([record 0005](docs/decisions/0005-trace-headers-to-external-hosts.md)).
 - The span keeps only the scheme, host and port of the URL, and no exception message ([redaction](#redaction)).
+- **A client span without a parent is never exported**, a failed one too. Wrap the work in a span of kind `INTERNAL`,
+  `CONSUMER` or `SERVER` (never `CLIENT`), so that the calls inside it are exported
+  ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)). This also drops a call that a process makes
+  outside any span, such as in a console command without a root span or in a shutdown function. The service that
+  is called still gets the context of the dropped span, so its trace has no root.
 - A service that wants no Guzzle or no PDO spans sets `OTEL_PHP_DISABLED_INSTRUMENTATIONS=guzzle`, `pdo` or
   `guzzle,pdo`. The packages stay installed.
 
@@ -761,9 +759,9 @@ Add attributes to the span of a request, command or message and never rename it.
 - `open-telemetry/opentelemetry-auto-pdo`, which the package requires, covers PDO, and with it Doctrine DBAL and ORM.
 - Composer refuses `open-telemetry/opentelemetry-auto-doctrine` next to the package.
 - The span of each execution carries the SQL, with its literals removed. The successful `PDO::prepare` and
-  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`). In a Messenger worker, the successful
-  queries that have no parent, such as the polls of the Doctrine transport, are dropped too
-  ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
+  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`). A query that has no parent
+  span, such as a poll of the Doctrine transport, is dropped too
+  ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
 
 ## Logs
 
@@ -876,7 +874,7 @@ turn those areas off and keep the others:
 | `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
 | `header` | secret request and response headers |
 | `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |
-| `token` | Keboola tokens, in the spans, the resource and the trace state. In the resource keys that hold the name of a build or of a place (`service.version`, `deployment.environment`, `container.image.*`, `k8s.<resource>.name` and `.uid`), classic and Manage tokens are not searched for, as a build tag has their shape ([record 0042](docs/decisions/0042-image-tags-in-resource-attributes-are-no-tokens.md)) |
+| `token` | Keboola tokens, in the spans, the resource and the trace state. In the resource keys that hold the name of a build or of a place, which record 0042 lists, classic and Manage tokens are not searched for, as a build tag has their shape ([record 0042](docs/decisions/0042-image-tags-in-resource-attributes-are-no-tokens.md)) |
 | `process` | the command and its arguments on the resource |
 
 - Case and spaces around the areas do not count. An unknown value, an unknown area, `on` or `off` inside a list, and
@@ -984,11 +982,10 @@ because Composer loads it with the package. Removing the package with Composer r
     outer `CONSUME` span, and its work stays visible there ([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)).
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
-  - **Polls:** no successful root client span of a worker is exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
-    That is the latency and the count of successful polls, the poll queries of the Doctrine transport, the
+  - **Polls:** no root client span of a worker is exported ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
+    That is the latency and the count of the polls, failed ones too, the poll queries of the Doctrine transport, the
     acknowledgement of a message without a trace context, and the acknowledgement of a batched message that a flush
-    outside a message settles (an idle run, after 30 s, at stop). With `messenger.enabled: false`, spans exported after
-    the worker has stopped keep their polls.
+    outside a message settles (an idle run, after 30 s, at stop).
   - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
     acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
 - **Console commands and scripts:** a command or script that is killed, or that a signal that nothing handles stops,

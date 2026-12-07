@@ -360,7 +360,8 @@ worker, needs a [unit of work](#units-of-work).
 - The same holds for a console command without a root span (the list, `#[UntracedCommand]` or the switch off): the
   successful client spans without a parent that end while it runs are dropped, such as the polls of a queue consumer
   and the queries of a metrics job. A service gets its own spans back in such a loop by wrapping the unit of work in a
-  span of kind `INTERNAL` or `CONSUMER`, never `CLIENT`
+  span of kind `INTERNAL` or `CONSUMER`, never `CLIENT`. A service that has tracing and is called from such a loop gets
+  a parent that is not exported, unless the call is inside such a span
   ([record 0043](docs/decisions/0043-untraced-command-successful-root-client-spans-not-exported.md)).
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
@@ -867,7 +868,7 @@ turn those areas off and keep the others:
 | `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
 | `header` | secret request and response headers |
 | `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |
-| `token` | Keboola tokens, in the spans, the resource and the trace state |
+| `token` | Keboola tokens, in the spans, the resource and the trace state. In the resource keys that hold the name of a build or of a place (`service.version`, `deployment.environment`, `container.image.*`, `k8s.<resource>.name` and `.uid`), classic and Manage tokens are not searched for, as a build tag has their shape ([record 0042](docs/decisions/0042-image-tags-in-resource-attributes-are-no-tokens.md)) |
 | `process` | the command and its arguments on the resource |
 
 - Case and spaces around the areas do not count. An unknown value, an unknown area, `on` or `off` inside a list, and

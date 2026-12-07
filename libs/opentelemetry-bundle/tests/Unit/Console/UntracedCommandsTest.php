@@ -65,4 +65,42 @@ class UntracedCommandsTest extends TestCase
         self::assertTrue(UntracedCommands::covers(350));
         self::assertFalse(UntracedCommands::covers(250));
     }
+
+    public function testForgetsTheRunsThatEndedBeforeATime(): void
+    {
+        UntracedCommands::started(100);
+        UntracedCommands::ended(200);
+        UntracedCommands::started(300);
+        UntracedCommands::ended(400);
+        UntracedCommands::started(500);
+
+        UntracedCommands::forgetBefore(300);
+
+        self::assertFalse(UntracedCommands::covers(150), 'a run that ended before 300');
+        self::assertTrue(UntracedCommands::covers(350), 'a run that ends after 300');
+        self::assertTrue(UntracedCommands::covers(600), 'a run that is open');
+    }
+
+    public function testForgettingKeepsTheOpenRunPaired(): void
+    {
+        UntracedCommands::started(100);
+        UntracedCommands::forgetBefore(1000);
+        UntracedCommands::ended(200);
+
+        self::assertTrue(UntracedCommands::covers(150));
+        self::assertFalse(UntracedCommands::covers(201));
+    }
+
+    public function testClosesTheOpenRunAtShutdown(): void
+    {
+        UntracedCommands::started(100);
+        UntracedCommands::started(120);
+
+        UntracedCommands::closeAll(300);
+
+        self::assertTrue(UntracedCommands::covers(300));
+        self::assertFalse(UntracedCommands::covers(301));
+        UntracedCommands::closeAll(400);
+        self::assertFalse(UntracedCommands::covers(350), 'a second call changes nothing');
+    }
 }

@@ -10,6 +10,7 @@ use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanInterface;
+use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -35,8 +36,21 @@ $tracer = Globals::tracerProvider()->getTracer('test');
 // as the instrumentations of contrib do: without the check that Context::activate() adds while assertions are on
 $activate = static fn(SpanInterface $span) => Context::storage()->attach($span->storeInContext(Context::getCurrent()));
 
+if (str_contains($scenario, 'shutdownclient')) {
+    // work after the command: a lock release, a last call
+    register_shutdown_function(static function () use ($tracer): void {
+        $tracer->spanBuilder('after command')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+    });
+}
+
 $work = static function () use ($scenario, $tracer, $activate): int {
     $tracer->spanBuilder('finished step')->startSpan()->end();
+    if (str_contains($scenario, 'clientspans')) {
+        $tracer->spanBuilder('poll')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+    }
+    if (str_contains($scenario, 'bail')) {
+        exit(0);
+    }
     if (str_contains($scenario, 'leak')) {
         $activate($tracer->spanBuilder('leaked step')->startSpan());
     }

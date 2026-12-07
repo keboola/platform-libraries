@@ -16,9 +16,10 @@ use WeakMap;
  */
 class ResourceRedactor
 {
-    // Set by the operator or the platform, and hold image tags such as `pr-test-<build number>-<sha>`, which has the
-    // shape of a Manage token.
-    private const DEPLOYMENT_KEYS = '~^(?:service\.version|deployment\.environment|k8s\.|container\.image\.)~';
+    // The keys that hold the name of a build or of a place, which has the platform or the operator set: a build tag
+    // such as `pr-test-<build number>-<sha>` has the shape of a numbered token (record 0042).
+    private const NAME_KEYS = '~^(?:service\.version|deployment\.environment(?:\.name)?'
+        . '|container\.image\.(?:name|tags?|id|repo_digests)|k8s\.[a-z_]+\.(?:name|uid))$~';
 
     /** @var WeakMap<ResourceInfo, ResourceInfo> */
     private WeakMap $redacted;
@@ -47,14 +48,14 @@ class ResourceRedactor
 
         if ($this->areas->token) {
             foreach ($kept as $key => $value) {
-                if (preg_match(self::DEPLOYMENT_KEYS, (string) $key) === 1) {
-                    continue;
-                }
+                $redact = preg_match(self::NAME_KEYS, (string) $key) === 1
+                    ? TokenRedactor::redactPrefixed(...)
+                    : TokenRedactor::redact(...);
                 if (is_string($value)) {
-                    $kept[$key] = TokenRedactor::redact($value);
+                    $kept[$key] = $redact($value);
                 } elseif (is_array($value)) {
                     $kept[$key] = array_map(
-                        static fn(mixed $item): mixed => is_string($item) ? TokenRedactor::redact($item) : $item,
+                        static fn(mixed $item): mixed => is_string($item) ? $redact($item) : $item,
                         $value,
                     );
                 }

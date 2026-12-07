@@ -34,6 +34,27 @@ final class UntracedCommands
         }
     }
 
+    /**
+     * Closes the run that is still open: a command that calls `exit()` fires no end event.
+     */
+    public static function closeAll(int $nanos): void
+    {
+        while (self::$depth > 0) {
+            self::ended($nanos);
+        }
+    }
+
+    /**
+     * Forgets the runs that ended before a time: no span that is still to be exported ended before it.
+     */
+    public static function forgetBefore(int $nanos): void
+    {
+        self::$windows = array_values(array_filter(
+            self::$windows,
+            static fn(array $window): bool => $window[1] === null || $window[1] >= $nanos,
+        ));
+    }
+
     public static function covers(int $endNanos): bool
     {
         foreach (self::$windows as [$start, $end]) {

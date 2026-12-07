@@ -23,6 +23,10 @@ requests and queries as roots.
   the export: a short command exports at the end of the process, after the command has ended, and a flag would
   already be clear.
 - A span that ends before the command starts or after it ends is kept. That includes work in a shutdown function.
+  A command that calls `exit()` fires no end event, so the first shutdown function of the package closes the run
+  that is still open, before the shutdown functions of the application.
+- The runs that ended before the oldest span of an export are forgotten: spans reach the exporter in the order in
+  which they ended, so none of them can match a run that ended earlier.
 - Failed calls, spans with a parent, and every root span of another kind stay.
 - There is no switch.
 
@@ -43,11 +47,15 @@ What is lost:
 - The latency and count of successful calls and queries that an untraced command makes outside any span of its own.
 - A call that an untraced command makes before its first command event or after the last one, such as the lock that a
   service takes around `doRun()`, is not covered: its time is outside the run.
+- The parent of a trace in another service. The instrumentation sends the context of the client span with the request
+  before the exporter drops the span, so the `SERVER` span of a service that has tracing (a call to a Keboola service,
+  not a queue or a database) has a parent that is never exported, and the trace shows no root. A service that wants the
+  trace whole wraps the call in a span of kind `INTERNAL` or `CONSUMER`.
 - A job whose span is made as a root `CLIENT` span: it must use `INTERNAL` or `CONSUMER`.
 - A failure that does not set `ERROR`.
 
-Tested: the filter with runs that have ended, are open, and are nested; a command with a nested command; a
-`RR_MODE` command; the switch off; a span that ends after the command. Not tested: a daemon under a real batch
+Tested: the filter with runs that have ended, are open, and are nested; a command that runs another one through the
+console events; a command that calls `exit()`, in a process; a `RR_MODE` command; the switch off; a span that ends after the command. Not tested: a daemon under a real batch
 processor.
 
 ## Alternatives rejected

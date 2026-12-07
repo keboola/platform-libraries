@@ -92,7 +92,8 @@ class ConsoleTracerUntracedClientSpansTest extends TestCase
         $inner = $this->workCommand('app:inner', $recorder);
         $outer = new Command('app:outer');
         $outer->setCode(function () use ($application, $recorder): int {
-            $application->find('app:inner')->run(new ArrayInput([]), new BufferedOutput());
+            // doRun() dispatches the console events: Command::run() does not
+            $application->doRun(new ArrayInput(['command' => 'app:inner']), new BufferedOutput());
             // the inner command has ended: this call still belongs to the outer one
             $recorder->span('GET', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
 

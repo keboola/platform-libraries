@@ -44,6 +44,22 @@ class ConsoleProcessTest extends TestCase
         self::assertSame(['finished step'], $collector->spanNames());
     }
 
+    public function testKeepsTheClientSpanOfAShutdownFunctionAfterAnUntracedCommandThatReturned(): void
+    {
+        [$collector, $process] = $this->runConsole('marked clientspans shutdownclient');
+
+        self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
+        self::assertEqualsCanonicalizing(['finished step', 'after command'], $collector->spanNames());
+    }
+
+    public function testKeepsTheClientSpanOfAShutdownFunctionAfterAnUntracedCommandThatCalledExit(): void
+    {
+        [$collector, $process] = $this->runConsole('marked clientspans bail shutdownclient');
+
+        self::assertSame(0, $process->exitCode, $process->output . $process->errorOutput);
+        self::assertEqualsCanonicalizing(['finished step', 'after command'], $collector->spanNames());
+    }
+
     public function testExportsTheSpansWhenPhpIniSetsTheSwitchOfThePdoSpansToZero(): void
     {
         [$collector, $process] = $this->runConsole('success', iniSettings: ['KBC_OTEL_PDO_DROP_HELPER_SPANS=0']);

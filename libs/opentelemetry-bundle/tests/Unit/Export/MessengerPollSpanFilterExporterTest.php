@@ -173,6 +173,18 @@ class MessengerPollSpanFilterExporterTest extends TestCase
         self::assertSame(['POST', 'unit'], $this->export($recorder));
     }
 
+    public function testForgetsTheRunsThatEndedBeforeTheOldestSpanOfABatch(): void
+    {
+        UntracedCommands::started(0);
+        UntracedCommands::ended(1);
+        $recorder = new SpanRecorder();
+        $recorder->span('POST', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+
+        $this->export($recorder);
+
+        self::assertFalse(UntracedCommands::covers(1), 'the run ended before every span that is still to come');
+    }
+
     public function testPassesTheResultOfTheWrappedExporterOn(): void
     {
         $exporter = new MessengerPollSpanFilterExporter(new ScriptedSpanExporter([false]));

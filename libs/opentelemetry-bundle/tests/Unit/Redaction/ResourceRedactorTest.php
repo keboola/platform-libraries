@@ -18,20 +18,24 @@ class ResourceRedactorTest extends TestCase
     private const TOKEN = '123-4567-SECRETcanary0123456789ABCDEFGHIJKLMNOPQR';
 
     /** @return Generator<string, array{string, string|list<string>}> */
-    public static function deploymentAttributeProvider(): Generator
+    public static function nameAttributeProvider(): Generator
     {
         $tag = 'pr-test-9882-' . self::SHA;
 
         yield 'service.version' => ['service.version', $tag];
+        yield 'deployment.environment' => ['deployment.environment', $tag];
         yield 'deployment.environment.name' => ['deployment.environment.name', $tag];
         yield 'k8s.pod.name' => ['k8s.pod.name', 'job-' . $tag];
-        yield 'k8s.container.image' => ['k8s.container.image', 'registry/app:' . $tag];
+        yield 'k8s.namespace.name' => ['k8s.namespace.name', 'ns-' . $tag];
+        yield 'k8s.pod.uid' => ['k8s.pod.uid', 'uid-' . $tag];
+        yield 'container.image.name' => ['container.image.name', 'registry/app:' . $tag];
         yield 'container.image.tags' => ['container.image.tags', [$tag, 'latest']];
+        yield 'container.image.id' => ['container.image.id', $tag];
     }
 
     /** @param string|list<string> $value */
-    #[DataProvider('deploymentAttributeProvider')]
-    public function testKeepsAnImageTagInDeploymentAttributes(string $key, string|array $value): void
+    #[DataProvider('nameAttributeProvider')]
+    public function testKeepsAnImageTagInTheKeysThatHoldNames(string $key, string|array $value): void
     {
         $redactor = new ResourceRedactor(RedactionAreas::all());
 
@@ -40,20 +44,77 @@ class ResourceRedactorTest extends TestCase
         self::assertSame($value, $redacted->getAttributes()->get($key));
     }
 
-    public function testRedactsATokenInOtherAttributes(): void
+    /** @return Generator<string, array{string}> */
+    public static function otherAttributeProvider(): Generator
+    {
+        yield 'service.namespace' => ['service.namespace'];
+        yield 'a longer key that starts like service.version' => ['service.versions'];
+        yield 'a sub key of service.version' => ['service.version.note'];
+        yield 'a key that starts like deployment.environment' => ['deployment.environment_token'];
+        yield 'deployment.note' => ['deployment.note'];
+        yield 'a label of a pod' => ['k8s.pod.label.token'];
+        yield 'a label of a pod called name' => ['k8s.pod.label.name'];
+        yield 'an annotation of a pod' => ['k8s.pod.annotation.note'];
+        yield 'another key of a pod' => ['k8s.pod.note'];
+        yield 'a sub key of a name' => ['k8s.pod.name.note'];
+        yield 'a key of the container image that holds no name' => ['container.image.note'];
+        yield 'custom.setting' => ['custom.setting'];
+    }
+
+    #[DataProvider('otherAttributeProvider')]
+    public function testRedactsATokenInEveryOtherKey(string $key): void
     {
         $redactor = new ResourceRedactor(RedactionAreas::all());
 
         $redacted = $redactor->redact(ResourceInfo::create(Attributes::create([
-            'service.version' => 'v1',
-            'deployment.note' => self::TOKEN,
-            'custom.setting' => 'url https://x.test/?t=' . self::TOKEN,
+            $key => 'a ' . self::TOKEN . ' b',
+        ])));
+
+        self::assertSame('a [redacted] b', $redacted->getAttributes()->get($key));
+    }
+
+    public static function prefixedTokenProvider(): Generator
+    {
+        yield 'service.version' => ['service.version'];
+        yield 'deployment.environment.name' => ['deployment.environment.name'];
+        yield 'k8s.pod.name' => ['k8s.pod.name'];
+        yield 'container.image.name' => ['container.image.name'];
+    }
+
+    #[DataProvider('prefixedTokenProvider')]
+    public function testRedactsAPrefixedTokenInTheKeysThatHoldNames(string $key): void
+    {
+        $redactor = new ResourceRedactor(RedactionAreas::all());
+
+        $redacted = $redactor->redact(ResourceInfo::create(Attributes::create([
+            $key => 'v kbc_at_SECRET-CANARY_x w',
+        ])));
+
+        self::assertSame('v [redacted] w', $redacted->getAttributes()->get($key));
+    }
+
+    public function testRedactsAPrefixedTokenInAListOfTags(): void
+    {
+        $redactor = new ResourceRedactor(RedactionAreas::all());
+
+        $redacted = $redactor->redact(ResourceInfo::create(Attributes::create([
+            'container.image.tags' => ['kbc_at_SECRET-CANARY', 'pr-test-9882-' . self::SHA],
+        ])));
+
+        self::assertSame(
+            ['[redacted]', 'pr-test-9882-' . self::SHA],
+            $redacted->getAttributes()->get('container.image.tags'),
+        );
+    }
+
+    public function testRedactsATokenInAListOfAnotherKey(): void
+    {
+        $redactor = new ResourceRedactor(RedactionAreas::all());
+
+        $redacted = $redactor->redact(ResourceInfo::create(Attributes::create([
             'custom.list' => ['a', self::TOKEN],
         ])));
 
-        self::assertSame('v1', $redacted->getAttributes()->get('service.version'));
-        self::assertSame('[redacted]', $redacted->getAttributes()->get('deployment.note'));
-        self::assertSame('url https://x.test/?t=[redacted]', $redacted->getAttributes()->get('custom.setting'));
         self::assertSame(['a', '[redacted]'], $redacted->getAttributes()->get('custom.list'));
     }
 }

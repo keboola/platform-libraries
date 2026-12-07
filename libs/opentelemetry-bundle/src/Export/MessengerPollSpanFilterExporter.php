@@ -36,12 +36,18 @@ class MessengerPollSpanFilterExporter implements SpanExporterInterface
         $isWorker = MessengerWorkers::isRunning();
         $kept = [];
         $isDropped = false;
+        $oldest = null;
         foreach ($batch as $span) {
+            $oldest = min($oldest ?? PHP_INT_MAX, $span->getEndEpochNanos());
             if ($this->isSuccessfulRootClientSpan($span) && ($isWorker || $this->endedInUntracedCommand($span))) {
                 $isDropped = true;
             } else {
                 $kept[] = $span;
             }
+        }
+        if ($oldest !== null) {
+            // spans reach the exporter in the order in which they ended
+            UntracedCommands::forgetBefore($oldest);
         }
         if ($isDropped && $kept === []) {
             return new CompletedFuture(true);

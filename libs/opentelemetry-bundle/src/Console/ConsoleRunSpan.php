@@ -52,8 +52,11 @@ final class ConsoleRunSpan
                 );
             },
         );
-        hook(Application::class, 'doRunCommand', pre: static function (): void {
-            self::commandIsNext();
+        hook(Application::class, 'doRunCommand', pre: static function ($application, $params): void {
+            $command = is_array($params) ? ($params[0] ?? null) : null;
+            if ($command instanceof Command) {
+                self::commandIsNext($command);
+            }
         });
         hook(
             Command::class,
@@ -112,14 +115,15 @@ final class ConsoleRunSpan
 
     /**
      * The application is about to run the command that was asked for. Only that command can decide the span of the
-     * run: a command that the application runs before it, in its own doRun(), never passes through here, and is part of
-     * the run of the command that follows.
+     * run: a command that is run by anything else, in doRun(), in an override of doRunCommand(), in a listener of the
+     * command event, or by another application, is part of the run of the command that follows. The innermost run() is
+     * the one that doRunCommand() belongs to, and a run() that starts under the span of another has no span of its own.
      */
-    private static function commandIsNext(): void
+    private static function commandIsNext(Command $command): void
     {
-        $run = self::unclaimed();
-        if ($run !== null) {
-            $run->isCommandNext = true;
+        $run = self::$runs === [] ? null : self::$runs[array_key_last(self::$runs)];
+        if ($run !== null && !$run->isClaimed && !$run->isFinished) {
+            $run->nextCommand = $command;
         }
     }
 
@@ -131,7 +135,7 @@ final class ConsoleRunSpan
     private static function commandStarted(Command $command): void
     {
         $run = self::unclaimed();
-        if ($run === null || !$run->isCommandNext) {
+        if ($run === null || $run->nextCommand !== $command) {
             return;
         }
 
@@ -155,6 +159,10 @@ final class ConsoleRunSpan
     private static function commandEnded(Command $command, ?int $exitCode, ?Throwable $exception): void
     {
         foreach (self::$runs as $run) {
+            if ($run !== null && $run->runningCommand === $command) {
+                // what a listener does after the command and renders is not the render of a command that handled it
+                $run->isCommandRunning = false;
+            }
             if ($run === null || $run->isFinished || $run->bareCommand !== $command) {
                 continue;
             }
@@ -267,6 +275,10 @@ final class ConsoleRunSpan
             } else {
                 $run->drop();
             }
+            // the traces of the runs that were dropped inside this one are newer in the registry than this one
+            if ($run->isDropped) {
+                $run->drop();
+            }
         } catch (Throwable) {
             // tracing is best effort
         } finally {
@@ -306,7 +318,8 @@ final class ConsoleRunSpan
     {
         $code = $error->getCode();
 
-        return is_numeric($code) && (int) $code > 0 ? (int) $code : 1;
+        // the code that Symfony gives to exit()
+        return is_numeric($code) && (int) $code > 0 ? min((int) $code, 255) : 1;
     }
 
     private static function rendered(Throwable $error): void

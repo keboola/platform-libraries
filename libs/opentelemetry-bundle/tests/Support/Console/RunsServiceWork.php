@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Support\Console;
 
 use Closure;
 use RuntimeException;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -20,6 +21,21 @@ trait RunsServiceWork
     public ?int $lateCode = null;
     /** what the application runs in doRun(), before the command that was asked for */
     public ?Closure $beforeCommand = null;
+    /** what the application runs in doRunCommand(), before the command that was asked for */
+    public ?Closure $beforeRunCommand = null;
+    /** what the application does after the command, in doRun() */
+    public ?Closure $afterCommand = null;
+    /** the code of the exception of a failed release of the lock */
+    public int $releaseCode = 0;
+
+    protected function doRunCommand(Command $command, InputInterface $input, OutputInterface $output): int
+    {
+        if ($this->beforeRunCommand !== null && $command->getName() === 'app:report') {
+            ($this->beforeRunCommand)();
+        }
+
+        return parent::doRunCommand($command, $input, $output);
+    }
 
     public function doRun(InputInterface $input, OutputInterface $output): int
     {
@@ -35,8 +51,11 @@ trait RunsServiceWork
         } finally {
             ServiceApplication::query('lock release');
         }
+        if ($this->afterCommand !== null) {
+            ($this->afterCommand)();
+        }
         if ($this->isReleaseFailing) {
-            throw new RuntimeException('lock release failed');
+            throw new RuntimeException('lock release failed', $this->releaseCode);
         }
 
         return $this->lateCode ?? $exitCode;

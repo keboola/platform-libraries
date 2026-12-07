@@ -28,10 +28,12 @@ The work cannot be moved into the command: the service owns `doRun()`.
   - an exception that the application renders after the command, such as a failed release of a lock;
   - a code that `run()` returns and is not 0 (`Exit code N`);
   - with auto exit, after a rendered exception, the root gets the code that Symfony then uses: the code of the
-    exception when it is a number above 0, else 1.
+    exception when it is a number above 0 (at most 255), else 1.
 
   A command that prints an error that it handled itself, with `renderThrowable()`, does not fail the root: the package
-  counts a render only while no command of the run is under way. Each exception is recorded once on the root, the one
+  counts a render only while the `run()` of the command is not under way. A listener that throws after that `run()`,
+  such as one of the error event or one of the end of the command above the tracer, is counted.
+  Each exception is recorded once on the root, the one
   of the command and, when a listener replaces it, the replacement.
 - **An untraced command** (the list `console.untraced_commands` or `#[UntracedCommand]`): at
   the event the tracer records the trace id of the span in `DroppedTraces`, and the `otlp` exporter drops every span
@@ -48,21 +50,29 @@ The work cannot be moved into the command: the service owns `doRun()`.
   spans are exported. A cap is simpler than forgetting at the export, which only the `otlp` factory could do, and it
   keeps a trace that a late span still belongs to: a span that is still open when `run()` ends, and ends after a
   flush, is dropped too. The limit is more than the 2048 spans that the batch processor holds by default, so no trace
-  is forgotten while a span of it waits for the export. A span of a trace that is 4096 drops old is not dropped.
+  is forgotten while a span of it waits for the export; that assumes `OTEL_BSP_MAX_QUEUE_SIZE` and
+  `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` are at most 4096. A span of a trace that is 4096 drops old is not dropped. A run
+  that was dropped adds its trace again when it ends, so that the runs that it made in the meantime, such as a daemon
+  that runs untraced commands with `run()`, do not push it out before its last spans.
 - **A command that runs another command with `run()`:** each `run()` that starts under no valid span has a span of its
   own, and the tracer takes the span of the run that no command has taken, whatever the commands before it did. So a
   traced command that an untraced one runs gets its own root, and a listener that throws at the end of a command does
   not drop the next one.
 - **A bare console application** is one where nothing takes over the span: a plain `Application` without the bundle's
   event subscriber, a `SingleCommandApplication`, a script that uses a vendor tool. The package finds it with two
-  hooks: one on `Application::doRunCommand()` marks the run, and one on `Command::run()` acts on the first command
-  that runs after the mark, when the span is not taken yet. The tracer takes the span at the command event, which
-  comes inside `doRunCommand()`, so with the tracer the span is taken before the command runs. **Only the command that
-  `doRunCommand()` runs decides the bare path.** A command that the application runs before it, in its own `doRun()`
-  with `run()` or `find()->run()`, never passes through `doRunCommand()`: it is part of the run of the command that
-  follows, whatever the application is. So the helper is a child of the root of the real command, and it is dropped
-  with an untraced real command, for a plain application, a kernel application and a helper that the application
-  made and did not add to itself. **A bare application is untraced unless `KBC_OTEL_TRACE_CLI` is `on`.** Untraced,
+  hooks: one on `Application::doRunCommand()` names the command that the application is about to run, and one on
+  `Command::run()` acts on that command, when the span is not taken yet. The tracer takes the span at the command
+  event, which comes inside `doRunCommand()`, so with the tracer the span is taken before the command runs. **Only the
+  command that the `doRunCommand()` of the run gets decides the bare path.** The hook marks the command of the
+  innermost `run()` that has a span of its own, and the bare path acts on that command and no other. A command that
+  anything else runs is part of the run of the command that follows, whatever the application is: one that the
+  application runs in its own `doRun()` with `run()` or `find()->run()`, one that an override of `doRunCommand()` or
+  a listener of the command event above the tracer runs before the command, and one that another application runs
+  with its `run()`. So the helper is a child of the root of the real command, and it is dropped with an untraced real
+  command, for a plain application, a kernel application and a helper that the application made and did not add to
+  itself. By design, a helper that the application runs with `doRunCommand()` itself is the command of the run: its
+  command passes through the hook, as the one that was asked for does. A kernel application that does so loses the
+  real command, which is contrived. **A bare application is untraced unless `KBC_OTEL_TRACE_CLI` is `on`.** Untraced,
   the hook drops the trace and runs the command in a context without a span, as the tracer does for an untraced
   kernel command. With the switch on, the hook names the span after the command (`console command` without a name)
   and puts the exit code, the exception and the status on it, as the tracer does for a kernel command; the span stays

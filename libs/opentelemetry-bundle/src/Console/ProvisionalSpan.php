@@ -22,9 +22,11 @@ final class ProvisionalSpan
     public bool $hasError = false;
     public bool $isFinished = false;
     public bool $isDropped = false;
-    /** whether the application is about to run the command that was asked for, which decides the span of the run */
-    public bool $isCommandNext = false;
-    /** whether the command of the console tracer, whose root this span is, is under way */
+    /** the command that the application is about to run with doRunCommand(), which decides the span of the run */
+    public ?Command $nextCommand = null;
+    /** the command of the console tracer whose root this span is */
+    public ?Command $runningCommand = null;
+    /** whether that command is in its run(): a render during it is of an error that the command handled */
     public bool $isCommandRunning = false;
     /** the exception that the console tracer recorded on the span */
     public ?Throwable $recorded = null;

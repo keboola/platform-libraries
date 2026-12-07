@@ -69,8 +69,7 @@ class ConsoleTracer implements EventSubscriberInterface
             ConsoleEvents::ERROR => ['onError', 1024],
             // before a listener can end the process
             ConsoleEvents::SIGNAL => ['onSignal', 1024],
-            // the first listener of the end of the command, which another listener can end with an exception
-            ConsoleEvents::TERMINATE => [['onTerminateStart', 1024], ['onTerminate', -1024]],
+            ConsoleEvents::TERMINATE => ['onTerminate', -1024],
         ];
     }
 
@@ -105,15 +104,6 @@ class ConsoleTracer implements EventSubscriberInterface
             && $this->isRunning($event->getCommand())
         ) {
             $this->fail($event->getHandlingSignal());
-        }
-    }
-
-    public function onTerminateStart(ConsoleTerminateEvent $event): void
-    {
-        foreach ($this->running as $traced) {
-            if ($traced->run !== null && $traced->command === $event->getCommand()) {
-                $traced->run->isCommandRunning = false;
-            }
         }
     }
 
@@ -208,6 +198,7 @@ class ConsoleTracer implements EventSubscriberInterface
         } elseif ($provisional !== null) {
             $provisional->span->updateName($name);
             $provisional->isCommandRunning = true;
+            $provisional->runningCommand = $command;
 
             return new TracedCommand($command, $provisional->span, true, null, false, $provisional);
         }

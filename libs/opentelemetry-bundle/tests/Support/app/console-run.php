@@ -7,6 +7,7 @@ declare(strict_types=1);
 require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
+use Keboola\OpenTelemetryBundle\Console\DroppedTraces;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\KernelServiceApplication;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\ServiceApplication;
@@ -117,6 +118,15 @@ if ($isKernelApplication) {
 $application->isLockHeld = str_contains($scenario, 'locked');
 $application->isReleaseFailing = str_contains($scenario, 'releasefails');
 $application->lateCode = str_contains($scenario, 'latecode') ? 2 : null;
+$application->releaseCode = match (true) {
+    str_contains($scenario, 'code300') => 300,
+    str_contains($scenario, 'code3') => 3,
+    default => 0,
+};
+if (str_contains($scenario, 'afterwork')) {
+    // work of the service after the command, which has no client call in it
+    $application->afterCommand = static fn() => $internal('after work');
+}
 // a command that the application runs itself before the one that was asked for
 $check = new Command('app:check');
 $check->setCode(static function () use ($unit): int {
@@ -130,7 +140,34 @@ if (str_contains($scenario, 'precommand')) {
         ? static fn(): int => $check->run(new ArrayInput([]), new NullOutput())
         : static fn(): int => $application->find('app:check')->run(new ArrayInput([]), new NullOutput());
 }
+$runCheck = static fn(): int => $application->find('app:check')->run(new ArrayInput([]), new NullOutput());
+if (str_contains($scenario, 'override')) {
+    // a service that does work before each command in its own doRunCommand()
+    $application->beforeRunCommand = $runCheck;
+}
+if (str_contains($scenario, 'viaapp')) {
+    // a helper that is a command of another application, which runs it with run()
+    $helperApplication = new Application();
+    $helperApplication->setAutoExit(false);
+    $helperApplication->addCommands([$check]);
+    $application->beforeCommand = static fn(): int => $helperApplication->run(
+        new ArrayInput(['command' => 'app:check']),
+        new NullOutput(),
+    );
+}
 $inner = null;
+if (str_contains($scenario, 'evict')) {
+    // a daemon that runs untraced commands one after another with the same application
+    $inner = new MarkedCommand('app:inner');
+    $inner->setCode(static fn(): int => 0);
+    $command->setCode(static function () use ($application): int {
+        for ($i = 0; $i < DroppedTraces::LIMIT + 10; $i++) {
+            $application->run(new ArrayInput(['command' => 'app:inner']), new NullOutput());
+        }
+
+        return 0;
+    });
+}
 if (str_contains($scenario, 'nested')) {  // also nestedfind
     $inner = new Command('app:inner');
     $inner->setCode(static function () use ($unit): int {
@@ -153,6 +190,27 @@ if (str_contains($scenario, 'nested')) {  // also nestedfind
 $dispatcher = new EventDispatcher();
 if (!str_contains($scenario, 'notracer') && !$isKernelApplication) {
     $dispatcher->addSubscriber(new ConsoleTracer(Globals::tracerProvider()));
+}
+if (str_contains($scenario, 'termhigh')) {
+    // a listener that fails before the console tracer sees the end of the command
+    $dispatcher->addListener(ConsoleEvents::TERMINATE, static function (): void {
+        throw new RuntimeException('terminate listener failed');
+    }, 2000);
+}
+if (str_contains($scenario, 'errorthrows')) {
+    $dispatcher->addListener(ConsoleEvents::ERROR, static function (): void {
+        throw new LogicException('error listener failed');
+    });
+}
+if (str_contains($scenario, 'cmdlistener')) {
+    // a listener of the command event that runs before the console tracer
+    $isHelperDone = false;
+    $dispatcher->addListener(ConsoleEvents::COMMAND, static function () use (&$isHelperDone, $runCheck): void {
+        if (!$isHelperDone) {
+            $isHelperDone = true;
+            $runCheck();
+        }
+    }, 2000);
 }
 $application->setDispatcher($dispatcher);
 $application->setAutoExit(str_contains($scenario, 'autoexit'));

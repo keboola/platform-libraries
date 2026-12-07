@@ -391,9 +391,10 @@ ends are ERROR too.
 the command is known. Two limits: the boot of the kernel before `run()` is not covered, and for a command without a
 root span the span of the run is dropped with everything in it. A run with no COMMAND event, e.g. `--version` or an
 unknown command, is dropped unless it ends with an error; `list` and `help` are ordinary commands. A bare console application, one without the console tracer of this bundle (a plain `Application`, a
-`SingleCommandApplication`), is untraced unless `KBC_OTEL_TRACE_CLI=on`. A command that your own `doRun()` runs before
-the command that was asked for is part of the run of that command, in any application. A value that your own `doRun()`
-puts into the OpenTelemetry context is not seen by an untraced command or a bare one.
+`SingleCommandApplication`), is untraced unless `KBC_OTEL_TRACE_CLI=on`. A command that your own code runs before
+the command that was asked for (in `doRun()`, in an override of `doRunCommand()`, in a listener of the command event,
+or with the `run()` of another application) is part of the run of that command, in any application. A value that your
+own `doRun()` puts into the OpenTelemetry context is not seen by an untraced command or a bare one.
 
 **Which commands get a root span** is decided by the setting `console.untraced_commands` and the switch
 `KBC_OTEL_TRACE_CLI`. The switch wins:

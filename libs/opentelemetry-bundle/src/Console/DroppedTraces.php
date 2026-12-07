@@ -24,6 +24,8 @@ final class DroppedTraces
 
     public static function add(string $traceId): void
     {
+        // a trace that is added again is the newest
+        unset(self::$traceIds[$traceId]);
         self::$traceIds[$traceId] = true;
         if (count(self::$traceIds) > self::LIMIT) {
             unset(self::$traceIds[array_key_first(self::$traceIds)]);

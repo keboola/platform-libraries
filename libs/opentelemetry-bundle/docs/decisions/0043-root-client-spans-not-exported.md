@@ -48,10 +48,12 @@ What is lost:
   before the exporter drops the span, so the `SERVER` span of a service that has tracing has a parent that is never
   exported, and the trace shows no root. This is a known gap. A fix has to decide at the start of the span, which the
   exporter cannot do. A service that wants the trace whole wraps the call in a span of the kinds above.
-- `#[WithSpan]` and `Spans::traceMethod()` spans of kind `CLIENT` that have no parent.
+- `#[WithSpan]` and `Spans::traceMethod()` spans of kind `CLIENT` that have no parent. The filter looks at the span
+  itself, so the spans inside it are exported, with a parent that never arrives; the context of a `PRODUCER` span
+  inside also goes to the consumer. The instrumentations of the package do not make such a tree.
 
 Tested: the filter for a root client span that succeeded and that failed, for one with a local and a remote parent,
-and for root spans of every other kind; a web request with a call inside it and one after it; a Messenger worker; a
+and for root spans of every other kind; a simulated web request, with a hand-made `SERVER` span, with a call inside it and one after it; a Messenger worker; a
 console command that is traced, in the list, with the switch off, run by RoadRunner, and run by another command. Not
 tested: a daemon under a real batch processor, and the effect on a collector or a backend.
 
@@ -59,7 +61,7 @@ tested: a daemon under a real batch processor, and the effect on a collector or 
 
 - **Only the successful root client spans (record 0040, extended to untraced commands):** needs process state and
   a time window, because a short command exports after it ended, and leaves the failed ones as orphans.
-- **A switch from the start:** nobody asked for the orphans, and records 0040 and 0023 have none either.
+- **A switch:** record 0040 had none, and the user decided that the rule has none either.
 - **Dropping the span when it starts, so no context is sent:** it needs a sampler or a processor that knows the parent
   at the start. Not done here; a separate investigation looks at it.
 - **A root span of its own around every untraced command:** one trace that never ends for a daemon, the reason for
@@ -67,4 +69,4 @@ tested: a daemon under a real batch processor, and the effect on a collector or 
 
 ## Date
 
-2026-12-08
+2026-12-07

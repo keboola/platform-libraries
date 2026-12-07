@@ -868,7 +868,7 @@ turn those areas off and keep the others:
 | `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
 | `header` | secret request and response headers |
 | `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |
-| `token` | Keboola tokens, in the spans, the resource and the trace state. In the resource keys that hold the name of a build or of a place (`service.version`, `deployment.environment`, `container.image.*`, `k8s.<resource>.name` and `.uid`), classic and Manage tokens are not searched for, as a build tag has their shape ([record 0042](docs/decisions/0042-image-tags-in-resource-attributes-are-no-tokens.md)) |
+| `token` | Keboola tokens, in the spans, the resource and the trace state. In the resource keys that hold the name of a build or of a place, which record 0042 lists, classic and Manage tokens are not searched for, as a build tag has their shape ([record 0042](docs/decisions/0042-image-tags-in-resource-attributes-are-no-tokens.md)) |
 | `process` | the command and its arguments on the resource |
 
 - Case and spaces around the areas do not count. An unknown value, an unknown area, `on` or `off` inside a list, and

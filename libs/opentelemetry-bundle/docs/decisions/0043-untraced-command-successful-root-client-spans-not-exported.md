@@ -22,9 +22,11 @@ requests and queries as roots.
   The filter compares the end time of a span with these runs. It does not ask whether a command runs at the time of
   the export: a short command exports at the end of the process, after the command has ended, and a flag would
   already be clear.
-- A span that ends before the command starts or after it ends is kept. That includes work in a shutdown function.
-  A command that calls `exit()` fires no end event, so the first shutdown function of the package closes the run
-  that is still open, before the shutdown functions of the application.
+- A span that ends before the command starts or after it ends is kept. That includes work in a shutdown function,
+  unless the code sets the end time of a span: such a span is kept or dropped by that time, not by the moment when it
+  ended. A command that calls `exit()` fires no end event, so the first shutdown function of the package closes the
+  run that is still open, before the shutdown functions that the application registers after Composer loads the
+  package.
 - The runs that ended before the oldest span of an export are forgotten: spans reach the exporter in the order in
   which they ended, so none of them can match a run that ended earlier.
 - Failed calls, spans with a parent, and every root span of another kind stay.
@@ -55,8 +57,8 @@ What is lost:
 - A failure that does not set `ERROR`.
 
 Tested: the filter with runs that have ended, are open, and are nested; a command that runs another one through the
-console events; a command that calls `exit()`, in a process; a `RR_MODE` command; the switch off; a span that ends after the command. Not tested: a daemon under a real batch
-processor.
+console events; a command that calls `exit()`, in a process; a `RR_MODE` command; the switch off; a span that ends
+after the command. Not tested: a daemon under a real batch processor.
 
 ## Alternatives rejected
 

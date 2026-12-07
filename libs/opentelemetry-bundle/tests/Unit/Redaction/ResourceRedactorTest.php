@@ -51,6 +51,7 @@ class ResourceRedactorTest extends TestCase
         yield 'a longer key that starts like service.version' => ['service.versions'];
         yield 'a sub key of service.version' => ['service.version.note'];
         yield 'a key that starts like deployment.environment' => ['deployment.environment_token'];
+        yield 'a sub key of deployment.environment' => ['deployment.environment.note'];
         yield 'deployment.note' => ['deployment.note'];
         yield 'a label of a pod' => ['k8s.pod.label.token'];
         yield 'a label of a pod called name' => ['k8s.pod.label.name'];

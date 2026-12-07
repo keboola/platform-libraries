@@ -7,8 +7,10 @@ declare(strict_types=1);
 require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\KernelServiceApplication;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\ServiceApplication;
+use Keboola\OpenTelemetryBundle\Tests\Unit\Console\ConsoleTestKernel;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -19,6 +21,7 @@ use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\SingleCommandApplication;
 use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Filesystem\Filesystem;
 
 $scenario = (string) getenv('TEST_SCENARIO');
 if (str_contains($scenario, 'contrib')) {
@@ -84,7 +87,25 @@ if (str_contains($scenario, 'single')) {
 $command = str_contains($scenario, 'untraced') ? new MarkedCommand('app:report') : new Command('app:report');
 $command->setCode($work);
 
-$application = new ServiceApplication(str_contains($scenario, 'locked'), str_contains($scenario, 'releasefails'));
+$isKernelApplication = str_contains($scenario, 'kernelapp');
+if ($isKernelApplication) {
+    // an application of FrameworkBundle, whose event dispatcher is the one of the container
+    $directory = sys_get_temp_dir() . '/' . uniqid('otel-bundle-run-', true);
+    (new Filesystem())->mkdir($directory);
+    register_shutdown_function(static fn() => (new Filesystem())->remove($directory));
+    $kernel = new ConsoleTestKernel(['app_name' => 'my-app'], $directory);
+    $kernel->boot();
+    $application = new KernelServiceApplication($kernel, str_contains($scenario, 'precommand'));
+} else {
+    $application = new ServiceApplication(str_contains($scenario, 'locked'), str_contains($scenario, 'releasefails'));
+}
+// a command that the application runs itself before the one that was asked for
+$check = new Command('app:check');
+$check->setCode(static function () use ($unit): int {
+    $unit('check work');
+
+    return 0;
+});
 $inner = null;
 if (str_contains($scenario, 'nested')) {  // also nestedfind
     $inner = new Command('app:inner');
@@ -106,12 +127,12 @@ if (str_contains($scenario, 'nested')) {  // also nestedfind
 }
 
 $dispatcher = new EventDispatcher();
-if (!str_contains($scenario, 'notracer')) {
+if (!str_contains($scenario, 'notracer') && !$isKernelApplication) {
     $dispatcher->addSubscriber(new ConsoleTracer(Globals::tracerProvider()));
 }
 $application->setDispatcher($dispatcher);
 $application->setAutoExit(str_contains($scenario, 'autoexit'));
-$application->addCommands(array_filter([$command, $inner]));
+$application->addCommands(array_filter([$command, $inner, $check]));
 
 // the version option ends doRun() before a command is chosen
 $input = match (true) {

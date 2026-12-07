@@ -10,6 +10,7 @@ use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use Symfony\Bundle\FrameworkBundle\Console\Application as FrameworkApplication;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\SingleCommandApplication;
@@ -107,13 +108,14 @@ final class ConsoleRunSpan
 
     /**
      * The first command that runs while nothing took over the span: the application has no console tracer, so it is
-     * untraced unless the switch is on. The tracer takes the span at the command event, which comes before run() of
-     * the command, so a command that an application runs before that event gets here as well.
+     * untraced unless the switch is on. An application of FrameworkBundle always has the tracer, which takes the span
+     * at the command event; a command that it runs before that event, in its own doRun(), is part of the run of the
+     * command that follows, so it leaves the span to the tracer.
      */
     private static function commandStarted(Command $command): void
     {
         $run = self::unclaimed();
-        if ($run === null) {
+        if ($run === null || $command->getApplication() instanceof FrameworkApplication) {
             return;
         }
 

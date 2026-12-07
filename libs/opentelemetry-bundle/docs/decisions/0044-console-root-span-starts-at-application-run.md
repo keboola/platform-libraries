@@ -41,9 +41,13 @@ The work cannot be moved into the command: the service owns `doRun()`.
   traced command that an untraced one runs gets its own root, and a listener that throws at the end of a command does
   not drop the next one.
 - **A bare console application** is one where nothing takes over the span: a plain `Application` without the bundle's
-  event subscriber, a `SingleCommandApplication`, a script that uses a vendor tool. A hook on `Command::run()` finds it:
-  a kernel application has the tracer take the span over at the command event, which comes before `run()`, and a
-  command that another command runs finds the span taken. **A bare application is untraced unless `KBC_OTEL_TRACE_CLI`
+  event subscriber, a `SingleCommandApplication`, a script that uses a vendor tool. A hook on `Command::run()` finds it,
+  when the span is not taken yet. A command that another command runs finds it taken. **An application of
+  `Symfony\Bundle\FrameworkBundle\Console\Application` never takes this path:** it has the tracer, which takes the span
+  at the command event. A command that such an application runs in its own `doRun()`, before that event, is part of the
+  run of the command that follows: the hook leaves the span to the tracer, so the helper is a child of the root of
+  the real command, and it is dropped with an untraced real command. FrameworkBundle is optional: the test is an
+  `instanceof`, which is false and loads nothing when the class does not exist. **A bare application is untraced unless `KBC_OTEL_TRACE_CLI`
   is `on`.** Untraced, the hook drops the trace and runs the command in a context without a span, as the tracer does
   for an untraced kernel command. With the switch on, the hook names the span after the command (`console command`
   without a name) and puts the exit code, the exception and the status on it, as the tracer does for a kernel
@@ -97,6 +101,8 @@ What is lost or not covered:
 - A run that ends with `exit()` inside `run()` without a rendered exception gives the package no exit code. A service
   that returns a non-zero code from its own `doRun()` without an exception and with auto exit is dropped when it has
   no command.
+- A kernel application where nothing takes the span, because no event dispatcher of the bundle is set, is dropped at
+  the end of `run()` unless it ends with an error, with the switch on as well.
 - The `Command::run()` hook runs for every command of a process whose span nobody took over. A tool that embeds
   Symfony Console and sets no `KBC_OTEL_TRACE_CLI=on` is untraced, whatever its commands do.
 - The span of an untraced daemon stays open for the life of the process. It holds no data of the daemon, and it ends

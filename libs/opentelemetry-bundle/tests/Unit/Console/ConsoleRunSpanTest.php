@@ -486,6 +486,39 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame(['exception'], $spans['app:report']['eventNames']);
     }
 
+    public function testMakesACommandThatAKernelApplicationRunsFirstPartOfTheRealCommand(): void
+    {
+        [$collector, $process] = $this->runApp('kernelapp precommand');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['app:report', 'lock acquire', 'check work', 'command work', 'lock release'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['app:report'], self::rootNames($spans));
+        self::assertCount(1, array_unique(array_column($spans, 'traceId')));
+        $byName = array_column($spans, null, 'name');
+        self::assertSame($byName['app:report']['spanId'], $byName['check work']['parent']);
+        self::assertSame('0', $byName['app:report']['attributes']['process.exit.code']);
+    }
+
+    public function testDropsTheCommandThatAKernelApplicationRunsFirstWithAnUntracedCommand(): void
+    {
+        [$collector, $process] = $this->runApp('kernelapp precommand untraced');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testTracesAKernelApplicationWithoutAFirstCommand(): void
+    {
+        [$collector, $process] = $this->runApp('kernelapp');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame(['app:report'], self::rootNames($collector->spans()));
+    }
+
     public function testEndsTheRootWhenRunEnds(): void
     {
         [$collector, $process] = $this->runApp('');

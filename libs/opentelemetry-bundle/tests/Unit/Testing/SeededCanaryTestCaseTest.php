@@ -33,7 +33,7 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
 
         self::assertSame(0, $run->exitCode, $run->errorOutput);
         self::assertSame('done', $run->output);
-        self::assertSame(['probe span'], $this->exportedSpanNames());
+        self::assertEqualsCanonicalizing(['probe span', 'probe unit'], $this->exportedSpanNames());
         $this->assertNoCanaryExported();
     }
 
@@ -75,7 +75,7 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         $run = $this->probe('url', $this->canary('php.ini'), [], ['-d', 'KBC_OTEL_REDACTION=' . $value]);
 
         self::assertSame(0, $run->exitCode, $run->errorOutput);
-        self::assertSame(['probe span'], $this->exportedSpanNames());
+        self::assertEqualsCanonicalizing(['probe span', 'probe unit'], $this->exportedSpanNames());
         $this->assertNoCanaryExported();
     }
 
@@ -135,7 +135,7 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
             'OTEL_EXPORTER_OTLP_COMPRESSION' => 'gzip',
         ]);
 
-        self::assertSame(['probe span'], $this->exportedSpanNames());
+        self::assertEqualsCanonicalizing(['probe span', 'probe unit'], $this->exportedSpanNames());
         self::assertStringContainsString(
             '"resource" was exported to /v1/traces',
             $this->failureOf(fn() => $this->assertNoCanaryExported()),
@@ -272,7 +272,7 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
             putenv('PROBE_PLACE');
         }
 
-        self::assertSame(['probe span'], $this->exportedSpanNames());
+        self::assertEqualsCanonicalizing(['probe span', 'probe unit'], $this->exportedSpanNames());
     }
 
     public function testTheProcessExportsWhenTheTestsRunAsAComposerScript(): void
@@ -286,7 +286,7 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
             putenv($before === false ? 'COMPOSER_DEV_MODE' : 'COMPOSER_DEV_MODE=' . $before);
         }
 
-        self::assertSame(['probe span'], $this->exportedSpanNames());
+        self::assertEqualsCanonicalizing(['probe span', 'probe unit'], $this->exportedSpanNames());
     }
 
     public function testTheProcessGetsNoOtelSettingOfTheEnvironmentOfTheTest(): void

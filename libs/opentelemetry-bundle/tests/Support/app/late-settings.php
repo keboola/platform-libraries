@@ -9,6 +9,7 @@ require $argv[1];
 
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\Context\Context;
 use OpenTelemetry\SDK\Trace\TracerProviderInterface;
 use Symfony\Component\Dotenv\Dotenv;
 
@@ -24,11 +25,14 @@ if ($putenv !== '') {
     putenv($putenv);
 }
 
+$unit = Globals::tracerProvider()->getTracer('probe')->spanBuilder('probe unit')->startSpan();
 $span = Globals::tracerProvider()->getTracer('probe')->spanBuilder('probe span')
     ->setSpanKind(SpanKind::KIND_CLIENT)
+    ->setParent($unit->storeInContext(Context::getRoot()))
     ->startSpan();
 $span->setAttribute('url.full', 'https://api.example.com/hooks/' . getenv('PROBE_SECRET'));
 $span->end();
+$unit->end();
 $tracerProvider = Globals::tracerProvider();
 assert($tracerProvider instanceof TracerProviderInterface);
 $tracerProvider->forceFlush();

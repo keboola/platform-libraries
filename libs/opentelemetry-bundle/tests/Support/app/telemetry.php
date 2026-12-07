@@ -54,10 +54,15 @@ for ($i = 0; $i < 600; $i++) {
 }
 $result['requestsDuringWork'] = $requests();
 
+// the package does not export a client span that no other span surrounds
+$unit = $tracer->spanBuilder('unit')->startSpan();
+$unitScope = $unit->storeInContext(Context::getCurrent())->activate();
 $database = new PDO('sqlite::memory:');
 $statement = $database->prepare("SELECT 'SECRET-CANARY' AS value WHERE 1 = ?");
 $statement->execute([1]);
 $statement->fetchAll();
+$unitScope->detach();
+$unit->end();
 
 Globals::meterProvider()->getMeter('test')->createCounter('calls')->add(1);
 Globals::loggerProvider()->getLogger('test')->emit(new LogRecord('message'));

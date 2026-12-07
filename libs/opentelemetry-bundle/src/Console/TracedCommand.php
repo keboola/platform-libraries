@@ -27,8 +27,6 @@ class TracedCommand
         public readonly ?ScopeInterface $scope = null,
         /** whether the command gets no root: console tracing is off, or a worker of RoadRunner runs it */
         public readonly bool $isUntraced = false,
-        /** whether the command is in `UntracedCommands`: untraced, and not a worker of RoadRunner */
-        public readonly bool $isCounted = false,
     ) {
     }
 }

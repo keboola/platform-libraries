@@ -95,10 +95,15 @@ switch (getenv('TEST_MODE')) {
                 static fn(): array => ['name' => 'traced request'],
             );
         }
+        // the package does not export a client span that no other span surrounds
+        $unit = Globals::tracerProvider()->getTracer('test')->spanBuilder('unit')->startSpan();
+        $unitScope = $unit->storeInContext(Context::getCurrent())->activate();
         try {
             (new Client())->request('GET', 'http://host.test/');
         } catch (RuntimeException $e) {
             echo $e->getMessage(), "\n";
         }
+        $unitScope->detach();
+        $unit->end();
         break;
 }

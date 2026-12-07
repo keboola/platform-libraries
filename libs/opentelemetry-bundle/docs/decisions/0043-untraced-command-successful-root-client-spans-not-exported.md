@@ -46,7 +46,8 @@ What is lost:
 
 - The latency and count of successful calls and queries that an untraced command makes outside any span of its own.
 - A call that an untraced command makes before its first command event or after the last one, such as the lock that a
-  service takes around `doRun()`, is not covered: its time is outside the run.
+  service takes around `doRun()`, is not covered: its time is outside the run. Record
+  [0044](0044-console-root-span-starts-at-application-run.md) drops these with the trace of the run.
 - The parent of a trace in another service. The instrumentation sends the context of the client span with the request
   before the exporter drops the span, so the `SERVER` span of a service that has tracing (a call to a Keboola service,
   not a queue or a database) has a parent that is never exported, and the trace shows no root. A service that wants the

@@ -41,7 +41,7 @@ use const SIGTERM;
  */
 class ConsoleTracer implements EventSubscriberInterface
 {
-    private const SCOPE = 'keboola.opentelemetry_bundle.console';
+    public const SCOPE = 'keboola.opentelemetry_bundle.console';
 
     private const SWITCH_VARIABLE = 'KBC_OTEL_TRACE_CLI';
 
@@ -189,13 +189,23 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($isCounted) {
             UntracedCommands::started(Clock::getDefault()->now());
         }
+        // the span of run(), which the outermost command takes over
+        $provisional = $this->running === [] ? ConsoleRunSpan::claim() : null;
+        if ($provisional !== null && $isUntraced) {
+            $provisional->drop();
+        } elseif ($provisional !== null) {
+            $provisional->span->updateName($name);
+
+            return new TracedCommand($command, $provisional->span, true, null, false, false, true);
+        }
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {
             // no second root: the outermost command gives its result to the root span of the process
-            $processSpan = $this->running === [] ? $this->ownLocalRootSpan() : null;
-            // the units of a daemon must not join the span that contrib has over the whole command
-            $scope = $isUntraced && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
+            $processSpan = $this->running === [] && $provisional === null ? $this->ownLocalRootSpan() : null;
+            // the units of a daemon must not join the span that contrib has over the whole command, nor the trace
+            // that is dropped
+            $scope = $isUntraced && ($provisional !== null || $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE))
                 ? $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent()))
                 : null;
 
@@ -309,7 +319,8 @@ class ConsoleTracer implements EventSubscriberInterface
         try {
             $traced->scope?->detach();
         } finally {
-            if ($traced->isRoot) {
+            // the span of run() ends with it
+            if ($traced->isRoot && !$traced->isAdopted) {
                 $traced->span?->end();
             }
         }

@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Console;
+
+/**
+ * The traces whose spans the exporter drops: the provisional span of a console run that turned out to be no trace, and
+ * what ran inside it (record 0044). The span exporter is built before the container, so the answer is process state,
+ * not a service.
+ *
+ * @internal
+ */
+final class DroppedTraces
+{
+    /** @var array<string, true> by trace id, as hex */
+    private static array $traceIds = [];
+
+    public static function add(string $traceId): void
+    {
+        self::$traceIds[$traceId] = true;
+    }
+
+    public static function has(string $traceId): bool
+    {
+        return isset(self::$traceIds[$traceId]);
+    }
+
+    public static function reset(): void
+    {
+        self::$traceIds = [];
+    }
+}

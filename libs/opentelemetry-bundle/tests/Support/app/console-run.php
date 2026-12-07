@@ -1,0 +1,91 @@
+<?php
+
+declare(strict_types=1);
+
+// Runs a console command of an application that has its own doRun(), as a service does. Arguments: the autoloader;
+// TEST_SCENARIO selects what happens.
+require $argv[1];
+
+use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
+use Keboola\OpenTelemetryBundle\Tests\Support\Console\ServiceApplication;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+
+$scenario = (string) getenv('TEST_SCENARIO');
+if (str_contains($scenario, 'contrib')) {
+    require __DIR__ . '/contrib-console-hook.php';
+}
+$tracer = Globals::tracerProvider()->getTracer('test');
+$unit = static function (string $name) use ($tracer): void {
+    assert($name !== '');
+    $tracer->spanBuilder($name)->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+};
+$internal = static function (string $name) use ($tracer): void {
+    assert($name !== '');
+    $tracer->spanBuilder($name)->startSpan()->end();
+};
+
+$work = static function () use ($scenario, $unit, $internal, $tracer): int {
+    $unit('command work');
+    if (str_contains($scenario, 'failedcall')) {
+        $tracer->spanBuilder('failed call')
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->startSpan()
+            ->setStatus(StatusCode::STATUS_ERROR, 'down')
+            ->end();
+    }
+    if (str_contains($scenario, 'units')) {
+        // the units of a daemon: their root spans are not client spans, so the filter of record 0043 keeps them
+        $internal('unit 1');
+        $internal('unit 2');
+    }
+    if (str_contains($scenario, 'sigterm')) {
+        posix_kill((int) getmypid(), SIGTERM);
+        // the handler runs between two statements
+        usleep(1000);
+    }
+
+    return str_contains($scenario, 'failing') ? 3 : 0;
+};
+
+$command = str_contains($scenario, 'untraced') ? new MarkedCommand('app:report') : new Command('app:report');
+$command->setCode($work);
+
+$application = new ServiceApplication(str_contains($scenario, 'locked'));
+$inner = null;
+if (str_contains($scenario, 'nested')) {
+    $inner = new Command('app:inner');
+    $inner->setCode(static function () use ($unit): int {
+        $unit('inner work');
+
+        return 0;
+    });
+    $command->setCode(static function () use ($application, $unit): int {
+        $unit('command work');
+
+        return $application->run(new ArrayInput(['command' => 'app:inner']), new NullOutput());
+    });
+}
+
+$dispatcher = new EventDispatcher();
+if (!str_contains($scenario, 'notracer')) {
+    $dispatcher->addSubscriber(new ConsoleTracer(Globals::tracerProvider()));
+}
+$application->setDispatcher($dispatcher);
+$application->setAutoExit(str_contains($scenario, 'autoexit'));
+$application->addCommands(array_filter([$command, $inner]));
+
+// the version option ends doRun() before a command is chosen
+$input = match (true) {
+    str_contains($scenario, 'version') => new ArrayInput(['--version' => true]),
+    str_contains($scenario, 'unknown') => new ArrayInput(['command' => 'nope']),
+    default => new ArrayInput(['command' => 'app:report']),
+};
+
+exit($application->run($input, new NullOutput()));

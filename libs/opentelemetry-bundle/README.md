@@ -392,6 +392,13 @@ Messenger consumer, either `#[UntracedCommand]` on its class or its command in `
 ([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
 ends are ERROR too.
 
+**The root span starts at `Application::run()`**, not at the command, so the work that your own `doRun()` does around
+`parent::doRun()`, such as a run lock, is part of the trace of the command and not a set of loose root spans
+([record 0044](docs/decisions/0044-console-root-span-starts-at-application-run.md)). The span is named `console` until
+the command is known. Two limits: the boot of the kernel before `run()` is not covered, and for a command without a
+root span the span of the run is dropped with everything in it. A run with no COMMAND event, e.g. `--version` or an
+unknown command, is dropped unless it ends with an error; `list` and `help` are ordinary commands.
+
 **Which commands get a root span** is decided by the setting `console.untraced_commands` and the switch
 `KBC_OTEL_TRACE_CLI`. The switch wins:
 

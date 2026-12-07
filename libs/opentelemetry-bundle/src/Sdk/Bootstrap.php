@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Sdk;
 
+use Keboola\OpenTelemetryBundle\Console\ConsoleRunSpan;
 use Keboola\OpenTelemetryBundle\Export\ConsoleSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
@@ -64,6 +65,7 @@ class Bootstrap
         ShutdownSpanCloser::register();
         WithSpanHooks::register();
         ConsumeSpanAttributes::register();
+        ConsoleRunSpan::register();
 
         if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {
             Clock::setDefault(new WallClock());

@@ -35,7 +35,7 @@ foreach (explode(',', (string) getenv('TEST_COMMANDS')) as $name) {
     $result['lazy'][$name] = $loader->get($name) instanceof LazyCommand;
     $result['exit'][$name] = $application->run(new ArrayInput(['command' => $name]), new BufferedOutput());
 }
-$result['roots'] = array_map(static fn(ImmutableSpan $span) => $span->getName(), $recorder->finishedSpans());
+$result['roots'] = array_map(static fn(ImmutableSpan $span) => $span->getName(), $recorder->exportedSpans());
 
 $kernel->shutdown();
 $scope->detach();

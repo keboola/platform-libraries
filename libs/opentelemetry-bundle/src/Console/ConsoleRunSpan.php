@@ -1,0 +1,167 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Console;
+
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Context\Context;
+use Symfony\Component\Console\Application;
+use Throwable;
+
+use function OpenTelemetry\Instrumentation\hook;
+
+/**
+ * The span that starts at `Application::run()`, so that what an application does before and after the `doRun()` of
+ * Symfony Console is part of the trace of the command. The console tracer makes it the root of the command at the
+ * `console.command` event (record 0044).
+ *
+ * @internal
+ */
+final class ConsoleRunSpan
+{
+    private const PROVISIONAL_NAME = 'console';
+
+    /** @var list<ProvisionalSpan|null> one entry for each run() that is under way, null where none was started */
+    private static array $runs = [];
+
+    public static function register(): void
+    {
+        if (!function_exists('OpenTelemetry\Instrumentation\hook')) {
+            return;
+        }
+
+        hook(
+            Application::class,
+            'run',
+            pre: static function (): void {
+                self::start();
+            },
+            post: static function ($application, $params, $returnValue, $exception): void {
+                self::finish(
+                    is_int($returnValue) ? $returnValue : null,
+                    $exception instanceof Throwable ? $exception : null,
+                );
+            },
+        );
+        hook(Application::class, 'renderThrowable', pre: static function ($application, $params): void {
+            $error = is_array($params) ? ($params[0] ?? null) : null;
+            if ($error instanceof Throwable) {
+                self::rendered($error);
+            }
+        });
+    }
+
+    /**
+     * The span of the run that is under way, once: the console tracer takes it for the root of its command.
+     */
+    public static function claim(): ?ProvisionalSpan
+    {
+        foreach (self::$runs as $run) {
+            if ($run !== null && !$run->isClaimed && !$run->isFinished) {
+                $run->isClaimed = true;
+
+                return $run;
+            }
+        }
+
+        return null;
+    }
+
+    public static function reset(): void
+    {
+        self::$runs = [];
+    }
+
+    private static function start(): void
+    {
+        $run = null;
+        try {
+            $run = self::shouldStart() ? self::startSpan() : null;
+        } catch (Throwable) {
+            // tracing is best effort: no command may fail on it
+        }
+        self::$runs[] = $run;
+    }
+
+    private static function shouldStart(): bool
+    {
+        // the process of a RoadRunner worker, which sets RR_MODE, serves requests: no command is its trace
+        return PHP_SAPI === 'cli'
+            && getenv('RR_MODE') === false
+            && !Span::getCurrent()->getContext()->isValid();
+    }
+
+    private static function startSpan(): ?ProvisionalSpan
+    {
+        $span = Globals::tracerProvider()
+            ->getTracer(ConsoleTracer::SCOPE)
+            ->spanBuilder(self::PROVISIONAL_NAME)
+            ->setSpanKind(SpanKind::KIND_SERVER)
+            ->startSpan();
+        if (!$span->getContext()->isValid()) {
+            return null;
+        }
+
+        // not activate(): the scope is detached out of order when a signal or exit() ends the process
+        return new ProvisionalSpan($span, Context::storage()->attach($span->storeInContext(Context::getCurrent())));
+    }
+
+    private static function finish(?int $exitCode, ?Throwable $exception): void
+    {
+        $run = array_pop(self::$runs);
+        if ($run === null || $run->isFinished) {
+            return;
+        }
+
+        try {
+            $run->scope->detach();
+            if ($run->isClaimed) {
+                if ($exception !== null) {
+                    $run->span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                }
+            } elseif ($exception !== null || ($exitCode ?? 0) !== 0 || $run->hasError) {
+                self::fail($run, $exitCode, $exception);
+            } else {
+                $run->drop();
+            }
+        } catch (Throwable) {
+            // tracing is best effort
+        } finally {
+            $run->isFinished = true;
+            $run->span->end();
+        }
+    }
+
+    private static function fail(ProvisionalSpan $run, ?int $exitCode, ?Throwable $exception): void
+    {
+        if ($exitCode !== null) {
+            $run->span->setAttribute('process.exit.code', $exitCode);
+        }
+        // the error that the application rendered is already on the span
+        if ($run->hasError) {
+            return;
+        }
+        if ($exception !== null) {
+            $run->span->recordException($exception);
+        }
+        $run->span->setStatus(
+            StatusCode::STATUS_ERROR,
+            $exception?->getMessage() ?: sprintf('Exit code %d', $exitCode ?? 1),
+        );
+    }
+
+    private static function rendered(Throwable $error): void
+    {
+        foreach (self::$runs as $run) {
+            if ($run !== null && !$run->isClaimed && !$run->isFinished && !$run->hasError) {
+                $run->hasError = true;
+                $run->span->recordException($error);
+                $run->span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
+            }
+        }
+    }
+}

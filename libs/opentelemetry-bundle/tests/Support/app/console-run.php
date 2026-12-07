@@ -18,6 +18,7 @@ use OpenTelemetry\API\Trace\StatusCode;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
@@ -76,6 +77,12 @@ $work = static function () use ($scenario, $unit, $internal, $tracer, &$applicat
         posix_kill((int) getmypid(), SIGTERM);
         // the handler runs between two statements
         usleep(1000);
+    }
+
+    if (str_contains($scenario, 'helperin')) {
+        // a command that runs another command before it handles an error
+        assert($application instanceof Application);
+        $application->find('app:check')->run(new ArrayInput([]), new NullOutput());
     }
 
     if (str_contains($scenario, 'rendersitself')) {
@@ -200,6 +207,12 @@ if (str_contains($scenario, 'termhigh')) {
 if (str_contains($scenario, 'errorthrows')) {
     $dispatcher->addListener(ConsoleEvents::ERROR, static function (): void {
         throw new LogicException('error listener failed');
+    });
+}
+if (str_contains($scenario, 'disabled')) {
+    // a listener that disables the command, which never runs
+    $dispatcher->addListener(ConsoleEvents::COMMAND, static function (ConsoleCommandEvent $event): void {
+        $event->disableCommand();
     });
 }
 if (str_contains($scenario, 'cmdlistener')) {

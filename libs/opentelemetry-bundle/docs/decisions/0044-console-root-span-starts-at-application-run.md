@@ -32,7 +32,9 @@ The work cannot be moved into the command: the service owns `doRun()`.
 
   A command that prints an error that it handled itself, with `renderThrowable()`, does not fail the root: the package
   counts a render only while the `run()` of the command is not under way. A listener that throws after that `run()`,
-  such as one of the error event or one of the end of the command above the tracer, is counted.
+  such as one of the error event or one of the end of the command above the tracer, is counted, and so is the
+  error of a run whose command a listener disabled: `doRunCommand()` ends that run too. A command that runs itself
+  with `run()` and then renders an error that it handled fails the root: the inner `run()` ends the outer one.
   Each exception is recorded once on the root, the one
   of the command and, when a listener replaces it, the replacement.
 - **An untraced command** (the list `console.untraced_commands` or `#[UntracedCommand]`): at

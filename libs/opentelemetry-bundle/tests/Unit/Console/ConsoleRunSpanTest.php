@@ -631,6 +631,11 @@ class ConsoleRunSpanTest extends TestCase
                 'error listener failed',
                 ['exception', 'exception'],
             ];
+            yield 'a listener disables the command, ' . $when => [
+                'disabled releasefails' . $exit,
+                'lock release failed',
+                ['exception'],
+            ];
             yield 'a listener of the end above the tracer throws, ' . $when => [
                 'termhigh' . $exit,
                 'terminate listener failed',
@@ -705,6 +710,7 @@ class ConsoleRunSpanTest extends TestCase
     {
         yield 'a plain application' => ['rendersitself', []];
         yield 'a kernel application' => ['kernelapp rendersitself', []];
+        yield 'a command that runs a helper first' => ['helperin rendersitself', []];
         yield 'a bare application, switch on' => ['notracer rendersitself', ['KBC_OTEL_TRACE_CLI' => 'on']];
     }
 

@@ -52,12 +52,23 @@ final class ConsoleRunSpan
                 );
             },
         );
-        hook(Application::class, 'doRunCommand', pre: static function ($application, $params): void {
-            $command = is_array($params) ? ($params[0] ?? null) : null;
-            if ($command instanceof Command) {
-                self::commandIsNext($command);
-            }
-        });
+        hook(
+            Application::class,
+            'doRunCommand',
+            pre: static function ($application, $params): void {
+                $command = is_array($params) ? ($params[0] ?? null) : null;
+                if ($command instanceof Command) {
+                    self::commandIsNext($command);
+                }
+            },
+            // a listener can disable the command, and then its run() never comes
+            post: static function ($application, $params): void {
+                $command = is_array($params) ? ($params[0] ?? null) : null;
+                if ($command instanceof Command) {
+                    self::commandIsOver($command);
+                }
+            },
+        );
         hook(
             Command::class,
             'run',
@@ -156,13 +167,22 @@ final class ConsoleRunSpan
         }
     }
 
-    private static function commandEnded(Command $command, ?int $exitCode, ?Throwable $exception): void
+    /**
+     * What a listener does after the command and renders is not the render of a command that handled it.
+     */
+    private static function commandIsOver(Command $command): void
     {
         foreach (self::$runs as $run) {
             if ($run !== null && $run->runningCommand === $command) {
-                // what a listener does after the command and renders is not the render of a command that handled it
                 $run->isCommandRunning = false;
             }
+        }
+    }
+
+    private static function commandEnded(Command $command, ?int $exitCode, ?Throwable $exception): void
+    {
+        self::commandIsOver($command);
+        foreach (self::$runs as $run) {
             if ($run === null || $run->isFinished || $run->bareCommand !== $command) {
                 continue;
             }

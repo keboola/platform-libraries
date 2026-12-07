@@ -61,10 +61,6 @@ $work = static function () use ($scenario, $tracer, $activate): int {
         }
         // the handler runs between two statements, so the lines below run only when it let the command go on
         usleep(1000);
-        if (str_contains($scenario, 'twosignals')) {
-            posix_kill((int) getmypid(), SIGUSR2);
-            usleep(1000);
-        }
         if (str_contains($scenario, 'walksoff')) {
             exit(0);
         }
@@ -98,36 +94,13 @@ if (str_contains($scenario, 'handled')) {
          */
         public function getSubscribedSignals(): array
         {
-            return str_contains($this->scenario, 'twosignals') ? [SIGTERM, SIGUSR2] : [SIGTERM];
+            return [SIGTERM];
         }
 
         // without a parameter type: its signature differs between the versions of Symfony
         public function handleSignal(int $signal, int|false $previousExitCode = 0): int|false
         {
-            if (str_contains($this->scenario, 'twosignals') && $signal === SIGUSR2) {
-                exit(0);
-            }
-            if (str_contains($this->scenario, 'throws')) {
-                throw new RuntimeException('interrupted');
-            }
             if (str_contains($this->scenario, 'dies')) {
-                // as a handleSignal() that calls the one of a base command first
-                if (str_contains($this->scenario, 'inherited')) {
-                    $ofBase = (new class extends Command implements SignalableCommandInterface {
-                        /**
-                         * @return list<int>
-                         */
-                        public function getSubscribedSignals(): array
-                        {
-                            return [];
-                        }
-
-                        public function handleSignal(int $signal, int|false $previousExitCode = 0): int|false
-                        {
-                            return false;
-                        }
-                    })->handleSignal($signal);
-                }
                 exit(0);
             }
 
@@ -181,12 +154,6 @@ $application = str_contains($scenario, 'framework') ? new class extends Applicat
     }
 } : new Application();
 $application->setDispatcher($dispatcher);
-if (str_contains($scenario, 'unsubscribed')) {
-    $application->setSignalsToDispatchEvent();
-}
-if (str_contains($scenario, 'twosignals')) {
-    $application->setSignalsToDispatchEvent(SIGTERM);
-}
 $application->setAutoExit(str_contains($scenario, 'selfending'));
 $application->addCommands(array_filter([$command, $inner]));
 

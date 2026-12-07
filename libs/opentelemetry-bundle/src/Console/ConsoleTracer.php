@@ -24,14 +24,9 @@ use Symfony\Component\Console\Command\TraceableCommand;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
-use Symfony\Component\Console\Event\ConsoleSignalEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Throwable;
-
-use const SIGINT;
-use const SIGQUIT;
-use const SIGTERM;
 
 /**
  * The root span of a console command, so that the work of the command is one trace (record 0017).
@@ -67,7 +62,6 @@ class ConsoleTracer implements EventSubscriberInterface
             // first in, last out: the span covers the other listeners
             ConsoleEvents::COMMAND => ['onCommand', 1024],
             ConsoleEvents::ERROR => ['onError', 1024],
-            ConsoleEvents::SIGNAL => ['onSignal', 1024],
             ConsoleEvents::TERMINATE => ['onTerminate', -1024],
         ];
     }
@@ -94,16 +88,6 @@ class ConsoleTracer implements EventSubscriberInterface
                 $traced->run->recorded = $event->getError();
             }
         }
-    }
-
-    // no status here: the listeners after this one and handleSignal() decide if the command goes on
-    public function onSignal(ConsoleSignalEvent $event): void
-    {
-        // the other signals stop the command only when Symfony ends the process, which onTerminate() sees
-        $isStopSignal = in_array($event->getHandlingSignal(), [SIGINT, SIGQUIT, SIGTERM], true)
-            && $this->isRunning($event->getCommand())
-            && !$this->isInUntraced();
-        ConsoleRunSpan::signalArrived($isStopSignal ? $event->getHandlingSignal() : null);
     }
 
     public function onTerminate(ConsoleTerminateEvent $event): void

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Console;
 
-use Keboola\OpenTelemetryBundle\Sdk\ShutdownSpanCloser;
 use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
@@ -15,7 +14,6 @@ use OpenTelemetry\Context\Context;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Command\SignalableCommandInterface;
 use Symfony\Component\Console\SingleCommandApplication;
 use Throwable;
 
@@ -34,9 +32,6 @@ final class ConsoleRunSpan
 
     /** @var list<ProvisionalSpan|null> one entry for each run() that is under way, null where none was started */
     private static array $runs = [];
-
-    /** the stop signal of the last signal event of a traced command */
-    private static ?int $arrivedSignal = null;
 
     public static function register(): void
     {
@@ -92,27 +87,12 @@ final class ConsoleRunSpan
                 }
             },
         );
-        hook(
-            SignalableCommandInterface::class,
-            'handleSignal',
-            post: static function ($command, $params, $returnValue, $exception): void {
-                // no value and no exception: exit() ends the process here, and no event follows
-                if ($returnValue === null && $exception === null) {
-                    self::exitedOnSignal(is_array($params) ? ($params[0] ?? null) : null);
-                }
-            },
-        );
         hook(Application::class, 'renderThrowable', pre: static function ($application, $params): void {
             $error = is_array($params) ? ($params[0] ?? null) : null;
             if ($error instanceof Throwable) {
                 self::rendered($error);
             }
         });
-    }
-
-    public static function signalArrived(?int $signal): void
-    {
-        self::$arrivedSignal = $signal;
     }
 
     /**
@@ -131,15 +111,6 @@ final class ConsoleRunSpan
     public static function reset(): void
     {
         self::$runs = [];
-        self::$arrivedSignal = null;
-    }
-
-    // Symfony gives some signals to handleSignal() without a signal event: those mark nothing
-    private static function exitedOnSignal(mixed $signal): void
-    {
-        if (self::$arrivedSignal !== null && self::$arrivedSignal === $signal) {
-            ShutdownSpanCloser::failOpenSpans('terminated by signal ' . $signal);
-        }
     }
 
     private static function unclaimed(): ?ProvisionalSpan
@@ -307,11 +278,6 @@ final class ConsoleRunSpan
             $run->quietScope = null;
             $run->scope->detach();
             if ($run->isClaimed) {
-                // no code and no exception: exit() ends the run, maybe from handleSignal(), with no terminate event
-                $signal = $exitCode === null && $exception === null ? ShutdownSpanCloser::pendingFailure() : null;
-                if ($signal !== null) {
-                    $run->span->setStatus(StatusCode::STATUS_ERROR, $signal);
-                }
                 if ($exitCode !== null) {
                     $run->span->setAttribute('process.exit.code', $exitCode);
                     if ($exitCode !== 0 && !self::isFailed($run->span)) {

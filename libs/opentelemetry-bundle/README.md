@@ -383,7 +383,8 @@ Messenger consumer, either `#[UntracedCommand]` on its class or its command in `
 **You get** a root span of kind `SERVER` for every console command, named after the command, with its exit code
 (`process.exit.code`) and its exception. It is ERROR when the exit code is not 0, or when a signal stops the command
 ([record 0017](docs/decisions/0017-console-root-spans.md)). After such a signal, the spans still open when the process
-ends are ERROR too. A command that handles a signal, goes on and exits with 0 is not ERROR
+ends are ERROR too. A command that handles a signal, goes on and exits with 0 is not ERROR. To stop on a signal, return
+the exit code from `handleSignal()` and do not call `exit()` there, or the stop is not seen
 ([record 0045](docs/decisions/0045-signal-that-a-command-survives.md)).
 
 **The root span starts at `Application::run()`**, not at the command, so the work that your own `doRun()` does around

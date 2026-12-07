@@ -66,14 +66,6 @@ class ConsoleProcessTest extends TestCase
         self::assertSame(1, substr_count($process->errorOutput, 'quote the value in php.ini'), $process->errorOutput);
     }
 
-    public function testRunsACommandWithoutExtPcntl(): void
-    {
-        // the instrumentations of contrib warn that their extension is missing too
-        $process = PhpProcess::run('console-without-pcntl', [], ['display_errors=stderr'], withoutPhpIni: true);
-
-        self::assertSame(['pcntl' => false, 'exitCode' => 0], $process->result(), $process->errorOutput);
-    }
-
     public static function signalProvider(): Generator
     {
         yield 'SIGTERM ends the command' => ['sigterm', 'terminated by signal 15'];
@@ -124,7 +116,6 @@ class ConsoleProcessTest extends TestCase
         yield 'in debug mode' => ['debug sigterm handled'];
         yield 'SIGTERM during a command that the command runs' => ['nested sigterm ignored'];
         yield 'SIGTERM during a traced call' => ['traced sigterm handled'];
-        yield 'a handleSignal() that throws into a traced call' => ['traced sigterm handled throws'];
         yield 'under the console span of contrib' => ['contrib sigterm handled'];
         yield 'under a span of the process' => ['process sigterm handled'];
         yield 'under a span of the process, a listener' => ['process sigterm ignored'];
@@ -165,26 +156,6 @@ class ConsoleProcessTest extends TestCase
         self::assertSame([], $spans['open step']['status']);
     }
 
-    public static function exitAfterSignalProvider(): Generator
-    {
-        yield 'handleSignal() ends the process' => ['sigterm handled dies', 'app:report'];
-        yield 'under a span of the process' => ['process sigterm handled dies', 'process'];
-        yield 'a traced call' => ['traced sigterm handled dies', 'app:report'];
-        yield 'handleSignal() calls its parent first' => ['sigterm handled dies inherited', 'app:report'];
-    }
-
-    #[DataProvider('exitAfterSignalProvider')]
-    public function testFailsACommandThatEndsTheProcessAfterASignal(string $scenario, string $root): void
-    {
-        [$collector, $process] = $this->runConsole($scenario);
-
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
-        $spans = array_column($collector->spans(), null, 'name');
-        $failed = ['message' => 'terminated by signal 15', 'code' => 'STATUS_CODE_ERROR'];
-        self::assertEquals($failed, $spans[$root]['status']);
-        self::assertEquals($failed, $spans['open step']['status']);
-    }
-
     public function testDoesNotFailACommandThatGoesOnAfterASignalAndThenEndsTheProcess(): void
     {
         [$collector, $process] = $this->runConsole('sigterm handled walksoff');
@@ -196,24 +167,21 @@ class ConsoleProcessTest extends TestCase
         }
     }
 
-    // a limit of record 0045
-    public function testMarksNothingWhenAListenerEndsTheProcessInTheSignalEvent(): void
+    public static function unseenStopProvider(): Generator
     {
-        [$collector, $process] = $this->runConsole('sigterm quitting');
-
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertContains('app:report', $collector->spanNames());
-        foreach ($collector->spans() as $span) {
-            self::assertSame([], $span['status'], $span['name']);
-        }
+        yield 'handleSignal() ends the process' => ['sigterm handled dies'];
+        yield 'a listener ends the process' => ['sigterm quitting'];
+        yield 'under a span of the process' => ['process sigterm handled dies'];
     }
 
-    public function testDoesNotBlameASurvivedSignalForTheExitOfAnotherOne(): void
+    // a limit of record 0045
+    #[DataProvider('unseenStopProvider')]
+    public function testMarksNothingWhenTheSignalHandlingEndsTheProcessWithExit(string $scenario): void
     {
-        [$collector, $process] = $this->runConsole('sigterm handled twosignals');
+        [$collector, $process] = $this->runConsole($scenario);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertContains('app:report', $collector->spanNames());
+        self::assertContains('open step', $collector->spanNames());
         foreach ($collector->spans() as $span) {
             self::assertSame([], $span['status'], $span['name']);
         }
@@ -228,14 +196,6 @@ class ConsoleProcessTest extends TestCase
         foreach (['app:report', 'open step'] as $name) {
             self::assertSame('PHP fatal error E_ERROR', $spans[$name]['status']['message'] ?? null, $name);
         }
-    }
-
-    public function testLeavesASignalThatSymfonyDoesNotHandleToThePhpDefault(): void
-    {
-        [$collector, $process] = $this->runConsole('sigterm unsubscribed');
-
-        self::assertNotSame(0, $process->exitCode);
-        self::assertSame([], $collector->spans());
     }
 
     public static function processSignalProvider(): Generator

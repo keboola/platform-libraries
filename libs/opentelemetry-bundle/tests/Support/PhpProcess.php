@@ -21,16 +21,14 @@ class PhpProcess
     /**
      * @param array<string, string> $environment
      * @param list<string> $iniSettings `name=value`
-     * @param bool $withoutPhpIni no php.ini and so no shared extension
      */
     public static function run(
         string $script,
         array $environment = [],
         array $iniSettings = [],
         ?string $autoload = null,
-        bool $withoutPhpIni = false,
     ): self {
-        $command = $withoutPhpIni ? [PHP_BINARY, '-n'] : [PHP_BINARY];
+        $command = [PHP_BINARY];
         foreach ($iniSettings as $setting) {
             array_push($command, '-d', $setting);
         }

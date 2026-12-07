@@ -131,6 +131,25 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame($spans['app:report']['spanId'], $spans['command work']['parent']);
     }
 
+    // a limit of record 0044: nothing takes over the span of the run
+    public function testDropsTheTraceOfASuccessfulRunOfAnApplicationWithoutTheConsoleTracer(): void
+    {
+        [$collector, $process] = $this->runApp('notracer units');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testKeepsTheTraceOfAFailedRunOfAnApplicationWithoutTheConsoleTracerUnderTheRunSpan(): void
+    {
+        [$collector, $process] = $this->runApp('notracer failing');
+
+        self::assertSame(3, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertSame(['console'], self::rootNames($collector->spans()));
+        self::assertSame($spans['console']['spanId'], $spans['command work']['parent']);
+    }
+
     public function testStartsNoSpanInAWorkerOfRoadRunner(): void
     {
         [$collector, $process] = $this->runApp('', ['RR_MODE' => 'jobs']);

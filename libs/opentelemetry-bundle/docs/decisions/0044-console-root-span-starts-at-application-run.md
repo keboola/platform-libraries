@@ -75,6 +75,11 @@ What is lost or not covered:
 - A run that ends with `exit()` inside `run()` without a rendered exception gives the package no exit code. A service
   that returns a non-zero code from its own `doRun()` without an exception and with auto exit is dropped when it has
   no command.
+- **An application without the console tracer** (a plain `Application` with no event dispatcher of the bundle, a
+  `SingleCommandApplication`, a tool from `vendor/bin`) never takes over the span. Everything in the run is a child of
+  `console`. A run that ends with exit code 0 is dropped with its trace, `INTERNAL` unit spans included, and a run that
+  fails is exported as one trace named `console`. Tested. A hook on `Command::run()` could release a span that nobody
+  took over; it is not built, because the hook runs only where the SDK is on and the application has no tracer.
 - The span of an untraced daemon stays open for the life of the process. It holds no data of the daemon, and it ends
   at shutdown with the other spans in scope (record [0016](0016-status-on-abnormal-end.md)); the trace is dropped, so a
   signal changes nothing that is exported (tested with `SIGTERM`).

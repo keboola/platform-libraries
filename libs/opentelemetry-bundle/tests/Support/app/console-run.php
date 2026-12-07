@@ -128,7 +128,7 @@ if (str_contains($scenario, 'staleterminate')) {
 
         return 0;
     });
-    $application->add($second);
+    $application->addCommands([$second]);
     $dispatcher->addListener(ConsoleEvents::TERMINATE, static function (ConsoleTerminateEvent $event): void {
         if ($event->getCommand()?->getName() === 'app:report') {
             throw new RuntimeException('terminate listener failed');

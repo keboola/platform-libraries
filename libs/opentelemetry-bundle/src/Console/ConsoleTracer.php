@@ -91,6 +91,9 @@ class ConsoleTracer implements EventSubscriberInterface
         $traced->error = $event->getError();
         if ($traced->isRoot) {
             $traced->span?->recordException($event->getError());
+            if ($traced->run !== null) {
+                $traced->run->recorded = $event->getError();
+            }
         }
     }
 
@@ -183,14 +186,14 @@ class ConsoleTracer implements EventSubscriberInterface
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
         $isUntraced = getenv('RR_MODE') !== false || !$this->isTraced($command, $name);
-        // the span of run(), which the outermost command takes over
-        $provisional = $this->running === [] ? ConsoleRunSpan::claim() : null;
+        // the span of the innermost run() that no command has taken over
+        $provisional = ConsoleRunSpan::claim();
         if ($provisional !== null && $isUntraced) {
             $provisional->drop();
         } elseif ($provisional !== null) {
             $provisional->span->updateName($name);
 
-            return new TracedCommand($command, $provisional->span, true, null, false, true);
+            return new TracedCommand($command, $provisional->span, true, null, false, $provisional);
         }
         $current = Span::getCurrent();
 
@@ -199,9 +202,12 @@ class ConsoleTracer implements EventSubscriberInterface
             $processSpan = $this->running === [] && $provisional === null ? $this->ownLocalRootSpan() : null;
             // the units of a daemon must not join the span that contrib has over the whole command, nor the trace
             // that is dropped
-            $scope = $isUntraced && ($provisional !== null || $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE))
-                ? $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent()))
-                : null;
+            $scope = match (true) {
+                $isUntraced && $provisional !== null => $this->activate($provisional->quietContext()),
+                $isUntraced && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
+                    => $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent())),
+                default => null,
+            };
 
             return new TracedCommand($command, $processSpan, false, $scope, $isUntraced);
         }
@@ -311,7 +317,7 @@ class ConsoleTracer implements EventSubscriberInterface
             $traced->scope?->detach();
         } finally {
             // the span of run() ends with it
-            if ($traced->isRoot && !$traced->isAdopted) {
+            if ($traced->isRoot && $traced->run === null) {
                 $traced->span?->end();
             }
         }

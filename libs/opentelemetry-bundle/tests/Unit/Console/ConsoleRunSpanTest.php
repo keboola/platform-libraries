@@ -132,8 +132,9 @@ class ConsoleRunSpanTest extends TestCase
 
     public static function bareAppProvider(): Generator
     {
-        yield 'a plain application' => ['notracer'];
-        yield 'a single command application' => ['single'];
+        yield 'a plain application' => ['notracer', 'app:report'];
+        // the application gives such a command the name of the script
+        yield 'a single command application' => ['single', 'console command'];
     }
 
     public static function untracedBareProvider(): Generator
@@ -181,7 +182,7 @@ class ConsoleRunSpanTest extends TestCase
     }
 
     #[DataProvider('bareAppProvider')]
-    public function testTracesABareApplicationWhenTheSwitchIsOn(string $scenario): void
+    public function testTracesABareApplicationWhenTheSwitchIsOn(string $scenario, string $name): void
     {
         [$collector, $process] = $this->runApp($scenario . ' units', ['KBC_OTEL_TRACE_CLI' => 'on']);
 
@@ -189,6 +190,7 @@ class ConsoleRunSpanTest extends TestCase
         $spans = $collector->spans();
         $roots = array_values(array_filter($spans, static fn(array $span) => $span['parent'] === ''));
         self::assertCount(1, $roots);
+        self::assertSame($name, $roots[0]['name']);
         self::assertSame('SPAN_KIND_SERVER', $roots[0]['kind']);
         self::assertSame(self::SCOPE, $roots[0]['scope']);
         self::assertSame([], $roots[0]['status']);
@@ -197,7 +199,6 @@ class ConsoleRunSpanTest extends TestCase
         self::assertContains('command work', array_column($spans, 'name'));
         self::assertContains('unit 2', array_column($spans, 'name'));
         if ($scenario === 'notracer') {
-            self::assertSame('app:report', $roots[0]['name']);
             self::assertContains('lock acquire', array_column($spans, 'name'));
         }
     }
@@ -319,6 +320,10 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame(self::SCOPE, $spans['console']['scope']);
         self::assertSame('STATUS_CODE_ERROR', $spans['console']['status']['code'] ?? null);
         self::assertStringContainsString($message, $spans['console']['status']['message'] ?? '');
+        if (!str_contains($scenario, 'autoexit')) {
+            // exit() gets the code from the application, which the end of run() does not see
+            self::assertSame('1', $spans['console']['attributes']['process.exit.code'] ?? null);
+        }
         self::assertSame($spans['console']['spanId'], $spans['lock acquire']['parent']);
     }
 
@@ -374,6 +379,121 @@ class ConsoleRunSpanTest extends TestCase
         $spans = $collector->spans();
         self::assertEqualsCanonicalizing(['unit 1', 'unit 2'], array_column($spans, 'name'));
         self::assertSame(['', ''], array_column($spans, 'parent'));
+    }
+
+    public static function serverUnitProvider(): Generator
+    {
+        yield 'an untraced command' => ['untraced serverunit'];
+        yield 'a plain application' => ['notracer serverunit'];
+        yield 'a single command application' => ['single serverunit'];
+    }
+
+    #[DataProvider('serverUnitProvider')]
+    public function testKeepsTheServerUnitsOfAnUntracedCommandAsRootsOfTheirOwn(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEqualsCanonicalizing(
+            ['job 1', 'job 1 step', 'job 1 query', 'job 2', 'job 2 step', 'job 2 query'],
+            array_keys($spans),
+        );
+        foreach (['job 1', 'job 2'] as $job) {
+            self::assertSame('SPAN_KIND_SERVER', $spans[$job]['kind'], $job);
+            self::assertSame('', $spans[$job]['parent'], $job);
+            foreach ([' step', ' query'] as $child) {
+                self::assertSame($spans[$job]['spanId'], $spans[$job . $child]['parent'], $job . $child);
+                self::assertSame($spans[$job]['traceId'], $spans[$job . $child]['traceId'], $job . $child);
+            }
+        }
+        self::assertNotSame($spans['job 1']['traceId'], $spans['job 2']['traceId']);
+    }
+
+    public function testGivesATracedCommandThatAnUntracedOneRunsItsOwnRoot(): void
+    {
+        [$collector, $process] = $this->runApp('untraced nested');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['app:inner', 'lock acquire', 'inner work', 'lock release'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['app:inner'], self::rootNames($spans));
+        self::assertCount(1, array_unique(array_column($spans, 'traceId')));
+    }
+
+    public function testGivesTheCommandAfterAFailedTerminateListenerItsOwnRoot(): void
+    {
+        [$collector, $process] = $this->runApp('staleterminate');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(['app:report', 'app:second'], self::rootNames($spans));
+        $roots = array_column(array_filter($spans, static fn(array $span) => $span['parent'] === ''), null, 'name');
+        $second = array_values(array_filter($spans, static fn(array $span) => $span['name'] === 'second work'));
+        self::assertCount(1, $second);
+        self::assertSame($roots['app:second']['spanId'], $second[0]['parent']);
+    }
+
+    #[DataProvider('autoExitProvider')]
+    public function testFailsTheRootWhenTheApplicationFailsAfterTheCommand(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario . ' releasefails');
+
+        self::assertSame(1, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEquals(
+            ['message' => 'lock release failed', 'code' => 'STATUS_CODE_ERROR'],
+            $spans['app:report']['status'],
+        );
+        self::assertSame(['exception'], $spans['app:report']['eventNames']);
+        self::assertSame($spans['app:report']['spanId'], $spans['lock release']['parent']);
+        if (!str_contains($scenario, 'autoexit')) {
+            self::assertSame('1', $spans['app:report']['attributes']['process.exit.code']);
+        }
+    }
+
+    #[DataProvider('autoExitProvider')]
+    public function testRecordsTheExceptionOfACommandOnTheRootOnce(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario . ' throwing');
+
+        self::assertSame(1, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEquals(
+            ['message' => 'command failed', 'code' => 'STATUS_CODE_ERROR'],
+            $spans['app:report']['status'],
+        );
+        self::assertSame(['exception'], $spans['app:report']['eventNames']);
+    }
+
+    public static function uncaughtProvider(): Generator
+    {
+        yield 'the application fails after the command' => ['uncaught releasefails', 'lock release failed'];
+        yield 'the command fails' => ['uncaught throwing', 'command failed'];
+    }
+
+    #[DataProvider('uncaughtProvider')]
+    public function testFailsTheRootWhenTheExceptionLeavesRun(string $scenario, string $message): void
+    {
+        [$collector, $process] = $this->runApp($scenario);
+
+        self::assertSame(1, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEquals(['message' => $message, 'code' => 'STATUS_CODE_ERROR'], $spans['app:report']['status']);
+        self::assertSame(['exception'], $spans['app:report']['eventNames']);
+    }
+
+    public function testEndsTheRootWhenRunEnds(): void
+    {
+        [$collector, $process] = $this->runApp('');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        // the root ends after the work of the application that follows the command
+        self::assertGreaterThanOrEqual($spans['lock release']['endTime'], $spans['app:report']['endTime']);
     }
 
     /**

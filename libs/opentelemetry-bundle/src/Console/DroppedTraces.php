@@ -13,21 +13,34 @@ namespace Keboola\OpenTelemetryBundle\Console;
  */
 final class DroppedTraces
 {
-    /** @var array<string, true> by trace id, as hex */
-    private static array $traceIds = [];
+    /** @var array<string, string> the id of the run span, by trace id, as hex */
+    private static array $runSpanIds = [];
 
-    public static function add(string $traceId): void
+    public static function add(string $traceId, string $runSpanId): void
     {
-        self::$traceIds[$traceId] = true;
+        self::$runSpanIds[$traceId] = $runSpanId;
     }
 
     public static function has(string $traceId): bool
     {
-        return isset(self::$traceIds[$traceId]);
+        return isset(self::$runSpanIds[$traceId]);
+    }
+
+    /**
+     * The run span ends after every other span of its trace: once it is exported, nothing of the trace is left.
+     */
+    public static function isRunSpan(string $traceId, string $spanId): bool
+    {
+        return (self::$runSpanIds[$traceId] ?? null) === $spanId;
+    }
+
+    public static function forget(string $traceId): void
+    {
+        unset(self::$runSpanIds[$traceId]);
     }
 
     public static function reset(): void
     {
-        self::$traceIds = [];
+        self::$runSpanIds = [];
     }
 }

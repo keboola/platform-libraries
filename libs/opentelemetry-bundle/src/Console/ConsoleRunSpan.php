@@ -12,6 +12,7 @@ use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\SingleCommandApplication;
 use Throwable;
 
 use function OpenTelemetry\Instrumentation\hook;
@@ -106,8 +107,8 @@ final class ConsoleRunSpan
 
     /**
      * The first command that runs while nothing took over the span: the application has no console tracer, so it is
-     * untraced unless the switch is on. A kernel application never gets here with an unclaimed span: the tracer takes
-     * it over at the command event, which comes before run().
+     * untraced unless the switch is on. The tracer takes the span at the command event, which comes before run() of
+     * the command, so a command that an application runs before that event gets here as well.
      */
     private static function commandStarted(Command $command): void
     {
@@ -120,12 +121,14 @@ final class ConsoleRunSpan
             $run->isClaimed = true;
             $run->bareCommand = $command;
             if (self::switch() === true) {
-                $run->span->updateName($command->getName() ?: 'console command');
+                // the name of a single command application is the path of the script
+                $isSingle = $command instanceof SingleCommandApplication;
+                $run->span->updateName(($isSingle ? null : $command->getName()) ?: 'console command');
 
                 return;
             }
             $run->drop();
-            $run->quietScope = Context::storage()->attach(Span::getInvalid()->storeInContext(Context::getCurrent()));
+            $run->quietScope = Context::storage()->attach($run->quietContext());
         } catch (Throwable) {
             // tracing is best effort
         }
@@ -158,6 +161,7 @@ final class ConsoleRunSpan
         }
         if ($exception !== null) {
             $run->span->recordException($exception);
+            $run->recorded = $exception;
         }
         if ($exception !== null || ($exitCode ?? 0) !== 0) {
             $run->span->setStatus(
@@ -209,7 +213,11 @@ final class ConsoleRunSpan
         }
 
         // not activate(): the scope is detached out of order when a signal or exit() ends the process
-        return new ProvisionalSpan($span, Context::storage()->attach($span->storeInContext(Context::getCurrent())));
+        $outerContext = Context::getCurrent();
+
+        $scope = Context::storage()->attach($span->storeInContext($outerContext));
+
+        return new ProvisionalSpan($span, $scope, $outerContext);
     }
 
     private static function finish(?int $exitCode, ?Throwable $exception): void
@@ -222,7 +230,13 @@ final class ConsoleRunSpan
         try {
             $run->scope->detach();
             if ($run->isClaimed) {
+                if ($exitCode !== null) {
+                    $run->span->setAttribute('process.exit.code', $exitCode);
+                }
                 if ($exception !== null) {
+                    if ($run->recorded !== $exception) {
+                        $run->span->recordException($exception);
+                    }
                     $run->span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
                 }
             } elseif ($exception !== null || ($exitCode ?? 0) !== 0 || $run->hasError) {
@@ -258,12 +272,14 @@ final class ConsoleRunSpan
 
     private static function rendered(Throwable $error): void
     {
-        foreach (self::$runs as $run) {
-            if ($run !== null && !$run->isClaimed && !$run->isFinished && !$run->hasError) {
-                $run->hasError = true;
-                $run->span->recordException($error);
-                $run->span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
-            }
+        // the application that renders the error is the one of the run() that is under way
+        $run = self::$runs === [] ? null : self::$runs[array_key_last(self::$runs)];
+        // the console tracer has recorded the exception of a command already
+        if ($run === null || $run->isFinished || $run->hasError || $run->recorded === $error) {
+            return;
         }
+        $run->hasError = true;
+        $run->span->recordException($error);
+        $run->span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
     }
 }

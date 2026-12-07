@@ -17,7 +17,10 @@ use Throwable;
  */
 class ServiceApplication extends Application
 {
-    public function __construct(private readonly bool $isLockHeld = false)
+    public function __construct(
+        private readonly bool $isLockHeld = false,
+        private readonly bool $isReleaseFailing = false,
+    )
     {
         parent::__construct();
     }
@@ -32,6 +35,9 @@ class ServiceApplication extends Application
             return parent::doRun($input, $output);
         } finally {
             self::query('lock release');
+            if ($this->isReleaseFailing) {
+                throw new RuntimeException('lock release failed');
+            }
         }
     }
 

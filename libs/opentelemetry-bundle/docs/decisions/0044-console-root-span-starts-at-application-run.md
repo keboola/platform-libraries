@@ -18,20 +18,28 @@ The work cannot be moved into the command: the service owns `doRun()`.
   - outside the command line (`PHP_SAPI` is not `cli`);
   - while the environment has `RR_MODE` (record [0018](0018-roadrunner-unit-per-request.md));
   - while the switch `KBC_OTEL_TRACE_CLI` is off;
-  - while a valid span is current. So a command that runs another command with `run()` has one span, and so has a
-    process under the span of `ProcessSpan` (record [0030](0030-command-line-process-span-and-signals.md)).
+  - while a valid span is current. So a traced command that runs another command with `run()` has one span, and so
+    has a process under the span of `ProcessSpan` (record [0030](0030-command-line-process-span-and-signals.md)).
 - At the `console.command` event the console tracer **takes over this span** as the root of the outermost command: it
   renames the span to the name of the command, and the rules of record 0017 apply to it as before: exit code, status,
   exception, signals. The span ends at the end of `run()`, so it covers what the application does after
-  `parent::doRun()`. `run()` that ends the process (auto exit, or `exit()` in a command) ends it too: the post hook
+  `parent::doRun()`: an exception that the application renders after the command, such as a failed release of a
+  lock, fails the root, and an exception is recorded on it once. `run()` that ends the process (auto exit, or `exit()` in a command) ends it too: the post hook
   also runs then.
 - **An untraced command** (the list `console.untraced_commands` or `#[UntracedCommand]`): at
   the event the tracer records the trace id of the span in `DroppedTraces`, and the `otlp` exporter drops every span
   of that trace. The units of work of the command start after the event, as roots of traces of their own: the tracer
   puts a context without a span on top, as it does for the span of contrib in record
-  [0025](0025-contrib-console-instrumentation.md). Without it, the work of the command would be a child of the dropped
-  span and vanish. A span that the application starts after the command, such as the
-  release of a lock, still belongs to the dropped trace.
+  [0025](0025-contrib-console-instrumentation.md). That context is built on the one from before the span of `run()`:
+  the SDK keeps the suppression of a second `SERVER` span in the context of a `SERVER` span, and a span that is
+  replaced by an invalid one would still hide every `SERVER` unit of the command. Without the context, the work of the
+  command would be a child of the dropped span and vanish. A span that the application starts after the command, such as the
+  release of a lock, still belongs to the dropped trace. The exporter forgets a dropped trace when it exports the span
+  of `run()`, which ends last, so the registry does not grow with the number of runs.
+- **A command that runs another command with `run()`:** each `run()` that starts under no valid span has a span of its
+  own, and the tracer takes the span of the run that no command has taken, whatever the commands before it did. So a
+  traced command that an untraced one runs gets its own root, and a listener that throws at the end of a command does
+  not drop the next one.
 - **A bare console application** is one where nothing takes over the span: a plain `Application` without the bundle's
   event subscriber, a `SingleCommandApplication`, a script that uses a vendor tool. A hook on `Command::run()` finds it:
   a kernel application has the tracer take the span over at the command event, which comes before `run()`, and a
@@ -39,7 +47,8 @@ The work cannot be moved into the command: the service owns `doRun()`.
   is `on`.** Untraced, the hook drops the trace and runs the command in a context without a span, as the tracer does
   for an untraced kernel command. With the switch on, the hook names the span after the command (`console command`
   without a name) and puts the exit code, the exception and the status on it, as the tracer does for a kernel
-  command; the span stays a normal root, on success and on failure.
+  command; the span stays a normal root, on success and on failure. A `SingleCommandApplication` gets
+  `console command` too: Symfony names it after the path of the script.
 - **The switch `off`** makes the hook of `run()` do nothing, and the `Command::run()` hook finds no span. The loose
   client spans that remain, such as a lock around `doRun()`, are dropped by record
   [0043](0043-root-client-spans-not-exported.md).
@@ -71,8 +80,9 @@ What changes for a service:
 
 - The root of a traced command starts earlier and ends later, so its duration is that of the whole run.
 - With the contrib instrumentation of record 0025, the root is the span of this package, and the `INTERNAL` span of
-  contrib is its child. The span of contrib of an untraced command is dropped with the trace; before, it was exported
-  as a root over the life of a daemon.
+  contrib is its child. The span of contrib of an untraced command is dropped with the trace, unless the switch is off or the
+  process is a RoadRunner worker, where no span of `run()` starts; before, it was exported as a root over the life of
+  a daemon.
 
 What is lost or not covered:
 

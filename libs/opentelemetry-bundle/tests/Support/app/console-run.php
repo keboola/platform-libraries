@@ -13,6 +13,8 @@ use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\SingleCommandApplication;
@@ -46,6 +48,17 @@ $work = static function () use ($scenario, $unit, $internal, $tracer): int {
         $internal('unit 1');
         $internal('unit 2');
     }
+    if (str_contains($scenario, 'serverunit')) {
+        // the units of a daemon that are a SERVER span each, with work of their own
+        foreach (['job 1', 'job 2'] as $job) {
+            $span = $tracer->spanBuilder($job)->setSpanKind(SpanKind::KIND_SERVER)->startSpan();
+            $scope = $span->activate();
+            $internal($job . ' step');
+            $unit($job . ' query');
+            $scope->detach();
+            $span->end();
+        }
+    }
     if (str_contains($scenario, 'sigterm')) {
         posix_kill((int) getmypid(), SIGTERM);
         // the handler runs between two statements
@@ -71,7 +84,7 @@ if (str_contains($scenario, 'single')) {
 $command = str_contains($scenario, 'untraced') ? new MarkedCommand('app:report') : new Command('app:report');
 $command->setCode($work);
 
-$application = new ServiceApplication(str_contains($scenario, 'locked'));
+$application = new ServiceApplication(str_contains($scenario, 'locked'), str_contains($scenario, 'releasefails'));
 $inner = null;
 if (str_contains($scenario, 'nested')) {  // also nestedfind
     $inner = new Command('app:inner');
@@ -107,4 +120,30 @@ $input = match (true) {
     default => new ArrayInput(['command' => 'app:report']),
 };
 
-exit($application->run($input, new NullOutput()));
+if (str_contains($scenario, 'staleterminate')) {
+    // a listener that throws before the console tracer ends the command, once
+    $second = new Command('app:second');
+    $second->setCode(static function () use ($unit): int {
+        $unit('second work');
+
+        return 0;
+    });
+    $application->add($second);
+    $dispatcher->addListener(ConsoleEvents::TERMINATE, static function (ConsoleTerminateEvent $event): void {
+        if ($event->getCommand()?->getName() === 'app:report') {
+            throw new RuntimeException('terminate listener failed');
+        }
+    });
+    $application->run($input, new NullOutput());
+    $input = new ArrayInput(['command' => 'app:second']);
+}
+
+// an exception that no one catches ends the process with 255, which the script turns into 1
+$application->setCatchExceptions(!str_contains($scenario, 'uncaught'));
+try {
+    $code = $application->run($input, new NullOutput());
+} catch (Throwable) {
+    $code = 1;
+}
+
+exit($code);

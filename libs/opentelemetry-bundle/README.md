@@ -357,6 +357,11 @@ worker, needs a [unit of work](#units-of-work).
   an HTTP transport and the queries of the Doctrine transport. Failed polls and everything inside a message are
   exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)). There
   is no switch.
+- The same holds for a console command without a root span (the list, `#[UntracedCommand]` or the switch off): the
+  successful client spans without a parent that end while it runs are dropped, such as the polls of a queue consumer
+  and the queries of a metrics job. A service gets its own spans back in such a loop by wrapping the unit of work in a
+  span of kind `INTERNAL` or `CONSUMER`, never `CLIENT`
+  ([record 0043](docs/decisions/0043-untraced-command-successful-root-client-spans-not-exported.md)).
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 

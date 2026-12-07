@@ -7,6 +7,7 @@ namespace Keboola\OpenTelemetryBundle\Console;
 use Closure;
 use Keboola\OpenTelemetryBundle\Sdk\ShutdownSpanCloser;
 use Keboola\OpenTelemetryBundle\Sdk\Switches;
+use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Trace\LocalRootSpan;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
@@ -182,7 +183,12 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
-        $isUntraced = getenv('RR_MODE') !== false || !$this->isTraced($command, $name);
+        $isRoadRunner = getenv('RR_MODE') !== false;
+        $isUntraced = $isRoadRunner || !$this->isTraced($command, $name);
+        $isCounted = $isUntraced && !$isRoadRunner;
+        if ($isCounted) {
+            UntracedCommands::started(Clock::getDefault()->now());
+        }
         $current = Span::getCurrent();
 
         if ($current->getContext()->isValid()) {
@@ -193,11 +199,11 @@ class ConsoleTracer implements EventSubscriberInterface
                 ? $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent()))
                 : null;
 
-            return new TracedCommand($command, $processSpan, false, $scope, $isUntraced);
+            return new TracedCommand($command, $processSpan, false, $scope, $isUntraced, $isCounted);
         }
 
         if ($isUntraced) {
-            return new TracedCommand($command, isUntraced: true);
+            return new TracedCommand($command, isUntraced: true, isCounted: $isCounted);
         }
 
         $span = $this->tracerProvider->getTracer(self::SCOPE)
@@ -297,6 +303,9 @@ class ConsoleTracer implements EventSubscriberInterface
     // the scope first: ending the span must not leave it current
     private function end(TracedCommand $traced): void
     {
+        if ($traced->isCounted) {
+            UntracedCommands::ended(Clock::getDefault()->now());
+        }
         try {
             $traced->scope?->detach();
         } finally {

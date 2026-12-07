@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
+use Keboola\OpenTelemetryBundle\Console\UntracedCommands;
 use Keboola\OpenTelemetryBundle\Export\MessengerPollSpanFilterExporter;
 use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
 use Keboola\OpenTelemetryBundle\Tests\Support\ScriptedSpanExporter;
@@ -22,11 +23,13 @@ class MessengerPollSpanFilterExporterTest extends TestCase
         parent::setUp();
 
         MessengerWorkers::reset();
+        UntracedCommands::reset();
     }
 
     protected function tearDown(): void
     {
         MessengerWorkers::reset();
+        UntracedCommands::reset();
 
         parent::tearDown();
     }
@@ -124,6 +127,52 @@ class MessengerPollSpanFilterExporterTest extends TestCase
         self::assertSame(['CONSUME', 'failed poll'], $this->export($recorder));
     }
 
+    public function testDropsASuccessfulRootClientSpanThatEndedInAnUntracedCommand(): void
+    {
+        UntracedCommands::started(0);
+        $recorder = new SpanRecorder();
+        $recorder->span('POST', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+        $recorder->span('storage job', 'app')->setSpanKind(SpanKind::KIND_INTERNAL)->startSpan()->end();
+        $recorder->span('CONSUME', 'app')->setSpanKind(SpanKind::KIND_CONSUMER)->startSpan()->end();
+        $recorder->span('failed', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()
+            ->setStatus(StatusCode::STATUS_ERROR)
+            ->end();
+
+        self::assertSame(['storage job', 'CONSUME', 'failed'], $this->export($recorder));
+    }
+
+    public function testStillDropsThePollAfterTheUntracedCommandEnded(): void
+    {
+        UntracedCommands::started(0);
+        $recorder = new SpanRecorder();
+        $recorder->span('POST', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+        UntracedCommands::ended(PHP_INT_MAX - 1);
+
+        self::assertSame([], $this->export($recorder, 0));
+    }
+
+    public function testKeepsASuccessfulRootClientSpanThatEndedBeforeAnUntracedCommand(): void
+    {
+        $recorder = new SpanRecorder();
+        $recorder->span('POST', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+        UntracedCommands::started(PHP_INT_MAX - 1);
+
+        self::assertSame(['POST'], $this->export($recorder));
+    }
+
+    public function testKeepsAClientSpanWithAParentInAnUntracedCommand(): void
+    {
+        UntracedCommands::started(0);
+        $recorder = new SpanRecorder();
+        $parent = $recorder->span('unit', 'app')->setSpanKind(SpanKind::KIND_INTERNAL)->startSpan();
+        $scope = $parent->storeInContext(Context::getCurrent())->activate();
+        $recorder->span('POST', 'http')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+        $scope->detach();
+        $parent->end();
+
+        self::assertSame(['POST', 'unit'], $this->export($recorder));
+    }
+
     public function testPassesTheResultOfTheWrappedExporterOn(): void
     {
         $exporter = new MessengerPollSpanFilterExporter(new ScriptedSpanExporter([false]));
@@ -134,11 +183,16 @@ class MessengerPollSpanFilterExporterTest extends TestCase
     /**
      * @return list<string>
      */
-    private function export(SpanRecorder $recorder): array
+    private function export(SpanRecorder $recorder, int $calls = 1): array
     {
         $inner = new ScriptedSpanExporter([true]);
 
         self::assertTrue((new MessengerPollSpanFilterExporter($inner))->export($recorder->finishedSpans())->await());
+        if ($calls === 0) {
+            self::assertSame(0, $inner->calls);
+
+            return [];
+        }
 
         return array_map(static fn(SpanDataInterface $span): string => $span->getName(), $inner->batches[0]);
     }

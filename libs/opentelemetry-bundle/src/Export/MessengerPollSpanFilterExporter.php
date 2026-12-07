@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
+use Keboola\OpenTelemetryBundle\Console\UntracedCommands;
 use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
 use OpenTelemetry\API\Trace\SpanContextValidator;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -15,8 +16,9 @@ use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 
 /**
- * In a Messenger worker, drops the successful client spans that have no parent: the polls of the transport
- * (record 0040).
+ * In a Messenger worker, and for the spans that ended while a console command without a root span ran, drops the
+ * successful client spans that have no parent: the polls of the transport and the loose calls of a daemon
+ * (records 0040 and 0043).
  *
  * @internal
  */
@@ -31,18 +33,20 @@ class MessengerPollSpanFilterExporter implements SpanExporterInterface
      */
     public function export(iterable $batch, ?CancellationInterface $cancellation = null): FutureInterface
     {
-        if (MessengerWorkers::isRunning()) {
-            $kept = [];
-            foreach ($batch as $span) {
-                if (!$this->isSuccessfulRootClientSpan($span)) {
-                    $kept[] = $span;
-                }
+        $isWorker = MessengerWorkers::isRunning();
+        $kept = [];
+        $isDropped = false;
+        foreach ($batch as $span) {
+            if ($this->isSuccessfulRootClientSpan($span) && ($isWorker || $this->endedInUntracedCommand($span))) {
+                $isDropped = true;
+            } else {
+                $kept[] = $span;
             }
-            if ($kept === []) {
-                return new CompletedFuture(true);
-            }
-            $batch = $kept;
         }
+        if ($isDropped && $kept === []) {
+            return new CompletedFuture(true);
+        }
+        $batch = $kept;
 
         return $this->exporter->export($batch, $cancellation);
     }
@@ -55,6 +59,11 @@ class MessengerPollSpanFilterExporter implements SpanExporterInterface
     public function forceFlush(?CancellationInterface $cancellation = null): bool
     {
         return $this->exporter->forceFlush($cancellation);
+    }
+
+    private function endedInUntracedCommand(SpanDataInterface $span): bool
+    {
+        return UntracedCommands::covers($span->getEndEpochNanos());
     }
 
     private function isSuccessfulRootClientSpan(SpanDataInterface $span): bool

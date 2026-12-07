@@ -48,8 +48,9 @@ each, as a way out for one service.
   php.ini has one, **at the time the setting is read**. So a value that a framework loads from a file such as `.env`
   after Composer still wins.
 - The SDK finds its suppression strategies through the Composer plugin `tbachert/spi`. The package registers the
-  three classes of the SDK for them itself, which changes nothing when the plugin did. A service does not have to
-  allow the plugin. If the registration fails, the package logs a warning.
+  three classes of the SDK for them itself, which changes nothing when the plugin did, and its own strategy
+  `kbc_spankind` (record 0043). A service does not have to allow the plugin. If the registration fails, the package
+  logs a warning, and when the strategy of the package fails the default is `spankind`.
 - The package writes nothing to the environment.
 - With `OTEL_SDK_DISABLED=true` the package changes nothing, except that it still ends the units of work of a
   RoadRunner worker (record [0018](0018-roadrunner-unit-per-request.md)).

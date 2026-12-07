@@ -69,7 +69,8 @@ class ConsoleTracer implements EventSubscriberInterface
             ConsoleEvents::ERROR => ['onError', 1024],
             // before a listener can end the process
             ConsoleEvents::SIGNAL => ['onSignal', 1024],
-            ConsoleEvents::TERMINATE => ['onTerminate', -1024],
+            // the first listener of the end of the command, which another listener can end with an exception
+            ConsoleEvents::TERMINATE => [['onTerminateStart', 1024], ['onTerminate', -1024]],
         ];
     }
 
@@ -104,6 +105,15 @@ class ConsoleTracer implements EventSubscriberInterface
             && $this->isRunning($event->getCommand())
         ) {
             $this->fail($event->getHandlingSignal());
+        }
+    }
+
+    public function onTerminateStart(ConsoleTerminateEvent $event): void
+    {
+        foreach ($this->running as $traced) {
+            if ($traced->run !== null && $traced->command === $event->getCommand()) {
+                $traced->run->isCommandRunning = false;
+            }
         }
     }
 
@@ -183,15 +193,21 @@ class ConsoleTracer implements EventSubscriberInterface
 
     private function start(Command $command): TracedCommand
     {
+        // a command whose run has ended without its end event, because a listener failed first
+        $this->running = array_values(array_filter(
+            $this->running,
+            static fn(TracedCommand $traced): bool => $traced->run === null || !$traced->run->isFinished,
+        ));
         $name = $command->getName() ?: 'console command';
         // a command in a process of RoadRunner, which sets RR_MODE, serves the requests of a worker
         $isUntraced = getenv('RR_MODE') !== false || !$this->isTraced($command, $name);
-        // the span of the innermost run() that no command has taken over
+        // the span of the run() that no command has taken over
         $provisional = ConsoleRunSpan::claim();
         if ($provisional !== null && $isUntraced) {
             $provisional->drop();
         } elseif ($provisional !== null) {
             $provisional->span->updateName($name);
+            $provisional->isCommandRunning = true;
 
             return new TracedCommand($command, $provisional->span, true, null, false, $provisional);
         }
@@ -202,14 +218,17 @@ class ConsoleTracer implements EventSubscriberInterface
             $processSpan = $this->running === [] && $provisional === null ? $this->ownLocalRootSpan() : null;
             // the units of a daemon must not join the span that contrib has over the whole command, nor the trace
             // that is dropped
-            $scope = match (true) {
-                $isUntraced && $provisional !== null => $this->activate($provisional->quietContext()),
-                $isUntraced && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)
-                    => $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent())),
-                default => null,
-            };
+            if ($isUntraced && $provisional !== null) {
+                // the run detaches it at its end, when no listener got to the end of the command
+                $provisional->quietScope = $this->activate($provisional->quietContext());
+                $scope = null;
+            } elseif ($isUntraced && $this->isOfScope($current, self::CONTRIB_CONSOLE_SCOPE)) {
+                $scope = $this->activate(Span::getInvalid()->storeInContext(Context::getCurrent()));
+            } else {
+                $scope = null;
+            }
 
-            return new TracedCommand($command, $processSpan, false, $scope, $isUntraced);
+            return new TracedCommand($command, $processSpan, false, $scope, $isUntraced, $provisional);
         }
 
         if ($isUntraced) {
@@ -315,6 +334,10 @@ class ConsoleTracer implements EventSubscriberInterface
     {
         try {
             $traced->scope?->detach();
+            if ($traced->run !== null && !$traced->isRoot) {
+                $traced->run->quietScope?->detach();
+                $traced->run->quietScope = null;
+            }
         } finally {
             // the span of run() ends with it
             if ($traced->isRoot && $traced->run === null) {

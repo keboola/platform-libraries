@@ -320,10 +320,7 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame(self::SCOPE, $spans['console']['scope']);
         self::assertSame('STATUS_CODE_ERROR', $spans['console']['status']['code'] ?? null);
         self::assertStringContainsString($message, $spans['console']['status']['message'] ?? '');
-        if (!str_contains($scenario, 'autoexit')) {
-            // exit() gets the code from the application, which the end of run() does not see
-            self::assertSame('1', $spans['console']['attributes']['process.exit.code'] ?? null);
-        }
+        self::assertSame('1', $spans['console']['attributes']['process.exit.code'] ?? null);
         self::assertSame($spans['console']['spanId'], $spans['lock acquire']['parent']);
     }
 
@@ -450,9 +447,7 @@ class ConsoleRunSpanTest extends TestCase
         );
         self::assertSame(['exception'], $spans['app:report']['eventNames']);
         self::assertSame($spans['app:report']['spanId'], $spans['lock release']['parent']);
-        if (!str_contains($scenario, 'autoexit')) {
-            self::assertSame('1', $spans['app:report']['attributes']['process.exit.code']);
-        }
+        self::assertSame('1', $spans['app:report']['attributes']['process.exit.code']);
     }
 
     #[DataProvider('autoExitProvider')]
@@ -544,6 +539,127 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         self::assertSame('', $process->errorOutput);
         self::assertSame(['client' => $isStarted], json_decode($process->output, true));
+    }
+
+    public static function helperProvider(): Generator
+    {
+        yield 'a plain application' => ['precommand'];
+        yield 'a plain application, helper not added' => ['precommand detached'];
+        yield 'a kernel application' => ['kernelapp precommand'];
+        yield 'a kernel application, helper not added' => ['kernelapp precommand detached'];
+    }
+
+    #[DataProvider('helperProvider')]
+    public function testMakesAHelperCommandThatTheApplicationRunsFirstPartOfTheRealCommand(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['app:report', 'lock acquire', 'check work', 'command work', 'lock release'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['app:report'], self::rootNames($spans));
+        self::assertCount(1, array_unique(array_column($spans, 'traceId')));
+        $byName = array_column($spans, null, 'name');
+        self::assertSame($byName['app:report']['spanId'], $byName['check work']['parent']);
+    }
+
+    #[DataProvider('helperProvider')]
+    public function testDropsAHelperCommandWithAnUntracedRealCommand(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario . ' untraced');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testKeepsTheServerUnitsOfABareApplicationThatRunsAHelperFirst(): void
+    {
+        [$collector, $process] = $this->runApp('notracer precommand serverunit');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['job 1', 'job 1 step', 'job 1 query', 'job 2', 'job 2 step', 'job 2 query'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['job 1', 'job 2'], self::rootNames($spans));
+    }
+
+    public function testNamesTheRootOfABareApplicationAfterTheRealCommandWhenTheSwitchIsOn(): void
+    {
+        [$collector, $process] = $this->runApp('notracer precommand', ['KBC_OTEL_TRACE_CLI' => 'on']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = $collector->spans();
+        self::assertEqualsCanonicalizing(
+            ['app:report', 'lock acquire', 'check work', 'command work', 'lock release'],
+            array_column($spans, 'name'),
+        );
+        self::assertSame(['app:report'], self::rootNames($spans));
+    }
+
+    public static function rendersItselfProvider(): Generator
+    {
+        yield 'a plain application' => ['rendersitself', []];
+        yield 'a kernel application' => ['kernelapp rendersitself', []];
+        yield 'a bare application, switch on' => ['notracer rendersitself', ['KBC_OTEL_TRACE_CLI' => 'on']];
+    }
+
+    /**
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('rendersItselfProvider')]
+    public function testKeepsTheRootOfACommandThatPrintsAnErrorItHandled(string $scenario, array $environment): void
+    {
+        [$collector, $process] = $this->runApp($scenario, $environment);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertSame([], $spans['app:report']['status']);
+        self::assertSame([], $spans['app:report']['eventNames']);
+        self::assertSame('0', $spans['app:report']['attributes']['process.exit.code']);
+    }
+
+    public static function lateCodeProvider(): Generator
+    {
+        yield 'a plain application' => ['latecode'];
+        yield 'a kernel application' => ['kernelapp latecode'];
+    }
+
+    #[DataProvider('lateCodeProvider')]
+    public function testFailsTheRootWhenTheApplicationReturnsACodeAfterTheCommand(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario);
+
+        self::assertSame(2, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertSame('2', $spans['app:report']['attributes']['process.exit.code']);
+        self::assertEquals(
+            ['message' => 'Exit code 2', 'code' => 'STATUS_CODE_ERROR'],
+            $spans['app:report']['status'],
+        );
+    }
+
+    public static function failedReleaseProvider(): Generator
+    {
+        foreach (['' => 'a plain application', 'kernelapp' => 'a kernel application'] as $application => $name) {
+            yield $name => [trim($application . ' releasefails')];
+            yield $name . ', run() ends the process' => [trim($application . ' releasefails autoexit')];
+        }
+    }
+
+    #[DataProvider('failedReleaseProvider')]
+    public function testGivesTheRootTheExitCodeOfAFailedReleaseOfTheLock(string $scenario): void
+    {
+        [$collector, $process] = $this->runApp($scenario);
+
+        self::assertSame(1, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertSame('1', $spans['app:report']['attributes']['process.exit.code']);
+        self::assertSame('STATUS_CODE_ERROR', $spans['app:report']['status']['code'] ?? null);
     }
 
     public function testEndsTheRootWhenRunEnds(): void

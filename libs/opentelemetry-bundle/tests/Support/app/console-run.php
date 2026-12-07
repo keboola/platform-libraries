@@ -14,6 +14,7 @@ use Keboola\OpenTelemetryBundle\Tests\Unit\Console\ConsoleTestKernel;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
@@ -37,7 +38,9 @@ $internal = static function (string $name) use ($tracer): void {
     $tracer->spanBuilder($name)->startSpan()->end();
 };
 
-$work = static function () use ($scenario, $unit, $internal, $tracer): int {
+/** @var Application|null $application the one that is made below */
+$application = null;
+$work = static function () use ($scenario, $unit, $internal, $tracer, &$application): int {
     $unit('command work');
     if (str_contains($scenario, 'failedcall')) {
         $tracer->spanBuilder('failed call')
@@ -74,6 +77,12 @@ $work = static function () use ($scenario, $unit, $internal, $tracer): int {
         usleep(1000);
     }
 
+    if (str_contains($scenario, 'rendersitself')) {
+        // a command that prints an error that it handled, and goes on
+        assert($application instanceof Application);
+        $application->renderThrowable(new RuntimeException('handled and printed'), new NullOutput());
+    }
+
     if (str_contains($scenario, 'throwing')) {
         throw new RuntimeException('command failed');
     }
@@ -101,10 +110,13 @@ if ($isKernelApplication) {
     register_shutdown_function(static fn() => (new Filesystem())->remove($directory));
     $kernel = new ConsoleTestKernel(['app_name' => 'my-app'], $directory);
     $kernel->boot();
-    $application = new KernelServiceApplication($kernel, str_contains($scenario, 'precommand'));
+    $application = new KernelServiceApplication($kernel);
 } else {
-    $application = new ServiceApplication(str_contains($scenario, 'locked'), str_contains($scenario, 'releasefails'));
+    $application = new ServiceApplication();
 }
+$application->isLockHeld = str_contains($scenario, 'locked');
+$application->isReleaseFailing = str_contains($scenario, 'releasefails');
+$application->lateCode = str_contains($scenario, 'latecode') ? 2 : null;
 // a command that the application runs itself before the one that was asked for
 $check = new Command('app:check');
 $check->setCode(static function () use ($unit): int {
@@ -112,6 +124,12 @@ $check->setCode(static function () use ($unit): int {
 
     return 0;
 });
+if (str_contains($scenario, 'precommand')) {
+    $application->beforeCommand = str_contains($scenario, 'detached')
+        // a command that the application made, and did not add to itself
+        ? static fn(): int => $check->run(new ArrayInput([]), new NullOutput())
+        : static fn(): int => $application->find('app:check')->run(new ArrayInput([]), new NullOutput());
+}
 $inner = null;
 if (str_contains($scenario, 'nested')) {  // also nestedfind
     $inner = new Command('app:inner');
@@ -138,7 +156,7 @@ if (!str_contains($scenario, 'notracer') && !$isKernelApplication) {
 }
 $application->setDispatcher($dispatcher);
 $application->setAutoExit(str_contains($scenario, 'autoexit'));
-$application->addCommands(array_filter([$command, $inner, $check]));
+$application->addCommands(array_filter([$command, $inner, str_contains($scenario, 'detached') ? null : $check]));
 
 // the version option ends doRun() before a command is chosen
 $input = match (true) {

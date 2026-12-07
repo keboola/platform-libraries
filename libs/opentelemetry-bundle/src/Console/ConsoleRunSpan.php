@@ -7,10 +7,11 @@ namespace Keboola\OpenTelemetryBundle\Console;
 use Keboola\OpenTelemetryBundle\Sdk\Switches;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
-use Symfony\Bundle\FrameworkBundle\Console\Application as FrameworkApplication;
+use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\SingleCommandApplication;
@@ -51,6 +52,9 @@ final class ConsoleRunSpan
                 );
             },
         );
+        hook(Application::class, 'doRunCommand', pre: static function (): void {
+            self::commandIsNext();
+        });
         hook(
             Command::class,
             'run',
@@ -107,15 +111,27 @@ final class ConsoleRunSpan
     }
 
     /**
-     * The first command that runs while nothing took over the span: the application has no console tracer, so it is
-     * untraced unless the switch is on. An application of FrameworkBundle always has the tracer, which takes the span
-     * at the command event; a command that it runs before that event, in its own doRun(), is part of the run of the
-     * command that follows, so it leaves the span to the tracer.
+     * The application is about to run the command that was asked for. Only that command can decide the span of the
+     * run: a command that the application runs before it, in its own doRun(), never passes through here, and is part of
+     * the run of the command that follows.
+     */
+    private static function commandIsNext(): void
+    {
+        $run = self::unclaimed();
+        if ($run !== null) {
+            $run->isCommandNext = true;
+        }
+    }
+
+    /**
+     * The command that was asked for, when nothing took over the span of its run: the application has no console
+     * tracer, so the command is untraced unless the switch is on. The tracer takes the span at the command event,
+     * which comes before run() of the command.
      */
     private static function commandStarted(Command $command): void
     {
         $run = self::unclaimed();
-        if ($run === null || $command->getApplication() instanceof FrameworkApplication) {
+        if ($run === null || !$run->isCommandNext) {
             return;
         }
 
@@ -230,10 +246,15 @@ final class ConsoleRunSpan
         }
 
         try {
+            $run->quietScope?->detach();
+            $run->quietScope = null;
             $run->scope->detach();
             if ($run->isClaimed) {
                 if ($exitCode !== null) {
                     $run->span->setAttribute('process.exit.code', $exitCode);
+                    if ($exitCode !== 0 && !self::isFailed($run->span)) {
+                        $run->span->setStatus(StatusCode::STATUS_ERROR, sprintf('Exit code %d', $exitCode));
+                    }
                 }
                 if ($exception !== null) {
                     if ($run->recorded !== $exception) {
@@ -272,16 +293,37 @@ final class ConsoleRunSpan
         );
     }
 
+    private static function isFailed(SpanInterface $span): bool
+    {
+        return $span instanceof ReadableSpanInterface
+            && $span->toSpanData()->getStatus()->getCode() === StatusCode::STATUS_ERROR;
+    }
+
+    /**
+     * The code that Application::run() gives for an exception that it renders.
+     */
+    private static function exitCodeOf(Throwable $error): int
+    {
+        $code = $error->getCode();
+
+        return is_numeric($code) && (int) $code > 0 ? (int) $code : 1;
+    }
+
     private static function rendered(Throwable $error): void
     {
         // the application that renders the error is the one of the run() that is under way
         $run = self::$runs === [] ? null : self::$runs[array_key_last(self::$runs)];
-        // the console tracer has recorded the exception of a command already
-        if ($run === null || $run->isFinished || $run->hasError || $run->recorded === $error) {
+        // a command that prints an error that it handled is not a failed run, and the console tracer has recorded the
+        // exception of a command already
+        if ($run === null || $run->isFinished || $run->hasError || $run->recorded === $error
+            || $run->isCommandRunning || $run->bareCommand !== null
+        ) {
             return;
         }
         $run->hasError = true;
         $run->span->recordException($error);
         $run->span->setStatus(StatusCode::STATUS_ERROR, $error->getMessage());
+        // the code that run() gives when it ends the process, which the post hook does not see
+        $run->span->setAttribute('process.exit.code', self::exitCodeOf($error));
     }
 }

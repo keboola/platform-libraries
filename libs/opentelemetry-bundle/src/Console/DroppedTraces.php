@@ -9,38 +9,34 @@ namespace Keboola\OpenTelemetryBundle\Console;
  * what ran inside it (record 0044). The span exporter is built before the container, so the answer is process state,
  * not a service.
  *
+ * The registry keeps the last LIMIT traces, whichever exporter is set, and does not forget a trace when its spans are
+ * exported: a span that ends after the run span still belongs to a dropped trace. LIMIT is more than the spans that the
+ * batch processor holds by default (2048), so a trace is not forgotten while a span of it waits to be exported.
+ *
  * @internal
  */
 final class DroppedTraces
 {
-    /** @var array<string, string> the id of the run span, by trace id, as hex */
-    private static array $runSpanIds = [];
+    public const LIMIT = 4096;
 
-    public static function add(string $traceId, string $runSpanId): void
+    /** @var array<string, true> by trace id, as hex, the oldest first */
+    private static array $traceIds = [];
+
+    public static function add(string $traceId): void
     {
-        self::$runSpanIds[$traceId] = $runSpanId;
+        self::$traceIds[$traceId] = true;
+        if (count(self::$traceIds) > self::LIMIT) {
+            unset(self::$traceIds[array_key_first(self::$traceIds)]);
+        }
     }
 
     public static function has(string $traceId): bool
     {
-        return isset(self::$runSpanIds[$traceId]);
-    }
-
-    /**
-     * The run span ends after every other span of its trace: once it is exported, nothing of the trace is left.
-     */
-    public static function isRunSpan(string $traceId, string $spanId): bool
-    {
-        return (self::$runSpanIds[$traceId] ?? null) === $spanId;
-    }
-
-    public static function forget(string $traceId): void
-    {
-        unset(self::$runSpanIds[$traceId]);
+        return isset(self::$traceIds[$traceId]);
     }
 
     public static function reset(): void
     {
-        self::$runSpanIds = [];
+        self::$traceIds = [];
     }
 }

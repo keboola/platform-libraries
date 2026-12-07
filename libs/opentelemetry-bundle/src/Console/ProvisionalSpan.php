@@ -22,6 +22,10 @@ final class ProvisionalSpan
     public bool $hasError = false;
     public bool $isFinished = false;
     public bool $isDropped = false;
+    /** whether the application is about to run the command that was asked for, which decides the span of the run */
+    public bool $isCommandNext = false;
+    /** whether the command of the console tracer, whose root this span is, is under way */
+    public bool $isCommandRunning = false;
     /** the exception that the console tracer recorded on the span */
     public ?Throwable $recorded = null;
     /** the command of a run that no console tracer took over, whose run() this span follows */
@@ -40,9 +44,9 @@ final class ProvisionalSpan
     public function drop(): void
     {
         $this->isDropped = true;
-        // a span that is not recorded is exported by nobody, so nothing would forget its trace
+        // a span that is not recorded is exported by nobody: its trace needs no place in the registry
         if ($this->span->isRecording()) {
-            DroppedTraces::add($this->span->getContext()->getTraceId(), $this->span->getContext()->getSpanId());
+            DroppedTraces::add($this->span->getContext()->getTraceId());
         }
     }
 

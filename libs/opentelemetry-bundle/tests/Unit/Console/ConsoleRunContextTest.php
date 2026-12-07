@@ -16,9 +16,11 @@ use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\Before;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 use RuntimeException;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -59,13 +61,44 @@ class ConsoleRunContextTest extends TestCase
         self::assertSame($this->recorderScope, Context::storage()->scope());
     }
 
-    private function application(bool $hasTracer): Application
+    public function testLeavesTheContextAsItWasBeforeWhenAListenerFailsBeforeTheEndOfAnUntracedCommand(): void
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(ConsoleEvents::TERMINATE, static function (): void {
+            throw new RuntimeException('listener failed');
+        });
+        $application = $this->application(new ConsoleTracer(Globals::tracerProvider()), $dispatcher);
+
+        $application->run(new ArrayInput(['command' => 'app:marked']), new NullOutput());
+
+        self::assertSame($this->recorderScope, Context::storage()->scope());
+    }
+
+    public function testForgetsACommandWhoseRunHasEndedBeforeTheNextOne(): void
+    {
+        $tracer = new ConsoleTracer(Globals::tracerProvider());
+        $failing = static function (): void {
+            throw new RuntimeException('listener failed');
+        };
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(ConsoleEvents::TERMINATE, $failing);
+        $application = $this->application($tracer, $dispatcher);
+        $application->run(new ArrayInput(['command' => 'app:marked']), new NullOutput());
+        $dispatcher->removeListener(ConsoleEvents::TERMINATE, $failing);
+
+        $application->run(new ArrayInput(['command' => 'app:ok']), new NullOutput());
+
+        $running = (new ReflectionClass(ConsoleTracer::class))->getProperty('running')->getValue($tracer);
+        self::assertSame([], $running);
+    }
+
+    private function application(bool|ConsoleTracer $tracer, ?EventDispatcher $dispatcher = null): Application
     {
         $application = new Application();
         $application->setAutoExit(false);
-        $dispatcher = new EventDispatcher();
-        if ($hasTracer) {
-            $dispatcher->addSubscriber(new ConsoleTracer(Globals::tracerProvider()));
+        $dispatcher ??= new EventDispatcher();
+        if ($tracer !== false) {
+            $dispatcher->addSubscriber($tracer === true ? new ConsoleTracer(Globals::tracerProvider()) : $tracer);
         }
         $application->setDispatcher($dispatcher);
         $ok = new Command('app:ok');

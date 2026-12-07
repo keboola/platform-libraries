@@ -28,19 +28,12 @@ class DroppedTraceSpanFilterExporter implements SpanExporterInterface
     {
         $kept = [];
         $isDropped = false;
-        $ended = [];
         foreach ($batch as $span) {
             if (DroppedTraces::has($span->getTraceId())) {
                 $isDropped = true;
-                if (DroppedTraces::isRunSpan($span->getTraceId(), $span->getSpanId())) {
-                    $ended[] = $span->getTraceId();
-                }
             } else {
                 $kept[] = $span;
             }
-        }
-        foreach ($ended as $traceId) {
-            DroppedTraces::forget($traceId);
         }
         if ($isDropped && $kept === []) {
             return new CompletedFuture(true);

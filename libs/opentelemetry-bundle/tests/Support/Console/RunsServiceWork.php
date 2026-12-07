@@ -1,0 +1,44 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\OpenTelemetryBundle\Tests\Support\Console;
+
+use Closure;
+use RuntimeException;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+
+/**
+ * The work of an application around the one of Symfony Console, as a service does with a run lock.
+ */
+trait RunsServiceWork
+{
+    public bool $isLockHeld = false;
+    public bool $isReleaseFailing = false;
+    /** a code that doRun() returns whatever the command returned */
+    public ?int $lateCode = null;
+    /** what the application runs in doRun(), before the command that was asked for */
+    public ?Closure $beforeCommand = null;
+
+    public function doRun(InputInterface $input, OutputInterface $output): int
+    {
+        ServiceApplication::query('lock acquire');
+        if ($this->isLockHeld) {
+            throw new RuntimeException('lock is held');
+        }
+        if ($this->beforeCommand !== null) {
+            ($this->beforeCommand)();
+        }
+        try {
+            $exitCode = parent::doRun($input, $output);
+        } finally {
+            ServiceApplication::query('lock release');
+        }
+        if ($this->isReleaseFailing) {
+            throw new RuntimeException('lock release failed');
+        }
+
+        return $this->lateCode ?? $exitCode;
+    }
+}

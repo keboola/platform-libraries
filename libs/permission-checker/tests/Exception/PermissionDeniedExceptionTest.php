@@ -17,6 +17,7 @@ class PermissionDeniedExceptionTest extends TestCase
         yield 'missingFeature' => [fn() => PermissionDeniedException::missingFeature(Feature::QUEUE_V2)];
         yield 'missingComponent' => [fn() => PermissionDeniedException::missingComponent('keboola.ex-db')];
         yield 'roleDenied' => [fn() => PermissionDeniedException::roleDenied(Role::READ_ONLY, 'run jobs')];
+        yield 'customRoleTokenNotSupported' => [fn() => PermissionDeniedException::customRoleTokenNotSupported()];
     }
 
     /**

@@ -20,6 +20,12 @@ $checker = new PermissionChecker();
 $checker->checkPermissions($storageToken, new CanRunJob(BranchType::DEFAULT, 'keboola.component-id'));
 ```
 
+## Refusing a custom-role token
+A token with `isCustomRoleToken` belongs to an identity that acts through custom roles only. A service that does not
+yet honour the narrower reach of such a token runs `Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken`
+first. It throws `PermissionDeniedException::customRoleTokenNotSupported()` (HTTP 403) whose `getReason()` is
+`customRoleTokenNotSupported`, so every service answers the same way. Other tokens pass unchanged.
+
 ## Development
 Prerequisites:
 * installed `docker` to run & develop the library

@@ -79,6 +79,31 @@ class SeededCanaryTestCaseTest extends SeededCanaryTestCase
         $this->assertNoCanaryExported();
     }
 
+    public static function exportTurnedOffInPhpIniProvider(): Generator
+    {
+        yield 'the SDK' => ['OTEL_SDK_DISABLED="true"'];
+        yield 'the exporter' => ['OTEL_TRACES_EXPORTER="none"'];
+        yield 'the sampler' => ['OTEL_TRACES_SAMPLER="always_off"'];
+    }
+
+    #[DataProvider('exportTurnedOffInPhpIniProvider')]
+    public function testRecordsEverySpanWhateverPhpIniSays(string $setting): void
+    {
+        $run = $this->probe('nothing', $this->canary('value'), [], ['-d', $setting]);
+
+        self::assertSame(0, $run->exitCode, $run->errorOutput);
+        self::assertEqualsCanonicalizing(['probe span', 'probe unit'], $this->exportedSpanNames());
+    }
+
+    public function testTelemetryEnvironmentTurnsEverySpanOn(): void
+    {
+        $environment = $this->telemetryEnvironment();
+
+        self::assertSame('false', $environment['OTEL_SDK_DISABLED']);
+        self::assertSame('otlp', $environment['OTEL_TRACES_EXPORTER']);
+        self::assertSame('always_on', $environment['OTEL_TRACES_SAMPLER']);
+    }
+
     public function testTelemetryEnvironmentForcesRedactionOn(): void
     {
         self::assertSame('on', $this->telemetryEnvironment()['KBC_OTEL_REDACTION']);

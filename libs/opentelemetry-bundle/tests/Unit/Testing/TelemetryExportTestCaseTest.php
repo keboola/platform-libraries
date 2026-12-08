@@ -102,23 +102,8 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         $this->withEnvironment(['KBC_OTEL_TRACE_CLI' => 'on'], function (): void {
             $message = $this->failureOf(fn() => $this->assertCommandIsExported());
 
-            self::assertStringContainsString('KeboolaOpenTelemetryBundle is not registered', $message);
-            self::assertStringContainsString('config/bundles.php', $message);
+            self::assertStringContainsString('KeboolaOpenTelemetryBundle must be in config/bundles.php', $message);
         });
-    }
-
-    public function testFailsForACommandWithoutTheBundleWhenPhpIniTracesEveryCommand(): void
-    {
-        $this->registerBundles(self::BUNDLES);
-        $this->write('ini/switch.ini', "KBC_OTEL_TRACE_CLI=\"on\"\n");
-
-        $message = $this->failureOf(fn() => $this->assertCommandIsExported(
-            'about',
-            // the leading colon keeps the ini files of the image
-            ['PHP_INI_SCAN_DIR' => ':' . $this->directory . '/ini'],
-        ));
-
-        self::assertStringContainsString('KeboolaOpenTelemetryBundle is not registered', $message);
     }
 
     public function testWhatTheTestsHaveInTheirEnvironmentWinsOverDotEnv(): void
@@ -131,27 +116,50 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         });
     }
 
-    public function testDotEnvLocalIsNotReadInTheTestEnvironment(): void
+    public static function exportTurnedOffProvider(): Generator
     {
-        $this->write('.env.local', "OTEL_PROPAGATORS=none\n");
-
-        $this->assertRequestIsExported(ExportKernel::class, '/health-check');
-        $this->assertCommandIsExported();
+        $settings = ['OTEL_SDK_DISABLED' => 'true', 'OTEL_TRACES_EXPORTER' => 'none'];
+        $settings['OTEL_TRACES_SAMPLER'] = 'always_off';
+        foreach ($settings as $name => $value) {
+            yield $name . ' in .env' => ['.env', $name . '=' . $value];
+            // php.ini makes an unquoted none empty
+            yield $name . ' in php.ini' => ['ini/export.ini', $name . '="' . $value . '"'];
+        }
     }
 
-    public function testLogsNothingWhenLogsAreNotChecked(): void
+    #[DataProvider('exportTurnedOffProvider')]
+    public function testFailsWhenDotEnvOrPhpIniTurnsTheExportOff(string $file, string $setting): void
     {
-        $this->assertRequestIsExported(
+        $this->write($file, "APP_ENV=dev\n" . $setting . "\n");
+        // the leading colon keeps the ini files of the image
+        $environment = ['PHP_INI_SCAN_DIR' => ':' . $this->directory . '/ini'];
+
+        $messages = [
+            $this->failureOf(
+                fn() => $this->assertRequestIsExported(ExportKernel::class, '/health-check', $environment),
+            ),
+            $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment)),
+        ];
+
+        foreach ($messages as $message) {
+            self::assertStringContainsString('No span was exported', $message);
+            self::assertStringContainsString(
+                'OTEL_SDK_DISABLED, OTEL_TRACES_EXPORTER and OTEL_TRACES_SAMPLER',
+                $message,
+            );
+        }
+    }
+
+    public function testFailsForAKernelThatDoesNotTerminate(): void
+    {
+        $message = $this->failureOf(fn() => $this->assertRequestIsExported(
             ExportKernel::class,
             '/health-check',
-            ['TEST_APP_LOGS' => 'file'],
-            checkLogs: false,
-        );
+            ['TEST_APP_TERMINATE' => 'off'],
+        ));
 
-        self::assertStringNotContainsString(
-            'telemetry export check',
-            (string) file_get_contents($this->directory . '/var/log/test.log'),
-        );
+        self::assertStringContainsString('has no http.response.status_code', $message);
+        self::assertStringContainsString('terminate()', $message);
     }
 
     public function testFailsForARequestWhenTheExportIsOff(): void
@@ -249,6 +257,8 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         ));
 
         self::assertStringContainsString('is not in the output', $message);
+        self::assertStringContainsString('level error of the channel app', $message);
+        self::assertStringContainsString('framework.test', $message);
         self::assertStringContainsString('checkLogs: false', $message);
         $this->assertRequestIsExported(
             ExportKernel::class,

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Testing;
 
 use Composer\InstalledVersions;
-use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Opentelemetry\Proto\Trace\V1\Span;
 use Opentelemetry\Proto\Trace\V1\Span\SpanKind;
 use PHPUnit\Framework\TestCase;
@@ -23,7 +22,7 @@ abstract class TelemetryExportTestCase extends TestCase
 
     /**
      * Sends `GET $path` through the kernel in the `test` environment, and fails unless the SERVER span of the
-     * request is exported and continues the trace of the caller.
+     * request is exported with its status code and continues the trace of the caller.
      *
      * @param string $kernelClass the kernel of the service
      * @param string $path one that answers without an error and without credentials, such as the health check
@@ -60,7 +59,7 @@ abstract class TelemetryExportTestCase extends TestCase
                 ],
                 $environment,
             );
-            /** @var array{hasBundle: bool, status: int, body: string, canLog: bool}|null $result */
+            /** @var array{hasBundle: bool, status: int, body: string}|null $result */
             $result = json_decode((string) file_get_contents($resultFile), true);
         } finally {
             unlink($resultFile);
@@ -109,8 +108,15 @@ abstract class TelemetryExportTestCase extends TestCase
                 . 'OTEL_PROPAGATORS is not set, also not in .env.',
             );
         }
+        // a process that ends exports an open span, a worker that goes on does not
+        if (!self::hasStatusCode($serverSpans)) {
+            self::fail(
+                'The SERVER span has no http.response.status_code, so the request did not end in '
+                . 'HttpKernel::terminate(). A RoadRunner worker exports no such span. Check terminate() of the kernel.',
+            );
+        }
         if ($checkLogs) {
-            self::requireLogWithTraceId($run, $result['canLog'], $logMessage, $traceId);
+            self::requireLogWithTraceId($run, $logMessage, $traceId);
         }
 
         $this->addToAssertionCount(1);
@@ -136,8 +142,6 @@ abstract class TelemetryExportTestCase extends TestCase
                 self::outputOf($run),
             ));
         }
-        // also when the span arrives: KBC_OTEL_TRACE_CLI=on in php.ini traces a command without the bundle
-        $this->requireBundleInConfiguration();
         $spans = $php->exportedSpans();
         $isExported = array_filter(
             $spans,
@@ -145,8 +149,9 @@ abstract class TelemetryExportTestCase extends TestCase
                 && $span->getName() === $command,
         ) !== [];
         if (!$isExported) {
-            $hint = 'The command must not be in console.untraced_commands, nor have #[UntracedCommand], and '
-                . 'KBC_OTEL_TRACE_CLI must not be off in php.ini or .env.';
+            $hint = 'KeboolaOpenTelemetryBundle must be in config/bundles.php, the command must not be in '
+                . 'console.untraced_commands, nor have #[UntracedCommand], and KBC_OTEL_TRACE_CLI must not be off in '
+                . 'php.ini or .env.';
             if ($spans === []) {
                 self::failWithoutSpans($run, $hint);
             }
@@ -185,20 +190,6 @@ abstract class TelemetryExportTestCase extends TestCase
         ], $this->projectDirectory());
     }
 
-    private function requireBundleInConfiguration(): void
-    {
-        $file = $this->projectDirectory() . '/config/bundles.php';
-        if (!is_file($file)) {
-            return;
-        }
-        /** @var array<string, array<string, bool>> $bundles */
-        $bundles = require $file;
-        $environments = $bundles[KeboolaOpenTelemetryBundle::class] ?? [];
-        if (!($environments['test'] ?? $environments['all'] ?? false)) {
-            self::failWithoutBundle();
-        }
-    }
-
     private static function requireExtension(): void
     {
         if (!extension_loaded('opentelemetry')) {
@@ -209,23 +200,17 @@ abstract class TelemetryExportTestCase extends TestCase
         }
     }
 
-    private static function requireLogWithTraceId(PhpRun $run, bool $canLog, string $message, string $traceId): void
+    private static function requireLogWithTraceId(PhpRun $run, string $message, string $traceId): void
     {
-        $turnOff = 'or pass checkLogs: false.';
-        if (!$canLog) {
-            self::fail(
-                'The test cannot write a log line: there is no test.service_container. Set framework.test in the test '
-                . 'environment, ' . $turnOff,
-            );
-        }
         $lines = array_filter(
             explode("\n", $run->output . "\n" . $run->errorOutput),
             static fn(string $line): bool => str_contains($line, $message),
         );
         if ($lines === []) {
             self::fail(
-                'The line that the test logged during the request is not in the output of the process. Log to '
-                . 'php://stderr or php://stdout in the test environment, ' . $turnOff,
+                'The line that the test logged during the request is not in the output of the process. In the test '
+                . 'environment, set framework.test and log level error of the channel app to php://stderr or '
+                . 'php://stdout, or pass checkLogs: false.',
             );
         }
         if (array_filter($lines, static fn(string $line): bool => str_contains($line, $traceId)) === []) {
@@ -252,11 +237,27 @@ abstract class TelemetryExportTestCase extends TestCase
         );
 
         self::fail(sprintf(
-            'No span was exported. Check that the code does not turn the export off, such as with an OTEL_* setting '
-            . "in php.ini or in the entry script. %s\n%s",
+            'No span was exported. Check that OTEL_SDK_DISABLED, OTEL_TRACES_EXPORTER and OTEL_TRACES_SAMPLER are not '
+            . "set in php.ini or .env. %s\n%s",
             $hint,
             $errors === [] ? self::outputOf($run) : implode("\n", $errors),
         ));
+    }
+
+    /**
+     * @param array<Span> $spans
+     */
+    private static function hasStatusCode(array $spans): bool
+    {
+        foreach ($spans as $span) {
+            foreach ($span->getAttributes() as $attribute) {
+                if ($attribute->getKey() === 'http.response.status_code') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

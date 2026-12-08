@@ -27,11 +27,9 @@ class PhpWithReceiver
     {
         $url = $this->receiver()->url();
 
+        // only what a deployment sets: any other value would hide the one that php.ini or .env of a service has
         $environment = [
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
-            'OTEL_SDK_DISABLED' => 'false',
-            'OTEL_TRACES_EXPORTER' => 'otlp',
-            'OTEL_TRACES_SAMPLER' => 'always_on',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $url,
             'OTEL_PHP_LOG_DESTINATION' => 'stderr',
             // a test that passes with redaction reduced proves nothing; the environment wins over php.ini

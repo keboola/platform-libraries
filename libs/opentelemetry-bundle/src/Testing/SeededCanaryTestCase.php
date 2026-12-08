@@ -64,7 +64,12 @@ abstract class SeededCanaryTestCase extends TestCase
      */
     final protected function telemetryEnvironment(): array
     {
-        return $this->php()->telemetryEnvironment();
+        // a canary is looked for in the spans, so every one of them must be recorded
+        return [
+            'OTEL_SDK_DISABLED' => 'false',
+            'OTEL_TRACES_EXPORTER' => 'otlp',
+            'OTEL_TRACES_SAMPLER' => 'always_on',
+        ] + $this->php()->telemetryEnvironment();
     }
 
     /**
@@ -77,7 +82,7 @@ abstract class SeededCanaryTestCase extends TestCase
      */
     final protected function runPhp(array $arguments, array $environment = []): PhpRun
     {
-        $run = $this->php()->run($arguments, $environment);
+        $run = $this->php()->run($arguments, $environment + $this->telemetryEnvironment());
         $this->collectLog($run->output);
         $this->collectLog($run->errorOutput);
 

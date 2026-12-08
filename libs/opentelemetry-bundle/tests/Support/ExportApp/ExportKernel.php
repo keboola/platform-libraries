@@ -9,6 +9,7 @@ use Monolog\Formatter\LineFormatter;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
@@ -28,6 +29,13 @@ class ExportKernel extends Kernel
     public function health(): Response
     {
         return new Response('ok');
+    }
+
+    public function terminate(Request $request, Response $response): void
+    {
+        if (getenv('TEST_APP_TERMINATE') !== 'off') {
+            parent::terminate($request, $response);
+        }
     }
 
     public function broken(): Response

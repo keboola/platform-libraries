@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Symfony\Component\Dotenv\Dotenv;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -23,8 +22,7 @@ if (class_exists(Dotenv::class) && is_file($directory . '/.env')) {
 $kernel = new $kernelClass('test', (bool) ($_SERVER['APP_DEBUG'] ?? true));
 $kernel->boot();
 
-$canLog = $kernel->getContainer()->has('test.service_container');
-if ($canLog && $logMessage !== '') {
+if ($logMessage !== '' && $kernel->getContainer()->has('test.service_container')) {
     /** @var Psr\Container\ContainerInterface $services */
     $services = $kernel->getContainer()->get('test.service_container');
     /** @var Symfony\Component\EventDispatcher\EventDispatcherInterface $dispatcher */
@@ -40,13 +38,9 @@ if ($canLog && $logMessage !== '') {
 $request = Request::create($path, 'GET', [], [], [], ['HTTP_TRACEPARENT' => $traceparent]);
 $response = $kernel->handle($request);
 $result = [
-    'hasBundle' => array_filter(
-        $kernel->getBundles(),
-        static fn(object $bundle): bool => $bundle instanceof KeboolaOpenTelemetryBundle,
-    ) !== [],
+    'hasBundle' => isset($kernel->getBundles()['KeboolaOpenTelemetryBundle']),
     'status' => $response->getStatusCode(),
     'body' => substr((string) $response->getContent(), 0, 1000),
-    'canLog' => $canLog,
 ];
 if ($kernel instanceof TerminableInterface) {
     $kernel->terminate($request, $response);

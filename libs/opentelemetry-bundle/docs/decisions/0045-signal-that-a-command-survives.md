@@ -23,6 +23,10 @@ a signal, finish its work and exit with 0: `handleSignal()` returns `false`, or 
 
 ## Why
 
+- A returned code ends the command because of the signal, so the run is ERROR also with 0. This is intended. For
+  example, a command that is building a report, gets SIGTERM, throws the report away and returns 0 from
+  `handleSignal()` did not do its work: the status says so, and `process.exit.code` stays 0. A command for which the
+  signal is no failure returns `false` and ends on its own.
 - Symfony decides if the command goes on after the listeners of `console.signal` and after `handleSignal()`. At that
   event the tracer cannot know it, and a status cannot be taken back.
 - The semantic conventions have no attribute or event for a signal

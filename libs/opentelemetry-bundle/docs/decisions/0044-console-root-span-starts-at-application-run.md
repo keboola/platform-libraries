@@ -56,6 +56,8 @@ The work cannot be moved into the command: the service owns `doRun()`.
   `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` are at most 4096. A span of a trace that is 4096 drops old is not dropped. A run
   that was dropped adds its trace again when it ends, so that the runs that it made in the meantime, such as a daemon
   that runs untraced commands with `run()`, do not push it out before its last spans.
+- **Log records** get no `trace_id` and `span_id` of a trace that is in the registry, with every exporter. A run
+  whose span is not sampled is not added to it, so its records keep the ids, as in any unsampled span.
 - **A command that runs another command with `run()`:** each `run()` that starts under no valid span has a span of its
   own, and the tracer takes the span of the run that no command has taken, whatever the commands before it did. So a
   traced command that an untraced one runs gets its own root, and a listener that throws at the end of a command does
@@ -91,6 +93,38 @@ The work cannot be moved into the command: the service owns `doRun()`.
   not in the list.
 - The list `console.untraced_commands` keeps its default. The filter is in the `otlp` exporter only, as in records 0040
   and 0043.
+
+The state of one `run()` (`ProvisionalSpan`). Each arrow names who changes which field:
+
+```mermaid
+stateDiagram-v2
+    state "no command yet" as Open
+    state "root of a kernel command" as Root
+    state "untraced kernel command, dropped" as Untraced
+    state "bare command, switch on" as Bare
+    state "bare command, dropped" as BareDropped
+    state "isFinished" as Finished
+
+    [*] --> Open: run() pre
+    Open --> Open: doRunCommand() pre sets nextCommand
+    Open --> Root: tracer, console.command<br/>sets isClaimed, runningCommand, isCommandRunning
+    Open --> Untraced: tracer, console.command<br/>sets isClaimed, isDropped, quietScope
+    Open --> Bare: Command run() pre of nextCommand<br/>sets isClaimed, bareCommand
+    Open --> BareDropped: Command run() pre of nextCommand<br/>sets isClaimed, bareCommand, isDropped, quietScope
+    Root --> Root: tracer, console.error sets recorded<br/>Command run() or doRunCommand() post clears isCommandRunning
+    Untraced --> Untraced: tracer, console.terminate clears quietScope
+    Bare --> Bare: Command run() post clears bareCommand, sets recorded
+    BareDropped --> BareDropped: Command run() post clears bareCommand, quietScope
+    Open --> Finished: run() post<br/>sets isDropped when there was no error
+    Root --> Finished: run() post
+    Untraced --> Finished: run() post clears quietScope
+    Bare --> Finished: run() post
+    BareDropped --> Finished: run() post clears quietScope
+    Finished --> [*]
+```
+
+`renderThrowable()` sets `hasError` in the innermost `run()`, unless its command is running (`isCommandRunning`, or
+`bareCommand` is set) or the error is the `recorded` one.
 
 ## Why
 
@@ -128,6 +162,9 @@ What is lost or not covered:
   before the event or after the command has the span of the run as its parent, so it sends a `traceparent` of the
   trace that is then dropped. That matters for a call that carries trace context, such as an HTTP request; a query to
   a database does not carry it.
+- A log record written before the decision has the ids of the trace that is then dropped, so it points to a trace that
+  does not exist: a record before the `console.command` event, or before the `run()` of the command of a bare
+  application, and every record of a run without a command that is dropped, such as `--version`.
 - A span of the dropped trace that was already exported before the decision stays exported: the exporter sends a batch
   when it is full, or when the process flushes it. The decision comes at the first command event, usually
   milliseconds after the start.

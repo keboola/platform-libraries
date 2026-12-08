@@ -955,7 +955,7 @@ cron jobs or migrations.
 | Method | What must be true |
 |---|---|
 | `assertRequestIsExported($kernelClass, $path, $environment, checkLogs: true, bootstrap: null)` | `GET $path` through the kernel answers with a status below 400; the bundle is registered; its `SERVER` span is exported with the status code and continues an incoming `traceparent`; a line that is logged during the request has the trace id |
-| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported; the bundle is registered, which `bin/console debug:container` tells |
+| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported; the bundle boots in that process |
 
 - Each check runs a new PHP process in the `test` environment. It gets what `getenv()` shows in your tests, without the
   `OTEL_*` variables, then `.env` and `.env.test`. It does not run `tests/bootstrap.php`. `$environment` adds more.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Testing;
 
 use Composer\InstalledVersions;
+use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Opentelemetry\Proto\Trace\V1\Span;
 use Opentelemetry\Proto\Trace\V1\Span\SpanKind;
 use PHPUnit\Framework\TestCase;
@@ -145,7 +146,21 @@ abstract class TelemetryExportTestCase extends TestCase
     {
         self::requireExtension();
         $php = new PhpWithReceiver();
-        $run = $this->runInProject($php, ['bin/console', $command, '--no-ansi'], $environment);
+        $bootFile = tempnam(sys_get_temp_dir(), 'export-check-');
+        if ($bootFile === false) {
+            throw new RuntimeException('Cannot create a temporary file');
+        }
+        try {
+            $run = $this->runInProject(
+                $php,
+                ['bin/console', $command, '--no-ansi'],
+                [KeboolaOpenTelemetryBundle::EXPORT_CHECK_FILE_VARIABLE => $bootFile] + $environment,
+            );
+            // a span of the command does not prove the bundle: with KBC_OTEL_TRACE_CLI on, Composer alone makes it
+            $hasBooted = file_get_contents($bootFile) !== '';
+        } finally {
+            unlink($bootFile);
+        }
 
         if ($run->exitCode !== 0) {
             self::fail(sprintf(
@@ -155,8 +170,14 @@ abstract class TelemetryExportTestCase extends TestCase
                 self::outputOf($run),
             ));
         }
+        if (!$hasBooted) {
+            self::fail(
+                'KeboolaOpenTelemetryBundle did not boot in the test environment. Add it to config/bundles.php: '
+                . "Keboola\\OpenTelemetryBundle\\KeboolaOpenTelemetryBundle::class => ['all' => true], and check "
+                . 'that bin/console runs the kernel in the environment "test".',
+            );
+        }
         $spans = $php->exportedSpans();
-        $this->requireBundleInConsole($php, $environment);
         $isExported = array_filter(
             $spans,
             static fn(Span $span): bool => $span->getKind() === SpanKind::SPAN_KIND_SERVER
@@ -211,32 +232,6 @@ abstract class TelemetryExportTestCase extends TestCase
         }
 
         return $file;
-    }
-
-    /**
-     * A span of the command does not prove it: with KBC_OTEL_TRACE_CLI on, Composer alone makes the same one.
-     *
-     * @param array<string, string> $environment
-     */
-    private function requireBundleInConsole(PhpWithReceiver $php, array $environment): void
-    {
-        $run = $this->runInProject(
-            $php,
-            ['bin/console', 'debug:container', '--parameters', '--format=json', '--no-ansi'],
-            $environment,
-        );
-        // searched as text: an application can print lines of its own around the JSON
-        if ($run->exitCode !== 0 || !str_contains($run->output, '"kernel.environment"')) {
-            self::fail(sprintf(
-                'Cannot check that KeboolaOpenTelemetryBundle is registered: bin/console debug:container '
-                . "--parameters --format=json ended with exit code %d and no list of parameters.\n%s",
-                $run->exitCode,
-                self::outputOf($run),
-            ));
-        }
-        if (!str_contains($run->output, '"keboola_open_telemetry.app_name"')) {
-            self::failWithoutBundle();
-        }
     }
 
     private static function requireExtension(): void

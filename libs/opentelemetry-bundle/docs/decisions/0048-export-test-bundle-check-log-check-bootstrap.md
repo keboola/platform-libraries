@@ -8,9 +8,9 @@ whose kernel needs something that its front controller does first could not use 
 
 ## Decision
 
-- After the command, the command check runs `bin/console debug:container --parameters --format=json` and requires the
-  parameter `keboola_open_telemetry.app_name`. When that command fails, the test says that it cannot check, not that
-  the bundle is missing.
+- The command check gives the command process an empty file in `KBC_OTEL_EXPORT_CHECK_FILE`. The bundle writes to it
+  when it boots in the environment `test`, and the check fails when the file stays empty. It is not a setting: nothing
+  else reads or sets it.
 - In the environment named `test`, and only there, the bundle makes the `logger` service public under
   `keboola_open_telemetry.export_test_logger`. The log check writes to it. A kernel that runs under another
   environment name fails the log check, which says why.
@@ -22,12 +22,9 @@ whose kernel needs something that its front controller does first could not use 
 - **The exported span cannot tell.** With the switch on, the span that the package starts at `Application::run()`
   (record [0044](0044-console-root-span-starts-at-application-run.md)) has the same name and kind with and without
   the bundle.
-- **The parameter list, not one parameter:** `--parameter=` exits with 1 both for a missing parameter and for a
-  command that cannot run.
-- **The names are searched as text**, because an application can print lines of its own around the JSON.
-- **The extra process** took about 0.1 s in a small application, with a cached container, with debug on and off.
-  Symfony compiles the container again for `debug:container` while debug is off, so a large application pays more
-  there. A large application was not measured.
+- **`boot()` runs in every command**, with a warm cache and with debug off, and only for a registered bundle. It
+  needs no second process and reads no output, which can hold secrets.
+- **A path from the environment is written to** only in `test`, and only when the file exists.
 - **The logger is private** and MonologBundle keeps it so. Without `framework.test`, nothing outside the container
   can reach it, so code in `src/Testing` alone cannot do it.
 
@@ -39,7 +36,11 @@ Tested with Symfony 6.4, 7.4 and 8.
   package does not know, and the failure could not say that the bundle is missing.
 - **Run `bin/console` through a script of the package, or with `auto_prepend_file`:** Symfony Runtime needs the real
   script, and the option replaces the prepend file of an application.
-- **A mark on the command span:** an attribute in production telemetry for the sake of a test.
+- **A mark on the command span:** an attribute in telemetry for the sake of a test, and a command without a span could
+  not tell.
+- **`bin/console debug:container` after the command:** a second process, more than a second in a large application
+  with debug off, because Symfony compiles the container again. Its output needs parsing, because an application can
+  log around it, and can hold secrets.
 - **A kernel subclass of the test that adds the compiler pass:** a kernel can be `final`, and the subclass changes
   the names of its cached container.
 - **Require `framework.test` and only say so:** an application would change its test configuration for this test.

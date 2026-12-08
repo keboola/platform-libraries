@@ -40,13 +40,7 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
                 fwrite(STDERR, 'The environment is ' . $_SERVER['APP_ENV']);
                 exit(1);
             }
-            if (getenv('TEST_APP_CONSOLE_CHECK') === 'broken' && in_array('debug:container', $argv, true)) {
-                fwrite(STDERR, 'the container cannot be listed');
-                exit(3);
-            }
-            if (getenv('TEST_APP_CONSOLE_CHECK') === 'noisy' && in_array('debug:container', $argv, true)) {
-                echo "a line of the application\n";
-            }
+            file_put_contents(dirname(__DIR__) . '/commands', $argv[1] . "\n", FILE_APPEND);
             $kernel = new Keboola\OpenTelemetryBundle\Tests\Support\ExportApp\ExportKernel(
                 'test',
                 (bool) $_SERVER['APP_DEBUG'],
@@ -112,7 +106,7 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         $this->withEnvironment(['KBC_OTEL_TRACE_CLI' => 'on'], function (): void {
             $message = $this->failureOf(fn() => $this->assertCommandIsExported());
 
-            self::assertStringContainsString('KeboolaOpenTelemetryBundle is not registered', $message);
+            self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
         });
     }
 
@@ -132,7 +126,7 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
             fn() => $this->assertCommandIsExported('about', ['PHP_INI_SCAN_DIR' => ':' . $this->directory . '/ini']),
         );
 
-        self::assertStringContainsString('KeboolaOpenTelemetryBundle is not registered', $message);
+        self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
         self::assertStringContainsString('config/bundles.php', $message);
     }
 
@@ -336,25 +330,27 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         $environment = ['APP_DEBUG' => '0', 'KBC_OTEL_TRACE_CLI' => 'on'];
         foreach (['built', 'cached'] as $container) {
             $message = $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
-            self::assertStringContainsString('KeboolaOpenTelemetryBundle is not registered', $message, $container);
+            self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message, $container);
         }
     }
 
-    public function testSaysThatItCannotCheckTheBundleWhenTheConsoleFailsToListTheParameters(): void
+    public function testChecksTheBundleOfAnApplicationThatLogsToItsStandardOutput(): void
     {
-        $message = $this->failureOf(
-            fn() => $this->assertCommandIsExported('about', ['TEST_APP_CONSOLE_CHECK' => 'broken']),
-        );
+        $environment = ['TEST_APP_LOGS' => 'line', 'TEST_APP_CONSOLE_LOGS' => 'on', 'KBC_OTEL_TRACE_CLI' => 'on'];
 
-        self::assertStringContainsString('Cannot check that KeboolaOpenTelemetryBundle is registered', $message);
-        self::assertStringContainsString('exit code 3', $message);
-        self::assertStringContainsString('the container cannot be listed', $message);
-        self::assertStringNotContainsString('is not registered', $message);
+        $this->assertCommandIsExported('about', $environment);
+
+        $this->registerBundles(self::BUNDLES);
+        $message = $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
+        self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
+        self::assertStringNotContainsString('a line of the application', $message);
     }
 
-    public function testChecksTheBundleWhenTheApplicationPrintsOtherLinesBeforeTheParameters(): void
+    public function testStartsNoOtherCommandThanTheOneItChecks(): void
     {
-        $this->assertCommandIsExported('about', ['TEST_APP_CONSOLE_CHECK' => 'noisy']);
+        $this->assertCommandIsExported();
+
+        self::assertSame("about\n", file_get_contents($this->directory . '/commands'));
     }
 
     public function testLoadsTheBootstrapFileBeforeTheRequest(): void

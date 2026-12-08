@@ -6,8 +6,11 @@ namespace Keboola\OpenTelemetryBundle\Tests\Support\ExportApp;
 
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Formatter\LineFormatter;
+use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
+use Symfony\Component\Console\Event\ConsoleEvent;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -56,8 +59,24 @@ class ExportKernel extends Kernel
         throw new RuntimeException('the database of the app is gone');
     }
 
+    public function logBeforeAndAfterACommand(ConsoleEvent $event): void
+    {
+        /** @var ContainerInterface $services */
+        $services = $this->getContainer()->get('test.service_container');
+        /** @var LoggerInterface $logger */
+        $logger = $services->get('logger');
+        $logger->error('a line of the application');
+    }
+
     protected function configureContainer(ContainerConfigurator $container): void
     {
+        if (getenv('TEST_APP_CONSOLE_LOGS') === 'on') {
+            $kernel = $container->services()->set('kernel', self::class)->synthetic()->public();
+            foreach (['console.command', 'console.terminate'] as $event) {
+                $kernel->tag('kernel.event_listener', ['event' => $event, 'method' => 'logBeforeAndAfterACommand']);
+            }
+        }
+
         $container->parameters()->set('app_name', 'export-app');
         $container->extension('framework', [
             'secret' => 'secret',

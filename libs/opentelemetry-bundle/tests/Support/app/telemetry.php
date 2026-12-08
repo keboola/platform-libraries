@@ -38,7 +38,14 @@ $span = $tracer->spanBuilder('unsampled caller')->setSpanKind(SpanKind::KIND_SER
 $result['recordsUnsampledCaller'] = $span->isRecording();
 $span->end();
 
-// a client span inside a client span, as from two instrumentations of one call
+// a client span that no span surrounds
+$rootClient = $tracer->spanBuilder('root client')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan();
+$result['recordsRootClient'] = $rootClient->isRecording();
+$rootClient->end();
+
+// a client span inside a client span inside a job, as from two instrumentations of one call
+$job = $tracer->spanBuilder('job')->startSpan();
+$jobScope = $job->storeInContext(Context::getCurrent())->activate();
 $outer = $tracer->spanBuilder('outer client')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan();
 $scope = $outer->storeInContext(Context::getCurrent())->activate();
 $inner = $tracer->spanBuilder('inner client')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan();
@@ -46,6 +53,8 @@ $result['recordsNestedClient'] = $inner->isRecording();
 $inner->end();
 $scope->detach();
 $outer->end();
+$jobScope->detach();
+$job->end();
 
 // more spans than the default batch of the SDK, over more time than its default delay
 for ($i = 0; $i < 600; $i++) {
@@ -54,10 +63,15 @@ for ($i = 0; $i < 600; $i++) {
 }
 $result['requestsDuringWork'] = $requests();
 
+// the package does not export a client span that no other span surrounds
+$unit = $tracer->spanBuilder('unit')->startSpan();
+$unitScope = $unit->storeInContext(Context::getCurrent())->activate();
 $database = new PDO('sqlite::memory:');
 $statement = $database->prepare("SELECT 'SECRET-CANARY' AS value WHERE 1 = ?");
 $statement->execute([1]);
 $statement->fetchAll();
+$unitScope->detach();
+$unit->end();
 
 Globals::meterProvider()->getMeter('test')->createCounter('calls')->add(1);
 Globals::loggerProvider()->getLogger('test')->emit(new LogRecord('message'));

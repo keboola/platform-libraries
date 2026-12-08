@@ -14,6 +14,7 @@ use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use Keboola\OpenTelemetryBundle\Tests\Support\SpanRecorder;
 use OpenTelemetry\API\Behavior\Internal\Logging;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\Context\Context;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -182,11 +183,14 @@ class RedactionSwitchTest extends TestCase
             $this->setEnvironment('KBC_OTEL_REDACTION', $switch);
         }
         $recorder = new SpanRecorder();
+        $unit = $recorder->span('unit')->startSpan();
         $recorder->span('GET')
             ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setParent($unit->storeInContext(Context::getRoot()))
             ->setAttribute('url.full', 'http://user:' . self::CANARY . '@host.test/' . self::CANARY)
             ->startSpan()
             ->end();
+        $unit->end();
 
         self::assertTrue((new OtlpSpanExporterFactory())->create()->export($recorder->finishedSpans())->await());
 

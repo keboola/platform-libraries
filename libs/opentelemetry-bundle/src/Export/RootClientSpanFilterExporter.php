@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Export;
 
-use Keboola\OpenTelemetryBundle\Messenger\MessengerWorkers;
 use OpenTelemetry\API\Trace\SpanContextValidator;
 use OpenTelemetry\API\Trace\SpanKind;
-use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Common\Future\CancellationInterface;
 use OpenTelemetry\SDK\Common\Future\CompletedFuture;
 use OpenTelemetry\SDK\Common\Future\FutureInterface;
@@ -15,12 +13,11 @@ use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 
 /**
- * In a Messenger worker, drops the successful client spans that have no parent: the polls of the transport
- * (record 0040).
+ * Drops the client spans that have no parent: a call that no span of the application surrounds (record 0043).
  *
  * @internal
  */
-class MessengerPollSpanFilterExporter implements SpanExporterInterface
+class RootClientSpanFilterExporter implements SpanExporterInterface
 {
     public function __construct(private readonly SpanExporterInterface $exporter)
     {
@@ -31,20 +28,20 @@ class MessengerPollSpanFilterExporter implements SpanExporterInterface
      */
     public function export(iterable $batch, ?CancellationInterface $cancellation = null): FutureInterface
     {
-        if (MessengerWorkers::isRunning()) {
-            $kept = [];
-            foreach ($batch as $span) {
-                if (!$this->isSuccessfulRootClientSpan($span)) {
-                    $kept[] = $span;
-                }
+        $kept = [];
+        $isDropped = false;
+        foreach ($batch as $span) {
+            if ($this->isRootClientSpan($span)) {
+                $isDropped = true;
+            } else {
+                $kept[] = $span;
             }
-            if ($kept === []) {
-                return new CompletedFuture(true);
-            }
-            $batch = $kept;
+        }
+        if ($isDropped && $kept === []) {
+            return new CompletedFuture(true);
         }
 
-        return $this->exporter->export($batch, $cancellation);
+        return $this->exporter->export($kept, $cancellation);
     }
 
     public function shutdown(?CancellationInterface $cancellation = null): bool
@@ -57,10 +54,9 @@ class MessengerPollSpanFilterExporter implements SpanExporterInterface
         return $this->exporter->forceFlush($cancellation);
     }
 
-    private function isSuccessfulRootClientSpan(SpanDataInterface $span): bool
+    private function isRootClientSpan(SpanDataInterface $span): bool
     {
         return $span->getKind() === SpanKind::KIND_CLIENT
-            && !SpanContextValidator::isValidSpanId($span->getParentSpanId())
-            && $span->getStatus()->getCode() !== StatusCode::STATUS_ERROR;
+            && !SpanContextValidator::isValidSpanId($span->getParentSpanId());
     }
 }

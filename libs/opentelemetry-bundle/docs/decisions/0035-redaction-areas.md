@@ -23,7 +23,7 @@ Each rule of record 0027 belongs to exactly one area:
 | `error` | CLIENT spans that are not database spans: `exception.message` and the status description replaced by `[redacted]`, and every message removed from `exception.stacktrace` |
 | `header` | the secret `http.request.header.*` and `http.response.header.*` attributes |
 | `sql` | `db.query.parameter.*`; the literals and comments of `db.query.text` and `db.statement`, with the limit of 32768 bytes and the statement with a backslash; the database echoes in the status description and the exception texts (`near '…'`, `Duplicate entry`, `Incorrect … value`, `Truncated incorrect … value`, `Key (…)=(…)`, `, query was: `, `with params `); the other quoted texts of database spans |
-| `token` | Keboola tokens in any text of a span, of the resource and of the trace state, and the trace state member with a token in its key |
+| `token` | Keboola tokens in any text of a span, of the resource and of the trace state, and the trace state member with a token in its key. Record [0042](0042-image-tags-in-resource-attributes-are-no-tokens.md) lists the resource keys where classic and Manage tokens are not searched for |
 | `process` | `process.command_args`, `process.command_line`, and `process.command` outside the command line, on the resource |
 
 - The value of a rule whose area is off is a text like any other, so the areas that are on still apply to it. With

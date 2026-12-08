@@ -196,7 +196,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | boolean¹ | `on` | the deployment | at every export | Drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans, in the `otlp` exporter only. It has no effect while `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` is false ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)). |
 | `OTEL_PROPAGATORS` | list | `tracecontext` (SDK: `tracecontext,baggage`) | the package | when the SDK builds its providers | Leave unset: a value in a deployment template hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)). |
 | `OTEL_TRACES_SAMPLER` | sampler | `always_on` (SDK: `parentbased_always_on`) | the package | the same | Leave unset. |
-| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | strategy | `spankind` (SDK: none) | the package | the same | Leave unset. |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | strategy | `kbc_spankind` (SDK: none) | the package | the same | Leave unset. A service whose deployment template sets the variable (a shared Helm helper sets `spankind`) loses the start rule. `kbc_spankind` is `spankind` plus no client span without a parent (record 0043). Another value turns that rule off: the `otlp` exporter still drops those spans, but their requests carry a `traceparent`. |
 | `OTEL_BSP_SCHEDULE_DELAY` | milliseconds | `600000` (SDK: `5000`) | the package | the same | Leave unset. Spans are exported at the end of a unit of work. |
 | `OTEL_BSP_MAX_QUEUE_SIZE` | number | `2048` (SDK: `2048`) | the package | the same | Leave unset. |
 | `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | number | `2048` (SDK: `512`) | the package | the same | Leave unset. |
@@ -353,10 +353,9 @@ worker, needs a [unit of work](#units-of-work).
   without losing messages.
 - A message without the headers starts a new trace, also when the command of the worker has a root span. The polling
   of the transport stays out of that span too, whatever the `messenger` settings say.
-- While a worker runs, the `otlp` exporter drops the successful client spans that have no parent, such as the polls of
-  an HTTP transport and the queries of the Doctrine transport. Failed polls and everything inside a message are
-  exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)). There
-  is no switch.
+- A client span without a parent is not made, in a worker too: the polls of a transport, such as the requests of an
+  HTTP transport and the queries of the Doctrine transport, make no span, failed ones included. Everything inside a
+  message is exported ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
 - With the span suppression of the package, a first send has a `DISPATCH` span and no `SEND` span inside it.
 - The consumer also reads the context that a producer with dd-trace-php 1.5 or newer sends.
 
@@ -501,16 +500,28 @@ join the trace of the command:
 
 ```php
 use Keboola\OpenTelemetryBundle\UnitBoundary;
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanKind;
 
 while ($job = $queue->next()) {
     $unit = UnitBoundary::begin();
+    $span = Globals::tracerProvider()->getTracer('my-app')->spanBuilder('handle job')
+        ->setSpanKind(SpanKind::KIND_CONSUMER)
+        ->startSpan();
+    $scope = $span->activate();
     try {
         $handler->handle($job);
     } finally {
+        $scope->detach();
+        $span->end();
         $unit->end();
     }
 }
 ```
+
+A unit starts no span. Wrap the work in one, as above, of kind `INTERNAL` or `CONSUMER`: the package does not make a
+`CLIENT` span that has no parent, so the calls of `handle()` that no span surrounds make no span
+([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
 
 `end()`:
 
@@ -556,6 +567,9 @@ class Importer
 }
 ```
 
+- A span of kind `CLIENT` that nothing surrounds is not made, and the spans inside it start a trace of their own
+  ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)). The same holds for `Spans::traceMethod()`.
+  Use `INTERNAL`, `PRODUCER` or `CONSUMER` for your own spans.
 - Start the keys with your app name. A bare `#[SpanAttribute]` uses the name of the parameter.
 - **Do not mark a parameter that holds a secret.** [Redaction](#redaction) finds URLs and Keboola tokens under any
   key, SQL only under `db.query.text` and `db.statement`, and no password. Only strings, numbers, booleans and arrays
@@ -736,9 +750,16 @@ Add attributes to the span of a request, command or message and never rename it.
   `open-telemetry/opentelemetry-auto-psr18` next to the package
   ([record 0008](docs/decisions/0008-block-auto-curl.md), [record 0009](docs/decisions/0009-block-auto-psr18.md)).
   It refuses `open-telemetry/symfony-sdk-bundle` too ([record 0010](docs/decisions/0010-no-symfony-sdk-bundle.md)).
-- **Every outgoing call sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
+- **Every outgoing call inside a span sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
   ([record 0005](docs/decisions/0005-trace-headers-to-external-hosts.md)).
 - The span keeps only the scheme, host and port of the URL, and no exception message ([redaction](#redaction)).
+- **A client span without a parent is not made**, a failed one too: no exporter shows it, and the request has no
+  `traceparent`, so the service that is called starts a trace of its own. Wrap the work in a span of kind `INTERNAL`,
+  `CONSUMER` or `SERVER` (never `CLIENT`), so that the calls inside it are exported
+  ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)). This also covers a call that a process makes
+  outside any span, such as in a console command without a root span or in a shutdown function. With another
+  `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY`, the span is made, `otlp` drops it, and the service that is called
+  gets its context, so its trace has no root.
 - A service that wants no Guzzle or no PDO spans sets `OTEL_PHP_DISABLED_INSTRUMENTATIONS=guzzle`, `pdo` or
   `guzzle,pdo`. The packages stay installed.
 
@@ -747,9 +768,9 @@ Add attributes to the span of a request, command or message and never rename it.
 - `open-telemetry/opentelemetry-auto-pdo`, which the package requires, covers PDO, and with it Doctrine DBAL and ORM.
 - Composer refuses `open-telemetry/opentelemetry-auto-doctrine` next to the package.
 - The span of each execution carries the SQL, with its literals removed. The successful `PDO::prepare` and
-  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`). In a Messenger worker, the successful
-  queries that have no parent, such as the polls of the Doctrine transport, are dropped too
-  ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
+  `PDOStatement::fetchAll` spans are dropped (`KBC_OTEL_PDO_DROP_HELPER_SPANS`). A query that has no parent
+  span, such as a poll of the Doctrine transport, is dropped too
+  ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
 
 ## Logs
 
@@ -811,7 +832,8 @@ work. This one happens also with `OTEL_SDK_DISABLED=true`.
 
 Unless `OTEL_SDK_DISABLED=true`, it also:
 
-- registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not;
+- registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not, and its own strategy
+  `kbc_spankind` (it falls back to `spankind` if that fails);
 - replaces the `otlp` span exporter of the SDK with one that redacts secrets (in the areas of `KBC_OTEL_REDACTION`),
   makes one attempt of at most 200 ms, and pauses for 30 s after a failed export;
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
@@ -862,7 +884,7 @@ turn those areas off and keep the others:
 | `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
 | `header` | secret request and response headers |
 | `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |
-| `token` | Keboola tokens, in the spans, the resource and the trace state |
+| `token` | Keboola tokens, in the spans, the resource and the trace state. In the resource keys that hold the name of a build or of a place, which record 0042 lists, classic and Manage tokens are not searched for, as a build tag has their shape ([record 0042](docs/decisions/0042-image-tags-in-resource-attributes-are-no-tokens.md)) |
 | `process` | the command and its arguments on the resource |
 
 - Case and spaces around the areas do not count. An unknown value, an unknown area, `on` or `off` inside a list, and
@@ -925,6 +947,9 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 - Put canaries where your service has secrets: URLs and headers of the calls that it makes and receives, SQL, error
   messages, messages of queues. Make the code fail too, because errors repeat what they got.
 - Always assert the exit code and the names of the spans that you expect: a killed process can export only a part.
+- A secret in a call that no span surrounds is not exported, so a canary there proves nothing: the same call inside a
+  request or a command span would export it. Run the code inside a span, and assert the name of the client span that
+  carries the canary.
 - Stop a server, or wait for its export, before you assert, and pass its log to `collectLog()`, or a failed export
   of the server is not seen. Do not give it other `OTEL_*` settings.
 - The secret is not found when it is encoded another way, such as base64, or cut short.
@@ -970,11 +995,10 @@ because Composer loads it with the package. Removing the package with Composer r
     outer `CONSUME` span, and its work stays visible there ([record 0041](docs/decisions/0041-messenger-consume-span-messaging-attributes.md)).
   - **`--concurrency` above 1** (Symfony 8.2): the handlers run in child processes. Messages are not linked there, and
     spans are not exported after each message.
-  - **Polls:** no successful root client span of a worker is exported ([record 0040](docs/decisions/0040-messenger-worker-successful-root-client-spans-not-exported.md)).
-    That is the latency and the count of successful polls, the poll queries of the Doctrine transport, the
+  - **Polls:** no root client span of a worker is exported ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
+    That is the latency and the count of the polls, failed ones too, the poll queries of the Doctrine transport, the
     acknowledgement of a message without a trace context, and the acknowledgement of a batched message that a flush
-    outside a message settles (an idle run, after 30 s, at stop). With `messenger.enabled: false`, spans exported after
-    the worker has stopped keep their polls.
+    outside a message settles (an idle run, after 30 s, at stop).
   - **Batch handlers:** a retry stays in the trace of its message. The spans of the work on a batch, and the
     acknowledgements of its messages, belong to one trace at most, that of the message that filled the batch.
 - **Console commands and scripts:** a command or script that is killed, or that a signal that nothing handles stops,
@@ -994,7 +1018,11 @@ Check in this order:
 3. The command has a root span: see `KBC_OTEL_TRACE_CLI` and `console.untraced_commands`. A process that a Composer
    script starts has no SDK, because the SDK does not start while `COMPOSER_DEV_MODE=1`.
 4. The collector answers. After a failed export, the package skips exports for 30 s ([export breaker](#export-breaker)).
-5. To see the spans without a collector, set `OTEL_TRACES_EXPORTER=console`.
+5. A call that no span surrounds is not made: a `CLIENT` span without a parent, such as a call in a daemon loop or a
+   command without a root span. Wrap the work in a span of kind `INTERNAL` or `CONSUMER`
+   ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).
+6. To see the spans without a collector, set `OTEL_TRACES_EXPORTER=console`. It shows every span that is made, which
+   is not a call that no span surrounds (item 5).
 
 ### An attribute starts with `unknown_app.`
 

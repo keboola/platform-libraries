@@ -21,7 +21,7 @@ carries the SQL, the time of the statement and its error.
 - The spans are dropped before redaction, so no time is spent on them.
 
 This is the first case where the package removes spans of an instrumentation; the second is record
-[0040](0040-messenger-worker-successful-root-client-spans-not-exported.md). It does not rename any
+[0043](0043-root-client-spans-not-exported.md). It does not rename any
 (record [0006](0006-span-ownership-and-naming.md)).
 
 ## Why

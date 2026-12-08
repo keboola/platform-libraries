@@ -8,6 +8,7 @@ require dirname(__DIR__, 3) . '/vendor/autoload.php';
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Logs\LogRecord;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\Context\Context;
 
 $secret = (string) getenv('PROBE_SECRET');
 $place = (string) getenv('PROBE_PLACE');
@@ -17,8 +18,11 @@ if ($place === 'no span') {
     exit(0);
 }
 
+// the package does not export a client span that no other span surrounds
+$unit = Globals::tracerProvider()->getTracer('probe')->spanBuilder('probe unit')->startSpan();
 $span = Globals::tracerProvider()->getTracer('probe')->spanBuilder('probe span')
     ->setSpanKind(SpanKind::KIND_CLIENT)
+    ->setParent($unit->storeInContext(Context::getRoot()))
     ->startSpan();
 match ($place) {
     'attribute' => $span->setAttribute('my-app.value', $secret),
@@ -32,6 +36,7 @@ match ($place) {
     default => null,
 };
 $span->end();
+$unit->end();
 
 if ($place === 'metric') {
     Globals::meterProvider()->getMeter('probe')->createCounter('calls')->add(1, ['my-app.value' => $secret]);

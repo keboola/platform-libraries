@@ -33,6 +33,8 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         'traced.plain' => 'record 0027: plain secrets in the attributes of an application',
         'exception.plain' => 'record 0027: secrets in exception text that are not URLs, tokens or database echoes',
         'resource.plain' => 'record 0027: secrets other than tokens in resource attributes',
+        'resource.name.classic' => 'record 0042: a classic or Manage token in a resource key that holds a name',
+        'resource.name.manage' => 'record 0042: a classic or Manage token in a resource key that holds a name',
     ];
 
     private const URL_CANARIES = [
@@ -51,7 +53,7 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         'log.message', 'log.context', 'resource.plain', 'client.body',
     ];
 
-    private const TOKEN_PLACES = ['attribute', 'name', 'traced', 'exception', 'resource', 'event'];
+    private const TOKEN_PLACES = ['attribute', 'name', 'traced', 'exception', 'resource', 'event', 'resource.name'];
 
     /** @var array<string, string> */
     private array $planted = [];
@@ -134,9 +136,10 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
             'CANARY_TARGET' => substr($this->target->url(), strlen('http://')),
             'CANARY_APP' => $this->appDirectory,
             'OTEL_RESOURCE_ATTRIBUTES' => sprintf(
-                'my-app.owner=%s,my-app.note=%s',
+                'my-app.owner=%s,my-app.note=%s,k8s.pod.name=%s',
                 Canaries::tokensOf($this->planted, 'resource'),
                 $this->planted('resource.plain'),
+                Canaries::tokensOf($this->planted, 'resource.name'),
             ),
             'OTEL_INSTRUMENTATION_HTTP_CLIENT_CAPTURE_REQUEST_HEADERS'
                 => 'authorization,cookie,x-storageapi-token,x-api-key,x-note',
@@ -299,10 +302,21 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         // the resource
         $resource = $roots[0]['resource'];
         self::assertSame(
-            [self::REDACTED_TOKENS, $this->planted('resource.plain'), false, false],
+            [
+                self::REDACTED_TOKENS,
+                $this->planted('resource.plain'),
+                sprintf(
+                    '[redacted] 578-67319-%s 67319-%s',
+                    $this->planted('resource.name.classic'),
+                    $this->planted('resource.name.manage'),
+                ),
+                false,
+                false,
+            ],
             [
                 $resource['my-app.owner'] ?? null,
                 $resource['my-app.note'] ?? null,
+                $resource['k8s.pod.name'] ?? null,
                 isset($resource['process.command_args']),
                 isset($resource['process.command_line']),
             ],

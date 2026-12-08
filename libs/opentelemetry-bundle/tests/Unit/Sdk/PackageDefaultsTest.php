@@ -25,6 +25,7 @@ class PackageDefaultsTest extends TestCase
             [
                 'propagators' => ['traceparent', 'tracestate'],
                 'recordsUnsampledCaller' => true,
+                'recordsRootClient' => false,
                 'recordsNestedClient' => false,
                 'requestsDuringWork' => 0,
             ],
@@ -58,6 +59,7 @@ class PackageDefaultsTest extends TestCase
 
         self::assertSame(['traceparent', 'tracestate', 'baggage'], $result['propagators']);
         self::assertFalse($result['recordsUnsampledCaller']);
+        self::assertTrue($result['recordsRootClient']);
         self::assertTrue($result['recordsNestedClient']);
         self::assertSame(6, $result['requestsDuringWork']);
         self::assertContains('/v1/metrics', $collector->requestPaths());

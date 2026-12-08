@@ -29,14 +29,18 @@ abstract class TelemetryExportTestCase extends TestCase
      * @param array<string, string> $environment what the process needs on top of the environment of the tests
      * @param bool $checkLogs whether a line that is logged during the request must be in the standard or error
      *     output with the trace id
+     * @param string|null $bootstrap a PHP file to load before the kernel is created, absolute or relative to the
+     *     project directory
      */
     final protected function assertRequestIsExported(
         string $kernelClass,
         string $path,
         array $environment = [],
         bool $checkLogs = true,
+        ?string $bootstrap = null,
     ): void {
         self::requireExtension();
+        $bootstrapFile = $bootstrap === null ? '' : $this->bootstrapFile($bootstrap);
         $traceId = bin2hex(random_bytes(16));
         $parentId = bin2hex(random_bytes(8));
         $logMessage = $checkLogs ? 'telemetry export check ' . bin2hex(random_bytes(8)) : '';
@@ -56,10 +60,11 @@ abstract class TelemetryExportTestCase extends TestCase
                     '00-' . $traceId . '-' . $parentId . '-01',
                     $resultFile,
                     $logMessage,
+                    $bootstrapFile,
                 ],
                 $environment,
             );
-            /** @var array{hasBundle: bool, status: int, body: string}|null $result */
+            /** @var array{hasBundle: bool, environment: string, canLog: bool, status: int, body: string}|null $result */
             $result = json_decode((string) file_get_contents($resultFile), true);
         } finally {
             unlink($resultFile);
@@ -116,6 +121,14 @@ abstract class TelemetryExportTestCase extends TestCase
             );
         }
         if ($checkLogs) {
+            if (!$result['canLog']) {
+                self::fail(sprintf(
+                    'The test cannot reach the logger of the application in the environment "%s". It can in the '
+                    . 'environment "test" and with framework.test; a cache that is older than the bundle must be '
+                    . 'cleared. Or pass checkLogs: false.',
+                    $result['environment'],
+                ));
+            }
             self::requireLogWithTraceId($run, $logMessage, $traceId);
         }
 
@@ -143,15 +156,15 @@ abstract class TelemetryExportTestCase extends TestCase
             ));
         }
         $spans = $php->exportedSpans();
+        $this->requireBundleInConsole($php, $environment);
         $isExported = array_filter(
             $spans,
             static fn(Span $span): bool => $span->getKind() === SpanKind::SPAN_KIND_SERVER
                 && $span->getName() === $command,
         ) !== [];
         if (!$isExported) {
-            $hint = 'KeboolaOpenTelemetryBundle must be in config/bundles.php, the command must not be in '
-                . 'console.untraced_commands, nor have #[UntracedCommand], and KBC_OTEL_TRACE_CLI must not be off in '
-                . 'php.ini or .env.';
+            $hint = 'The command must not be in console.untraced_commands, nor have #[UntracedCommand], and '
+                . 'KBC_OTEL_TRACE_CLI must not be off in php.ini or .env.';
             if ($spans === []) {
                 self::failWithoutSpans($run, $hint);
             }
@@ -190,6 +203,42 @@ abstract class TelemetryExportTestCase extends TestCase
         ], $this->projectDirectory());
     }
 
+    private function bootstrapFile(string $bootstrap): string
+    {
+        $file = str_starts_with($bootstrap, '/') ? $bootstrap : $this->projectDirectory() . '/' . $bootstrap;
+        if (!is_file($file)) {
+            self::fail(sprintf('The bootstrap file %s does not exist.', $bootstrap));
+        }
+
+        return $file;
+    }
+
+    /**
+     * A span of the command does not prove it: with KBC_OTEL_TRACE_CLI on, Composer alone makes the same one.
+     *
+     * @param array<string, string> $environment
+     */
+    private function requireBundleInConsole(PhpWithReceiver $php, array $environment): void
+    {
+        $run = $this->runInProject(
+            $php,
+            ['bin/console', 'debug:container', '--parameters', '--format=json', '--no-ansi'],
+            $environment,
+        );
+        $parameters = json_decode($run->output, true);
+        if ($run->exitCode !== 0 || !is_array($parameters)) {
+            self::fail(sprintf(
+                'Cannot check that KeboolaOpenTelemetryBundle is registered: bin/console debug:container '
+                . "--parameters --format=json ended with exit code %d and no list of parameters.\n%s",
+                $run->exitCode,
+                self::outputOf($run),
+            ));
+        }
+        if (!array_key_exists('keboola_open_telemetry.app_name', $parameters)) {
+            self::failWithoutBundle();
+        }
+    }
+
     private static function requireExtension(): void
     {
         if (!extension_loaded('opentelemetry')) {
@@ -209,8 +258,8 @@ abstract class TelemetryExportTestCase extends TestCase
         if ($lines === []) {
             self::fail(
                 'The line that the test logged during the request is not in the output of the process. In the test '
-                . 'environment, set framework.test and log level error of the channel app to php://stderr or '
-                . 'php://stdout, or pass checkLogs: false.',
+                . 'environment, log level error of the channel app to php://stderr or php://stdout, or pass '
+                . 'checkLogs: false.',
             );
         }
         if (array_filter($lines, static fn(string $line): bool => str_contains($line, $traceId)) === []) {

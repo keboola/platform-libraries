@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle;
 
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\BuildWarningsPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\DecorateJsonFormatterPass;
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\ExportTestLoggerPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\WrapMessengerSerializersPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
 use Keboola\OpenTelemetryBundle\Naming\Attr;
@@ -39,6 +40,8 @@ class KeboolaOpenTelemetryBundle extends Bundle
 
         $container->addCompilerPass(new BuildWarningsPass());
         $container->addCompilerPass(new WrapMessengerSerializersPass());
+        // after the pass of HttpKernel (-32) that adds the logger of an application without MonologBundle
+        $container->addCompilerPass(new ExportTestLoggerPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, -64);
         // a child definition has no class before the optimization passes
         $container->addCompilerPass(new DecorateJsonFormatterPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }

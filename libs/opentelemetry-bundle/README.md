@@ -26,7 +26,8 @@ spans of a Messenger message to its sender, and writes the trace ids into the lo
 
 ## Status
 
-**0.x: settings and API can change in a minor version. Require `^0.1`.**
+**0.x: settings and API can change in a minor version.** `composer require` writes a constraint such as `^0.<minor>`,
+which takes no newer minor version: raise it by hand.
 
 What a service gets:
 
@@ -192,7 +193,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | URL | `http://localhost:4318` (SDK) | the deployment | when the SDK builds its exporter | The collector. |
 | `OTEL_SERVICE_NAME` | string | `unknown_service:php` (SDK) | the deployment | at the first span | `service.name` of the resource. It is not `app_name`. |
 | `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server | when Composer loads | Requests without the SDK, such as health checks. Example: `/health-check$`. |
-| `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | when Composer loads | `true` turns off the SDK and the SDK layer of the package ([Turn it off](#turn-it-off)). |
+| `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | by the package when Composer loads, by the SDK when it builds its providers | `true`: no span is made or exported. The instrumentations still run ([Turn it off](#turn-it-off)). |
 | `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` and `#[UntracedCommand]` decide. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
 | `KBC_OTEL_REDACTION` | `on`, `off`¹, or a list of areas: `url`, `error`, `header`, `sql`, `token`, `process` | `on` | the deployment | once, when Composer loads² | The areas of redaction that are on. `off` exports secrets. An unknown value warns and gives `on` ([redaction](#redaction)). |
 | `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after a failed one ([export breaker](#export-breaker)). |
@@ -927,7 +928,8 @@ does not cover is in [Limits](#limits).
 ## Test that your service exports
 
 The standard test of every service. It answers one question: is the export set up, and does it work in this service
-([record 0046](docs/decisions/0046-export-test-case.md))? It needs no collector.
+([records 0046](docs/decisions/0046-export-test-case.md) and
+[0048](docs/decisions/0048-export-test-bundle-check-log-check-bootstrap.md))? It needs no collector.
 
 ```php
 use App\Kernel;
@@ -952,14 +954,18 @@ cron jobs or migrations.
 
 | Method | What must be true |
 |---|---|
-| `assertRequestIsExported($kernelClass, $path, $environment, checkLogs: true)` | `GET $path` through the kernel answers with a status below 400; the bundle is registered; its `SERVER` span is exported with the status code and continues an incoming `traceparent`; a line that is logged during the request has the trace id |
-| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported |
+| `assertRequestIsExported($kernelClass, $path, $environment, checkLogs: true, bootstrap: null)` | `GET $path` through the kernel answers with a status below 400; the bundle is registered; its `SERVER` span is exported with the status code and continues an incoming `traceparent`; a line that is logged during the request has the trace id |
+| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported; the bundle is registered, which `bin/console debug:container` tells |
 
 - Each check runs a new PHP process in the `test` environment. It gets what `getenv()` shows in your tests, without the
   `OTEL_*` variables, then `.env` and `.env.test`. It does not run `tests/bootstrap.php`. `$environment` adds more.
+- When the kernel needs something that your front controller or bootstrap does first, such as a constant, pass the
+  request check a PHP file: `bootstrap: 'tests/export-bootstrap.php'`, relative to the project directory or absolute.
+  It is loaded after `.env` and before the kernel is created. It runs in a function scope: define constants, functions
+  or `$GLOBALS`, not plain variables. The command check needs none, because it runs `bin/console` itself.
 - Use a path that needs no credentials, such as the health check.
-- The log check writes a line of level `error` to the `logger` service, so the application needs `framework.test`, which
-  the `test` environment of Symfony has. A JSON and a text formatter both pass, when the line goes to
+- The log check writes a line of level `error` to the `logger` service. In the `test` environment, the bundle makes it
+  reachable for that; `framework.test` is not needed. A JSON and a text formatter both pass, when the line goes to
   `php://stdout` or `php://stderr`. Pass `checkLogs: false` when the tests of your service log elsewhere.
 - Run PHPUnit in the image that has the PHP extensions of the service.
 
@@ -1029,7 +1035,7 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 | To | Set | What stays |
 |---|---|---|
 | Stop tracing in a deployment | `OTEL_PHP_AUTOLOAD_ENABLED` unset or `false` | The bundle and its services, with tracers that do nothing. No span is exported, log records get no ids, and `#[WithSpan]` is off. |
-| Also turn off the SDK layer of the package | `OTEL_SDK_DISABLED=true` | The same. The package also sets no defaults and replaces no exporter. The [RoadRunner](#roadrunner) hook still detaches the scopes of each request. |
+| Make and export no span while `OTEL_PHP_AUTOLOAD_ENABLED` stays on | `OTEL_SDK_DISABLED=true` | The instrumentations and the propagators. An incoming trace context is still read: log records get the trace id and span id of the caller, and outgoing calls pass its context on. Set in the environment or php.ini, the package also sets no defaults and replaces no exporter, so the propagators are those of the SDK, `tracecontext,baggage`; the [RoadRunner](#roadrunner) hook still detaches the scopes of each request. Set only in `.env`, the package has done its setup already. |
 | Turn off one part | `messenger.enabled`, `messenger.propagation`, `logs.processor`, `logs.decorate_json_formatter` or `KBC_OTEL_TRACE_CLI=off` | Everything else. |
 
 Removing the bundle from `config/bundles.php` removes the services, listeners and log processor. The SDK layer stays,

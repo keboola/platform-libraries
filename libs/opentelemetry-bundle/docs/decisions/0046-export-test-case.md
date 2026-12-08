@@ -1,5 +1,8 @@
 # 0046. A test case that proves a service exports its spans
 
+Record [0048](0048-export-test-bundle-check-log-check-bootstrap.md) changes two points: the command check now fails
+without the bundle also with `KBC_OTEL_TRACE_CLI=on`, and the request check can load a bootstrap file.
+
 ## Context
 
 A service can have the package installed and still export nothing, or only a part: the bundle is not registered, the

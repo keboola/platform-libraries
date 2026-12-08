@@ -21,9 +21,22 @@ class ExportKernel extends Kernel
 {
     use MicroKernelTrait;
 
+    public function __construct(string $environment, bool $debug)
+    {
+        parent::__construct(getenv('TEST_APP_ENVIRONMENT') ?: $environment, $debug);
+    }
+
     public function getProjectDir(): string
     {
         return (string) getcwd();
+    }
+
+    public function boot(): void
+    {
+        if (getenv('TEST_APP_NEEDS_BOOTSTRAP') === 'on' && !defined('EXPORT_APP_BOOTSTRAPPED')) {
+            throw new RuntimeException('the bootstrap file of the app did not run');
+        }
+        parent::boot();
     }
 
     public function health(): Response
@@ -48,7 +61,7 @@ class ExportKernel extends Kernel
         $container->parameters()->set('app_name', 'export-app');
         $container->extension('framework', [
             'secret' => 'secret',
-            'test' => true,
+            'test' => getenv('TEST_APP_FRAMEWORK_TEST') !== 'off',
             'http_method_override' => false,
         ]);
 

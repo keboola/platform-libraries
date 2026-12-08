@@ -60,8 +60,9 @@ What is lost:
 
 - The latency and count of the calls and queries that no span surrounds, in the successful and in the failed case. A
   failed call outside a span is visible only in the logs of the service, if it logs it.
-- The ends of work that nothing surrounds: the lock around `doRun()` of a console command, the work of a shutdown
-  function, the acknowledgement of a batched message that a flush settles outside a message.
+- The ends of work that nothing surrounds: the work of a shutdown function, the acknowledgement of a batched
+  message that a flush settles outside a message. The lock around `doRun()` of a console command is inside the trace
+  of the command (record [0044](0044-console-root-span-starts-at-application-run.md)).
 - The call itself: a root client call is made with no `traceparent`, so the service it calls starts a trace of its own.
   A service that wants the trace whole wraps the call in a span of the kinds above.
 

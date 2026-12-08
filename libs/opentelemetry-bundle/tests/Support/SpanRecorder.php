@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Support;
 
 use ArrayObject;
+use Keboola\OpenTelemetryBundle\Console\DroppedTraces;
 use OpenTelemetry\API\Trace\SpanBuilderInterface;
 use OpenTelemetry\SDK\Resource\ResourceInfo;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
@@ -42,6 +43,19 @@ class SpanRecorder
     public function tracerProvider(): TracerProvider
     {
         return $this->tracerProvider;
+    }
+
+    /**
+     * What the exporter lets through: the finished spans without those of the traces that a console run dropped.
+     *
+     * @return list<ImmutableSpan>
+     */
+    public function exportedSpans(): array
+    {
+        return array_values(array_filter(
+            $this->finishedSpans(),
+            static fn(ImmutableSpan $span): bool => !DroppedTraces::has($span->getTraceId()),
+        ));
     }
 
     /**

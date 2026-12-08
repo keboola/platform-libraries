@@ -1,5 +1,8 @@
 # 0017. A root span for console commands, with a list of exceptions and one switch per deployment
 
+> Record [0044](0044-console-root-span-starts-at-application-run.md) moves the start of the root span from the
+> `console.command` event to `Application::run()`; the rules below decide which command keeps it.
+
 ## Context
 
 `opentelemetry-auto-symfony` creates no span for a console command (1.7.1). Without one, every database query and

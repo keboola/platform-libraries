@@ -27,6 +27,8 @@ class TracedCommand
         public readonly ?ScopeInterface $scope = null,
         /** whether the command gets no root: console tracing is off, or a worker of RoadRunner runs it */
         public readonly bool $isUntraced = false,
+        /** the run that the span belongs to: it ends at the end of run() and not with the command */
+        public readonly ?ProvisionalSpan $run = null,
     ) {
     }
 }

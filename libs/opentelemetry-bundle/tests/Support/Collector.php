@@ -69,6 +69,7 @@ class Collector
      *     spanId: string,
      *     parentSpanId: string,
      *     traceState: string,
+     *     endTime: int,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
@@ -102,6 +103,7 @@ class Collector
      *     spanId: string,
      *     parentSpanId: string,
      *     traceState: string,
+     *     endTime: int,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
@@ -181,6 +183,7 @@ class Collector
      *     spanId: string,
      *     parentSpanId: string,
      *     traceState: string,
+     *     endTime: int,
      *     status: array{code?: string, message?: string},
      *     attributes: array<string, mixed>,
      *     events: list<array<string, mixed>>,
@@ -188,7 +191,7 @@ class Collector
      */
     private static function normalize(string $scope, array $span): array
     {
-        /** @var array{name: string, kind: string, traceId: string, spanId: string, parentSpanId?: string, traceState?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
+        /** @var array{name: string, kind: string, traceId: string, spanId: string, parentSpanId?: string, traceState?: string, endTimeUnixNano?: string, status?: array{code?: string, message?: string}, attributes?: list<array{key: string, value: array<string, mixed>}>, events?: list<array{attributes?: list<array{key: string, value: array<string, mixed>}>}>} $span */
         return [
             'name' => $span['name'],
             'kind' => $span['kind'],
@@ -199,6 +202,7 @@ class Collector
             'spanId' => $span['spanId'],
             'parentSpanId' => $span['parentSpanId'] ?? '',
             'traceState' => $span['traceState'] ?? '',
+            'endTime' => (int) ($span['endTimeUnixNano'] ?? 0),
             'status' => $span['status'] ?? [],
             'attributes' => self::attributes($span['attributes'] ?? []),
             'events' => array_map(

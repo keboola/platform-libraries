@@ -20,9 +20,11 @@ class OtlpSpanExporterFactory implements SpanExporterFactoryInterface
     {
         // Filtered before redaction, so no time is spent on dropped spans. The breaker is outermost, so a
         // paused export costs nothing at all.
-        $exporter = new RootClientSpanFilterExporter(new PdoHelperSpanFilterExporter(
-            RedactingSpanExporter::wrap(
-                (new SpanExporterFactory(new FailFastOtlpTransportFactory()))->create(),
+        $exporter = new DroppedTraceSpanFilterExporter(new RootClientSpanFilterExporter(
+            new PdoHelperSpanFilterExporter(
+                RedactingSpanExporter::wrap(
+                    (new SpanExporterFactory(new FailFastOtlpTransportFactory()))->create(),
+                ),
             ),
         ));
         $settings = ExportSettings::current();

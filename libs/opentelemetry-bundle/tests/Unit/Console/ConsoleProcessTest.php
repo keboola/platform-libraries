@@ -239,36 +239,48 @@ class ConsoleProcessTest extends TestCase
         self::assertSame(str_contains($scenario, 'process'), in_array('process', $collector->spanNames(), true));
     }
 
-    public function testAddsNoRootBesideTheConsoleSpanOfContrib(): void
+    public function testMakesTheConsoleSpanOfContribAChildOfTheRootOfTheRun(): void
     {
         [$collector, $process] = $this->runConsole('contrib');
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
-        $spans = array_column($collector->spans(), null, 'name');
-        self::assertEqualsCanonicalizing(['app:report', 'finished step'], array_keys($spans));
-        self::assertCount(2, $collector->spans());
-        self::assertSame('SPAN_KIND_INTERNAL', $spans['app:report']['kind']);
-        self::assertSame([], $spans['app:report']['attributes']);
+        self::assertEqualsCanonicalizing(['app:report', 'app:report', 'finished step'], $collector->spanNames());
+        $spans = $collector->spans();
+        $roots = array_values(array_filter($spans, static fn(array $span) => $span['parent'] === ''));
+        self::assertCount(1, $roots);
+        self::assertSame('SPAN_KIND_SERVER', $roots[0]['kind']);
+        self::assertSame(self::SCOPE, $roots[0]['scope']);
+        self::assertSame('0', $roots[0]['attributes']['process.exit.code']);
+        $contrib = array_values(array_filter(
+            $spans,
+            static fn(array $span) => $span['parent'] === $roots[0]['spanId'],
+        ));
+        self::assertCount(1, $contrib);
+        self::assertSame('SPAN_KIND_INTERNAL', $contrib[0]['kind']);
+        self::assertSame([], $contrib[0]['attributes']);
     }
 
-    public function testAddsNoRootWhenContribTracesAnOverriddenDoRunAsWell(): void
+    public function testKeepsOneRootWhenContribTracesAnOverriddenDoRunAsWell(): void
     {
         [$collector, $process] = $this->runConsole('contrib framework');
 
         self::assertSame(0, $process->exitCode);
-        // two spans of contrib, one in the other, and no root of the package
-        self::assertEqualsCanonicalizing(['app:report', 'app:report', 'finished step'], $collector->spanNames());
+        // the root of the run, and two spans of contrib, one in the other
+        self::assertEqualsCanonicalizing(
+            ['app:report', 'app:report', 'app:report', 'finished step'],
+            $collector->spanNames(),
+        );
+        $spans = $collector->spans();
+        self::assertCount(1, array_filter($spans, static fn(array $span) => $span['parent'] === ''));
         self::assertSame(
-            ['SPAN_KIND_INTERNAL', 'SPAN_KIND_INTERNAL'],
-            array_column(
-                array_filter($collector->spans(), static fn(array $span) => $span['name'] === 'app:report'),
-                'kind',
-            ),
+            ['SPAN_KIND_INTERNAL', 'SPAN_KIND_INTERNAL', 'SPAN_KIND_SERVER'],
+            array_column(array_filter($spans, static fn(array $span) => $span['name'] === 'app:report'), 'kind'),
         );
     }
 
     public static function contribDaemonProvider(): Generator
     {
+        // no span of the run starts with the switch off and in a RoadRunner worker, so the span of contrib is the root
         $causes = ['switch off' => ['KBC_OTEL_TRACE_CLI' => 'off'], 'RoadRunner' => ['RR_MODE' => 'jobs']];
         foreach ($causes as $cause => $environment) {
             yield $cause . ', alone' => ['contrib daemon', ['finished step', 'messenger:consume'], $environment];
@@ -279,7 +291,7 @@ class ConsoleProcessTest extends TestCase
                 $environment,
             ];
         }
-        yield 'attribute, alone' => ['contrib marked', ['finished step', 'app:daemon'], []];
+        yield 'attribute, alone' => ['contrib marked', ['finished step'], []];
         yield 'attribute, under a span of the process' => [
             'contrib marked process',
             ['finished step', 'app:daemon', 'process'],

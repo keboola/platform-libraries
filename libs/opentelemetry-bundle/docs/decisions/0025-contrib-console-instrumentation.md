@@ -1,5 +1,9 @@
 # 0025. The console instrumentation that contrib proposes: guard against it, and pin if needed
 
+> Record [0044](0044-console-root-span-starts-at-application-run.md) changes the root: the span of the bundle now starts at
+> `Application::run()`, so the span of contrib is its child, and for an untraced command it is dropped with the trace, unless the switch
+> is off or the process is a RoadRunner worker.
+
 ## Context
 
 [opentelemetry-php-contrib#661](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/661) adds a console

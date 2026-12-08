@@ -103,7 +103,7 @@ class ConsoleTracerRegistrationTest extends TestCase
 
         self::assertSame(
             $traced,
-            array_map(static fn(ImmutableSpan $span) => $span->getName(), $this->recorder->finishedSpans()),
+            array_map(static fn(ImmutableSpan $span) => $span->getName(), $this->recorder->exportedSpans()),
         );
         $kernel->shutdown();
     }

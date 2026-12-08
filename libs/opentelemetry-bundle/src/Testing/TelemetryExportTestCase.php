@@ -123,9 +123,9 @@ abstract class TelemetryExportTestCase extends TestCase
         if ($checkLogs) {
             if (!$result['canLog']) {
                 self::fail(sprintf(
-                    'The test cannot reach the logger of the application in the environment "%s". It can in the '
-                    . 'environment "test" and with framework.test; a cache that is older than the bundle must be '
-                    . 'cleared. Or pass checkLogs: false.',
+                    'The test cannot reach the logger of the application in the environment "%s". It can only in the '
+                    . 'environment "test"; there, clear a cache that is older than the bundle. Or pass '
+                    . 'checkLogs: false.',
                     $result['environment'],
                 ));
             }
@@ -225,8 +225,8 @@ abstract class TelemetryExportTestCase extends TestCase
             ['bin/console', 'debug:container', '--parameters', '--format=json', '--no-ansi'],
             $environment,
         );
-        $parameters = json_decode($run->output, true);
-        if ($run->exitCode !== 0 || !is_array($parameters)) {
+        // searched as text: an application can print lines of its own around the JSON
+        if ($run->exitCode !== 0 || !str_contains($run->output, '"kernel.environment"')) {
             self::fail(sprintf(
                 'Cannot check that KeboolaOpenTelemetryBundle is registered: bin/console debug:container '
                 . "--parameters --format=json ended with exit code %d and no list of parameters.\n%s",
@@ -234,7 +234,7 @@ abstract class TelemetryExportTestCase extends TestCase
                 self::outputOf($run),
             ));
         }
-        if (!array_key_exists('keboola_open_telemetry.app_name', $parameters)) {
+        if (!str_contains($run->output, '"keboola_open_telemetry.app_name"')) {
             self::failWithoutBundle();
         }
     }

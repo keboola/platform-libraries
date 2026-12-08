@@ -12,8 +12,8 @@ whose kernel needs something that its front controller does first could not use 
   parameter `keboola_open_telemetry.app_name`. When that command fails, the test says that it cannot check, not that
   the bundle is missing.
 - In the environment named `test`, and only there, the bundle makes the `logger` service public under
-  `keboola_open_telemetry.export_test_logger`. The log check writes to it. In an environment with another name it uses
-  `framework.test`, and without that it fails and says why.
+  `keboola_open_telemetry.export_test_logger`. The log check writes to it. A kernel that runs under another
+  environment name fails the log check, which says why.
 - `assertRequestIsExported()` takes `bootstrap:`, a PHP file that is loaded after `.env` and before the kernel is
   created, in a scope of its own.
 
@@ -24,6 +24,7 @@ whose kernel needs something that its front controller does first could not use 
   the bundle.
 - **The parameter list, not one parameter:** `--parameter=` exits with 1 both for a missing parameter and for a
   command that cannot run.
+- **The names are searched as text**, because an application can print lines of its own around the JSON.
 - **The extra process** took about 0.1 s in a small application, with a cached container, with debug on and off.
   Symfony compiles the container again for `debug:container` while debug is off, so a large application pays more
   there. A large application was not measured.

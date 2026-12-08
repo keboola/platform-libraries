@@ -44,6 +44,9 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
                 fwrite(STDERR, 'the container cannot be listed');
                 exit(3);
             }
+            if (getenv('TEST_APP_CONSOLE_CHECK') === 'noisy' && in_array('debug:container', $argv, true)) {
+                echo "a line of the application\n";
+            }
             $kernel = new Keboola\OpenTelemetryBundle\Tests\Support\ExportApp\ExportKernel(
                 'test',
                 (bool) $_SERVER['APP_DEBUG'],
@@ -303,18 +306,16 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         );
     }
 
-    public function testChecksTheLogsInAnotherEnvironmentThatHasFrameworkTest(): void
+    public static function frameworkTestProvider(): Generator
     {
-        $this->assertRequestIsExported(
-            ExportKernel::class,
-            '/health-check',
-            ['TEST_APP_ENVIRONMENT' => 'acceptance'],
-        );
+        yield 'with framework.test' => ['on'];
+        yield 'without framework.test' => ['off'];
     }
 
-    public function testSaysThatItCannotReachTheLoggerOfAnotherEnvironmentWithoutFrameworkTest(): void
+    #[DataProvider('frameworkTestProvider')]
+    public function testSaysThatItCannotCheckTheLogsOfAnEnvironmentWithAnotherName(string $frameworkTest): void
     {
-        $environment = ['TEST_APP_ENVIRONMENT' => 'acceptance', 'TEST_APP_FRAMEWORK_TEST' => 'off'];
+        $environment = ['TEST_APP_ENVIRONMENT' => 'acceptance', 'TEST_APP_FRAMEWORK_TEST' => $frameworkTest];
 
         $message = $this->failureOf(
             fn() => $this->assertRequestIsExported(ExportKernel::class, '/health-check', $environment),
@@ -349,6 +350,11 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         self::assertStringContainsString('exit code 3', $message);
         self::assertStringContainsString('the container cannot be listed', $message);
         self::assertStringNotContainsString('is not registered', $message);
+    }
+
+    public function testChecksTheBundleWhenTheApplicationPrintsOtherLinesBeforeTheParameters(): void
+    {
+        $this->assertCommandIsExported('about', ['TEST_APP_CONSOLE_CHECK' => 'noisy']);
     }
 
     public function testLoadsTheBootstrapFileBeforeTheRequest(): void

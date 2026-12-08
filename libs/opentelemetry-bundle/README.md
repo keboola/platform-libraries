@@ -855,7 +855,7 @@ The package leaves a `TraceContextFormatter` as it is, so the ids are not writte
 When Composer loads the package, it hooks the [RoadRunner worker](#roadrunner) to make each request one unit of
 work. This one happens also with `OTEL_SDK_DISABLED=true`.
 
-Unless `OTEL_SDK_DISABLED=true`, it also:
+Unless the environment or php.ini has `OTEL_SDK_DISABLED=true`, it also:
 
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not, and its own strategy
   `kbc_spankind` (it falls back to `spankind` if that fails);
@@ -965,7 +965,8 @@ cron jobs or migrations.
   or `$GLOBALS`, not plain variables. The command check needs none, because it runs `bin/console` itself.
 - Use a path that needs no credentials, such as the health check.
 - The log check writes a line of level `error` to the `logger` service. In the `test` environment, the bundle makes it
-  reachable for that; `framework.test` is not needed. A JSON and a text formatter both pass, when the line goes to
+  reachable for that; `framework.test` is not needed. A kernel that runs under another environment name fails this
+  check. A JSON and a text formatter both pass, when the line goes to
   `php://stdout` or `php://stderr`. Pass `checkLogs: false` when the tests of your service log elsewhere.
 - Run PHPUnit in the image that has the PHP extensions of the service.
 

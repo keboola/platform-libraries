@@ -7,9 +7,9 @@ namespace Keboola\OpenTelemetryBundle\Testing;
 use InvalidArgumentException;
 use LogicException;
 use Opentelemetry\Proto\Collector\Trace\V1\ExportTraceServiceRequest;
+use Opentelemetry\Proto\Trace\V1\Span;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
 
 /**
  * Proves that secrets do not leave a service in its telemetry: plant canaries, run code in a new PHP process
@@ -20,10 +20,8 @@ use RuntimeException;
 abstract class SeededCanaryTestCase extends TestCase
 {
     private const MINIMUM_SECRET_LENGTH = 8;
-    /** How the OpenTelemetry SDK starts the line of an error in its log. */
-    private const SDK_ERROR = 'OpenTelemetry: [error]';
 
-    private ?OtlpReceiver $receiver = null;
+    private ?PhpWithReceiver $php = null;
     /** @var array<string, string> the secrets by their labels */
     private array $canaries = [];
     /** @var list<string> */
@@ -66,29 +64,7 @@ abstract class SeededCanaryTestCase extends TestCase
      */
     final protected function telemetryEnvironment(): array
     {
-        $url = $this->receiver()->url();
-
-        $environment = [
-            'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
-            'OTEL_SDK_DISABLED' => 'false',
-            'OTEL_TRACES_EXPORTER' => 'otlp',
-            'OTEL_TRACES_SAMPLER' => 'always_on',
-            'OTEL_EXPORTER_OTLP_ENDPOINT' => $url,
-            'OTEL_PHP_LOG_DESTINATION' => 'stderr',
-            // a test that passes with redaction reduced proves nothing; the environment wins over php.ini
-            'KBC_OTEL_REDACTION' => 'on',
-            // Composer sets it for its scripts, such as `composer tests`, and the SDK does not start with it
-            'COMPOSER_DEV_MODE' => '0',
-        ];
-        // the settings of one signal win over the general ones
-        foreach (['TRACES' => 'v1/traces', 'METRICS' => 'v1/metrics', 'LOGS' => 'v1/logs'] as $signal => $path) {
-            $environment['OTEL_EXPORTER_OTLP_' . $signal . '_ENDPOINT'] = $url . '/' . $path;
-            $environment['OTEL_EXPORTER_OTLP_' . $signal . '_PROTOCOL'] = 'http/protobuf';
-            // a slow machine must not lose an export, which would let a leak pass
-            $environment['OTEL_EXPORTER_OTLP_' . $signal . '_TIMEOUT'] = '10000';
-        }
-
-        return $environment;
+        return $this->php()->telemetryEnvironment();
     }
 
     /**
@@ -101,27 +77,7 @@ abstract class SeededCanaryTestCase extends TestCase
      */
     final protected function runPhp(array $arguments, array $environment = []): PhpRun
     {
-        $errorFile = tmpfile();
-        if ($errorFile === false) {
-            throw new RuntimeException('Cannot create a temporary file');
-        }
-        $process = proc_open(
-            [PHP_BINARY, ...$arguments],
-            [1 => ['pipe', 'w'], 2 => $errorFile],
-            $pipes,
-            null,
-            ['KBC_OTEL_REDACTION' => 'on'] + $environment + $this->telemetryEnvironment()
-                + self::environmentWithoutOtelSettings(),
-        );
-        if ($process === false) {
-            throw new RuntimeException('Cannot start PHP');
-        }
-        /** @var array{1: resource} $pipes */
-        $output = (string) stream_get_contents($pipes[1]);
-        fclose($pipes[1]);
-        $exitCode = proc_close($process);
-        rewind($errorFile);
-        $run = new PhpRun($exitCode, $output, (string) stream_get_contents($errorFile));
+        $run = $this->php()->run($arguments, $environment);
         $this->collectLog($run->output);
         $this->collectLog($run->errorOutput);
 
@@ -145,17 +101,7 @@ abstract class SeededCanaryTestCase extends TestCase
      */
     final protected function exportedTraces(): array
     {
-        $traces = [];
-        foreach ($this->receiver()->requests() as $request) {
-            if ($request['path'] !== '/v1/traces') {
-                continue;
-            }
-            $export = new ExportTraceServiceRequest();
-            $export->mergeFromString($request['body']);
-            $traces[] = $export;
-        }
-
-        return $traces;
+        return $this->php()->exportedTraces();
     }
 
     /**
@@ -163,18 +109,7 @@ abstract class SeededCanaryTestCase extends TestCase
      */
     final protected function exportedSpanNames(): array
     {
-        $names = [];
-        foreach ($this->exportedTraces() as $export) {
-            foreach ($export->getResourceSpans() as $resourceSpans) {
-                foreach ($resourceSpans->getScopeSpans() as $scopeSpans) {
-                    foreach ($scopeSpans->getSpans() as $span) {
-                        $names[] = $span->getName();
-                    }
-                }
-            }
-        }
-
-        return $names;
+        return array_map(static fn(Span $span): string => $span->getName(), $this->php()->exportedSpans());
     }
 
     /**
@@ -199,17 +134,17 @@ abstract class SeededCanaryTestCase extends TestCase
         foreach ($this->logs as $log) {
             // an assertion on the text would print the log, which can hold a canary
             self::assertFalse(
-                str_contains($log, self::SDK_ERROR),
+                str_contains($log, PhpWithReceiver::SDK_ERROR),
                 sprintf(
                     'A process logged an error, so telemetry may be missing and this test proves nothing: look for '
                     . '"%s" in its logs',
-                    self::SDK_ERROR,
+                    PhpWithReceiver::SDK_ERROR,
                 ),
             );
         }
 
         $texts = [];
-        foreach ($this->receiver()->requests() as $request) {
+        foreach ($this->php()->requests() as $request) {
             $texts[] = ['was exported to ' . $request['path'], $request['body']];
         }
         $this->assertCanariesOnlyWhereKnown($texts, $knownLeaks, 'was not exported');
@@ -236,14 +171,14 @@ abstract class SeededCanaryTestCase extends TestCase
     #[After]
     final protected function stopCanaryReceiver(): void
     {
-        $this->receiver = null;
+        $this->php = null;
         $this->canaries = [];
         $this->logs = [];
     }
 
-    private function receiver(): OtlpReceiver
+    private function php(): PhpWithReceiver
     {
-        return $this->receiver ??= new OtlpReceiver();
+        return $this->php ??= new PhpWithReceiver();
     }
 
     /**
@@ -286,20 +221,6 @@ abstract class SeededCanaryTestCase extends TestCase
         }
 
         self::assertSame([], $failures, implode("\n", $failures));
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private static function environmentWithoutOtelSettings(): array
-    {
-        // one of them, such as a limit on the length of values, could hide a leak
-        return array_filter(
-            getenv(),
-            static fn(string $name): bool => !str_starts_with($name, 'OTEL_')
-                && $name !== 'KBC_OTEL_REDACTION',
-            ARRAY_FILTER_USE_KEY,
-        );
     }
 
     private static function holds(string $text, string $secret): bool

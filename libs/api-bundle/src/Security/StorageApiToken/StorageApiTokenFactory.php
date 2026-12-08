@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Security\StorageApiToken;
 
+use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
@@ -40,6 +41,15 @@ class StorageApiTokenFactory
 {
     private const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
     private const STORAGE_MAINTENANCE_CODES = ['manage.project.disabled'];
+
+    /**
+     * Connection's refusal of a resolve for an identity that acts through custom roles only, when the calling
+     * service does not hold the scope for the token of the role. The code is passed on as the error code of the
+     * response; the message is fixed here so the Connection response body is never echoed.
+     */
+    private const ROLE_TOKEN_SCOPE_REQUIRED_CODE = 'manage.authBridge.roleTokenScopeRequired';
+    private const ROLE_TOKEN_SCOPE_REQUIRED_MESSAGE
+        = 'The identity acts through custom roles and has no Storage token to resolve for this service.';
 
     private const RETRY_INITIAL_INTERVAL_MS = 1000;
 
@@ -251,12 +261,19 @@ class StorageApiTokenFactory
                 Response::HTTP_UNAUTHORIZED,
                 $e,
             ),
-            Response::HTTP_FORBIDDEN => new CustomUserMessageAuthenticationException(
-                'Authentication token is not allowed to access the project.',
-                [],
-                Response::HTTP_FORBIDDEN,
-                $e,
-            ),
+            Response::HTTP_FORBIDDEN => $e->getStringCode() === self::ROLE_TOKEN_SCOPE_REQUIRED_CODE
+                ? new ContextualAuthenticationException(
+                    self::ROLE_TOKEN_SCOPE_REQUIRED_MESSAGE,
+                    Response::HTTP_FORBIDDEN,
+                    ['errorCode' => self::ROLE_TOKEN_SCOPE_REQUIRED_CODE],
+                    $e,
+                )
+                : new CustomUserMessageAuthenticationException(
+                    'Authentication token is not allowed to access the project.',
+                    [],
+                    Response::HTTP_FORBIDDEN,
+                    $e,
+                ),
             default => new CustomUserMessageAuthenticationException(
                 'Token exchange is temporarily unavailable.',
                 [],

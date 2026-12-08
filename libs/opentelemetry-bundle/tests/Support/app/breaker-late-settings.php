@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Exports twice to a collector that does not answer, with breaker settings that a .env file sets after Composer
+// Exports three times to a collector that does not answer, with breaker settings that a .env file sets after Composer
 // has loaded the package. Argument: the autoloader.
 require $argv[1];
 
@@ -18,6 +18,7 @@ unlink($file);
 $recorder = new SpanRecorder();
 $recorder->span('work')->startSpan()->end();
 $exporter = (new OtlpSpanExporterFactory())->create();
+$exporter->export($recorder->finishedSpans())->await();
 $exporter->export($recorder->finishedSpans())->await();
 $exporter->export($recorder->finishedSpans())->await();
 echo 'done';

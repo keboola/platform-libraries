@@ -42,9 +42,9 @@ run, 2026-12-01). What follows holds for all three servers where none is named.
 - For an excluded URL the SDK built no tracer provider, nothing was exported and nothing was logged. The package
   still registers its settings when Composer loads it.
 - A collector that accepts connections and never answers, or answers after 2 s:
-  - with APCu, the first request waited for the 200 ms timeout. Five more requests, each in another process, did
-    not try. After 30 s one request tried again. In FrankenPHP, eight requests at the same time, in more than one
-    thread, did not try, and of eight such requests after 30 s one tried;
+  - with APCu, the first request waited for the 200 ms timeout (since record 0047, the first two). Five
+    more requests, each in another process, did not try. After 30 s one request tried again. In FrankenPHP, eight
+    requests at the same time, in more than one thread, did not try, and of eight such requests after 30 s one tried;
   - without APCu, every request waited.
 - Whether the client waits for the export, with a stalled collector and a timeout of 1.5 s:
 

@@ -15,6 +15,7 @@ use OpenTelemetry\SDK\Registry;
  */
 class FailFastOtlpTransportFactory implements TransportFactoryInterface
 {
+    private const COMMAND_LINE_TIMEOUT_SECONDS = 3.0;
     private const DEFAULT_TIMEOUT_SECONDS = 0.2;
     private const MAX_RETRIES = 0;
 
@@ -39,7 +40,7 @@ class FailFastOtlpTransportFactory implements TransportFactoryInterface
             $contentType,
             $headers,
             $compression,
-            $this->isTimeoutConfigured() ? $timeout : self::DEFAULT_TIMEOUT_SECONDS,
+            $this->isTimeoutConfigured() ? $timeout : $this->getDefaultTimeout(),
             $retryDelay,
             self::MAX_RETRIES,
             $cacert,
@@ -53,6 +54,14 @@ class FailFastOtlpTransportFactory implements TransportFactoryInterface
         return Configuration::has(Variables::OTEL_EXPORTER_OTLP_TRACES_PROTOCOL)
             ? Configuration::getEnum(Variables::OTEL_EXPORTER_OTLP_TRACES_PROTOCOL)
             : Configuration::getEnum(Variables::OTEL_EXPORTER_OTLP_PROTOCOL);
+    }
+
+    private function getDefaultTimeout(): float
+    {
+        // the process of a RoadRunner worker, which sets RR_MODE, serves requests
+        return PHP_SAPI === 'cli' && getenv('RR_MODE') === false
+            ? self::COMMAND_LINE_TIMEOUT_SECONDS
+            : self::DEFAULT_TIMEOUT_SECONDS;
     }
 
     private function isTimeoutConfigured(): bool

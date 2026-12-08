@@ -54,7 +54,8 @@ class RedactedSpanData implements SpanDataInterface
 
         $redactor = SpanRedactor::forSpan($span, $areas);
 
-        $this->name = $redactor->name($span->getName());
+        // protobuf refuses the whole batch for one text that is not UTF-8
+        $this->name = mb_scrub($redactor->name($span->getName()), 'UTF-8');
         $this->context = TraceStateRedactor::redact($span->getContext(), $areas);
         $this->parentContext = TraceStateRedactor::redact($span->getParentContext(), $areas);
 
@@ -62,7 +63,7 @@ class RedactedSpanData implements SpanDataInterface
         $statusCode = $span->getStatus()->getCode();
         $this->status = new StatusData(
             $statusCode,
-            $redactor->statusDescription($span->getStatus()->getDescription()),
+            mb_scrub($redactor->statusDescription($span->getStatus()->getDescription()), 'UTF-8'),
         );
 
         $this->attributes = $this->redact($redactor, $span->getAttributes());
@@ -70,7 +71,7 @@ class RedactedSpanData implements SpanDataInterface
         $events = [];
         foreach ($span->getEvents() as $event) {
             $events[] = new Event(
-                $redactor->name($event->getName()),
+                mb_scrub($redactor->name($event->getName()), 'UTF-8'),
                 $event->getEpochNanos(),
                 $this->redact($redactor, $event->getAttributes()),
             );

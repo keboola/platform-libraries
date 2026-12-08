@@ -76,8 +76,9 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
   another environment or an untouched SDK starts a new process (`tests/Support/PhpProcess.php`).
 - Inside this repository the package is the root package, whose `autoload.files` load last. What depends on the load
   order is tested with the package installed as a dependency (`tests/Integration/Sdk/InstalledPackageTest.php`).
-- Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`), except the 200 ms
-  export timeout, which `src/Export/FailFastOtlpTransportFactory.php` applies. Do not write them to the environment.
+- Settings with a default of the package are in `src/Sdk/PackageDefaults.php` (record `0028`), except the
+  export timeout (record `0047`), which `src/Export/FailFastOtlpTransportFactory.php` applies. Do not write them
+  to the environment.
 - The handlers of `#[WithSpan]` have to stay functions with `void` returns, and the post hooks keep `$result`,
   `$returnValue` and `$exception` without a type (`src/Tracing/with-span-handlers.php`, record `0011`). PHPUnit starts
   with tracing off, so a test of `#[WithSpan]` in its process turns `opentelemetry.attr_hooks_enabled` on itself. A hook stays for the life of a process, so a test of

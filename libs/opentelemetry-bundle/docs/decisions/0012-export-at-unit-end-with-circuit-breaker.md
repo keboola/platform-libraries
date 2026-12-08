@@ -1,5 +1,8 @@
 # 0012. Export at unit end, with a 200 ms timeout and a circuit breaker, as package defaults
 
+Record [0047](0047-pause-after-two-failed-exports.md) changes the time limit of the command line and
+the failures that start a pause.
+
 ## Context
 
 The PHP SDK exports in the process that does the work. With the default batch settings, a request, message or

@@ -172,9 +172,9 @@ class SignalExitTest extends TestCase
 
         self::assertSame(143, $result['exitCode'], $process->errorOutput());
         self::assertSame(1, $collector->countConnections());
-        self::assertGreaterThanOrEqual(0.2, $seconds);
+        self::assertGreaterThanOrEqual(3.0, $seconds);
         // far under the 10 s that the SDK would wait
-        self::assertLessThan(1.5, $seconds);
+        self::assertLessThan(4.5, $seconds);
     }
 
     public function testLeavesASignalThatTheScriptIgnoresAsItIs(): void

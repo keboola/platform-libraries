@@ -33,9 +33,7 @@ class SharedCircuitBreakerTest extends TestCase
 
     public function testThePauseIsSharedByExporterInstances(): void
     {
-        $first = new ScriptedSpanExporter([false]);
-        self::assertFalse($this->createBreaker($first)->export([])->await());
-        self::assertSame(1, $first->calls);
+        $this->failInTwoExporters();
 
         $second = new ScriptedSpanExporter([true]);
         $this->now = 29 * self::SECOND;
@@ -49,7 +47,7 @@ class SharedCircuitBreakerTest extends TestCase
 
     public function testOnlyOneExporterProbesAfterTheSharedPause(): void
     {
-        self::assertFalse($this->createBreaker(new ScriptedSpanExporter([false]))->export([])->await());
+        $this->failInTwoExporters();
 
         $this->now = 30 * self::SECOND;
         $concurrent = new ScriptedSpanExporter([true]);
@@ -70,7 +68,7 @@ class SharedCircuitBreakerTest extends TestCase
 
     public function testAFailedProbePausesEverybodyAgain(): void
     {
-        self::assertFalse($this->createBreaker(new ScriptedSpanExporter([false]))->export([])->await());
+        $this->failInTwoExporters();
 
         $this->now = 30 * self::SECOND;
         self::assertFalse($this->createBreaker(new ScriptedSpanExporter([false]))->export([])->await());
@@ -83,7 +81,7 @@ class SharedCircuitBreakerTest extends TestCase
 
     public function testTheSharedPauseUsesThePauseOfTheExporter(): void
     {
-        self::assertFalse($this->createBreaker(new ScriptedSpanExporter([false]), 2)->export([])->await());
+        $this->failInTwoExporters(2);
 
         $this->now = self::SECOND;
         $early = new ScriptedSpanExporter([true]);
@@ -100,6 +98,24 @@ class SharedCircuitBreakerTest extends TestCase
         $after = new ScriptedSpanExporter([true]);
         self::assertTrue($this->createBreaker($after, 2)->export([])->await());
         self::assertSame(1, $after->calls);
+    }
+
+    public function testASuccessOfAnotherExporterPreventsThePause(): void
+    {
+        foreach ([false, true, false, true] as $result) {
+            $inner = new ScriptedSpanExporter([$result]);
+            self::assertSame($result, $this->createBreaker($inner)->export([])->await());
+            self::assertSame(1, $inner->calls);
+        }
+    }
+
+    private function failInTwoExporters(int $pauseSeconds = 30): void
+    {
+        for ($i = 0; $i < 2; $i++) {
+            $inner = new ScriptedSpanExporter([false]);
+            self::assertFalse($this->createBreaker($inner, $pauseSeconds)->export([])->await());
+            self::assertSame(1, $inner->calls);
+        }
     }
 
     private function createBreaker(ScriptedSpanExporter $inner, int $pauseSeconds = 30): CircuitBreakingSpanExporter

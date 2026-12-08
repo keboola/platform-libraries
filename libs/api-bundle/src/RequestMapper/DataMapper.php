@@ -69,7 +69,6 @@ class DataMapper
                     ],
                     [...Messages::flattenFromNode($e->node())->errors()],
                 ),
-                $e,
             );
         }
 

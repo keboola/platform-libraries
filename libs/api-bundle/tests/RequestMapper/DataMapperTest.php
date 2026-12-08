@@ -328,6 +328,29 @@ class DataMapperTest extends TestCase
         );
     }
 
+    public function testMappingErrorExceptionChainDoesNotContainSentValues(): void
+    {
+        $mapper = new DataMapper(new MapperBuilder(), Validation::createValidator());
+
+        try {
+            $mapper->mapData(
+                ThreeFieldRequestData::class,
+                ['name' => 'recognizable-value', 'count' => 'abc', 'enabled' => 'def'],
+                'Request contents is not valid',
+                422,
+            );
+            self::fail('Expected InvalidPayloadException');
+        } catch (InvalidPayloadException $e) {
+            self::assertSame('Request contents is not valid', $e->getMessage());
+            self::assertSame(422, $e->getCode());
+            self::assertSame(['count', 'enabled'], array_column($e->getContext(), 'path'));
+
+            for ($current = $e; $current !== null; $current = $current->getPrevious()) {
+                self::assertStringNotContainsString('recognizable-value', $current->getMessage());
+            }
+        }
+    }
+
     public function testUnmappedKeysAreLeftUntouched(): void
     {
         [$result, $error] = $this->mapKeyMapped(['#data' => 'secret', 'name' => 'my name']);

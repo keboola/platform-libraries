@@ -393,7 +393,9 @@ the exit code from `handleSignal()` and do not call `exit()` there, or the stop 
 
 **The root span starts at `Application::run()`**, not at the command, so the work that your own `doRun()` does around
 `parent::doRun()`, such as a run lock, is part of the trace of the command and not a set of loose root spans
-([record 0044](docs/decisions/0044-console-root-span-starts-at-application-run.md)). The span is named `console` until
+([record 0044](docs/decisions/0044-console-root-span-starts-at-application-run.md)). So the duration of the root span is
+that of the whole `run()`: when you update from 0.2, dashboards, monitors and SLOs on the duration of command spans can
+move a little. The span is named `console` until
 the command is known. Two limits: the boot of the kernel before `run()` is not covered, and for a command without a
 root span the span of the run is dropped with everything in it. A run with no COMMAND event, e.g. `--version` or an
 unknown command, is dropped unless it ends with an error; `list` and `help` are ordinary commands. A bare console application, one without the console tracer of this bundle (a plain `Application`, a
@@ -401,6 +403,10 @@ unknown command, is dropped unless it ends with an error; `list` and `help` are 
 the command that was asked for (in `doRun()`, in an override of `doRunCommand()`, in a listener of the command event,
 or with the `run()` of another application) is part of the run of that command, in any application. A value that your
 own `doRun()` puts into the OpenTelemetry context is not seen by an untraced command or a bare one.
+
+**In your tests:** `ApplicationTester` calls `Application::run()`, so with an SDK tracer provider set as global in the
+PHPUnit process you see the span of the run too. Only the `otlp` exporter drops the spans of a dropped run: another one,
+such as an in-memory exporter, gets them, also for an untraced command. `CommandTester` starts no such span.
 
 **Which commands get a root span** is decided by the setting `console.untraced_commands` and the switch
 `KBC_OTEL_TRACE_CLI`. The switch wins:
@@ -792,7 +798,8 @@ Add attributes to the span of a request, command or message and never rename it.
 ## Logs
 
 A log record written inside a span gets the `trace_id` and `span_id` (hex) of that span, also when the span is not
-sampled. The package does this in two steps:
+sampled. A record of a [console run](#console-commands) that the package already knows it drops gets none
+([record 0044](docs/decisions/0044-console-root-span-starts-at-application-run.md)). The package does this in two steps:
 
 1. A Monolog processor writes the ids into `extra` when the record is created. The package puts it on every logger
    of MonologBundle, so the processor needs no setup. MonologBundle must be enabled, as in every Symfony

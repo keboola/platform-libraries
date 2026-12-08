@@ -541,6 +541,35 @@ class ConsoleRunSpanTest extends TestCase
         self::assertSame(['client' => $isStarted], json_decode($process->output, true));
     }
 
+    public static function droppedRunLogProvider(): Generator
+    {
+        yield 'an untraced command' => ['untraced logprobe'];
+        yield 'a bare application' => ['notracer logprobe'];
+    }
+
+    #[DataProvider('droppedRunLogProvider')]
+    public function testWritesNoIdsOfTheDroppedTraceOnceTheRunIsKnownToBeDropped(string $scenario): void
+    {
+        $logged = $this->logsOfApp($scenario);
+
+        // nothing says yet that the run will be dropped
+        self::assertArrayHasKey('trace_id', $logged['before']);
+        self::assertSame([], $logged['command']);
+        self::assertArrayHasKey('trace_id', $logged['job']);
+        self::assertNotSame($logged['before']['trace_id'], $logged['job']['trace_id']);
+        self::assertSame([], $logged['after']);
+    }
+
+    public function testWritesTheIdsOfTheRootOfATracedCommandAroundAndInsideIt(): void
+    {
+        $logged = $this->logsOfApp('logprobe');
+
+        self::assertArrayHasKey('trace_id', $logged['before']);
+        foreach (['command', 'job', 'after'] as $point) {
+            self::assertSame($logged['before'], $logged[$point], $point);
+        }
+    }
+
     public static function helperProvider(): Generator
     {
         yield 'a plain application' => ['precommand'];
@@ -785,6 +814,24 @@ class ConsoleRunSpanTest extends TestCase
     private static function rootNames(array $spans): array
     {
         return array_column(array_filter($spans, static fn(array $span) => $span['parent'] === ''), 'name');
+    }
+
+    /**
+     * @return array<string, array<string, string>>
+     */
+    private function logsOfApp(string $scenario): array
+    {
+        $collector = new Collector();
+        $process = PhpProcess::run('console-run', [
+            'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+            'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
+            'TEST_SCENARIO' => $scenario,
+        ], ['zend.assertions=1', 'display_errors=stderr']);
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame('', $process->errorOutput);
+
+        /** @var array<string, array<string, string>> */
+        return $process->result();
     }
 
     /**

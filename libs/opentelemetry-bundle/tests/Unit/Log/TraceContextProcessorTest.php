@@ -6,6 +6,7 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Log;
 
 use DateTimeImmutable;
 use Generator;
+use Keboola\OpenTelemetryBundle\Console\DroppedTraces;
 use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Monolog\Level;
 use Monolog\LogRecord;
@@ -61,6 +62,19 @@ class TraceContextProcessorTest extends TestCase
             ],
             $record->extra,
         );
+    }
+
+    public function testAddsNoIdsOfADroppedTrace(): void
+    {
+        DroppedTraces::add(self::TRACE_ID);
+
+        try {
+            $record = $this->inSpan(fn(): LogRecord => (new TraceContextProcessor())($this->createRecord()));
+        } finally {
+            DroppedTraces::reset();
+        }
+
+        self::assertSame(['app' => 'my-app'], $record->extra);
     }
 
     public function testRecordOutsideSpanIsNotChanged(): void

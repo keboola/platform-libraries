@@ -875,7 +875,8 @@ the unit only at 2048 spans.
 After two exports in a row fail, the package skips every export for a pause of 30 seconds and then lets one export try
 again ([record 0047](docs/decisions/0047-pause-after-two-failed-exports.md)). The spans of the skipped
 exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, a
-collector that does not answer delays every request by 200 ms.
+collector that does not answer delays every request of a web server by 200 ms. A RoadRunner or Messenger worker keeps
+its own pause.
 
 - `KBC_OTEL_EXPORT_BREAKER=off` removes the breaker. Every export then tries the collector, and a collector that does
   not answer costs each unit of work one wait. The transport stays bounded either way, with no retries.

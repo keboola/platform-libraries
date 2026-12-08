@@ -82,7 +82,7 @@ Time after the response, as the next request of the same worker sees it (protobu
 | 200 requests one after the other, SDK off | median 0.2 ms, 95th percentile 0.3 ms |
 | The same, SDK on, healthy collector | median 0.8 ms, 95th percentile 1.0 ms |
 | After a request with 600 spans | 11 to 14 ms |
-| Collector that does not answer, first request after it stopped | 206 ms; the response before it was not delayed (2 to 3 ms) |
+| Collector that does not answer, first request after it stopped (since record 0047, the first two) | 206 ms; the response before it was not delayed (2 to 3 ms) |
 | The 20 requests after that (the export pauses) | at most 1.9 ms |
 
 Costs:

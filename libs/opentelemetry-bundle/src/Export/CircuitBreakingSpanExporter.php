@@ -128,7 +128,6 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
             $this->failed = true;
         }
 
-        // only a success ends the row, so a failed try after a pause is never the first
         if (!$isFirst) {
             $this->pause();
         }

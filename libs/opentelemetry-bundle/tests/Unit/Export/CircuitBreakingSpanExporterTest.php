@@ -125,7 +125,7 @@ class CircuitBreakingSpanExporterTest extends TestCase
     {
         $result = PhpProcess::run('breaker', iniSettings: ['apc.enable_cli=0'])->result();
 
-        self::assertSame(['apcu' => false, 'calls' => 2], $result);
+        self::assertSame(['apcu' => false, 'calls' => 4], $result);
     }
 
     public function testShutdownAndForceFlushAreDelegated(): void

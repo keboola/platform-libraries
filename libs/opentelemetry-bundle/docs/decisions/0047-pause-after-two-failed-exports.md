@@ -13,7 +13,7 @@ whole batch.
   workers. A web service that wants more sets `OTEL_EXPORTER_OTLP_TIMEOUT`.
 - **Pause** after two failures in a row, whatever the reason. A success ends the row. A failed try after a pause
   starts the next one at once. With APCu, the processes share the row as they share the pause.
-- The breaker is inside the span filters. A batch of which they leave nothing is not sent, so it is no success.
+- The breaker is inside the span filters. A batch that they do not send is no success.
 - Span names, event names and status texts that are not UTF-8 are repaired while they are redacted.
 
 ## Why
@@ -31,6 +31,8 @@ costs that accepts connections and does not answer:
 
 Two exports that fail at the same time count as two failures. A daemon that answers clients from a loop of its own is a
 command line process: it sets `OTEL_EXPORTER_OTLP_TIMEOUT` too.
+
+Not tested: a real collector under load.
 
 ## Alternatives rejected
 

@@ -27,7 +27,7 @@ class OtlpSpanExporterFactory implements SpanExporterFactoryInterface
         }
 
         // Filtered before redaction, so no time is spent on dropped spans. The breaker is inside the filters: a batch
-        // of which they leave nothing is not sent, and must not count as a success.
+        // that they do not send must not count as a success.
         return new DroppedTraceSpanFilterExporter(new RootClientSpanFilterExporter(
             new PdoHelperSpanFilterExporter($exporter),
         ));

@@ -24,14 +24,9 @@ use Symfony\Component\Console\Command\TraceableCommand;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\Console\Event\ConsoleErrorEvent;
-use Symfony\Component\Console\Event\ConsoleSignalEvent;
 use Symfony\Component\Console\Event\ConsoleTerminateEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Throwable;
-
-use const SIGINT;
-use const SIGQUIT;
-use const SIGTERM;
 
 /**
  * The root span of a console command, so that the work of the command is one trace (record 0017).
@@ -67,8 +62,6 @@ class ConsoleTracer implements EventSubscriberInterface
             // first in, last out: the span covers the other listeners
             ConsoleEvents::COMMAND => ['onCommand', 1024],
             ConsoleEvents::ERROR => ['onError', 1024],
-            // before a listener can end the process
-            ConsoleEvents::SIGNAL => ['onSignal', 1024],
             ConsoleEvents::TERMINATE => ['onTerminate', -1024],
         ];
     }
@@ -94,16 +87,6 @@ class ConsoleTracer implements EventSubscriberInterface
             if ($traced->run !== null) {
                 $traced->run->recorded = $event->getError();
             }
-        }
-    }
-
-    public function onSignal(ConsoleSignalEvent $event): void
-    {
-        // the other signals stop the command only when Symfony ends the process, which onTerminate() sees
-        if (in_array($event->getHandlingSignal(), [SIGINT, SIGQUIT, SIGTERM], true)
-            && $this->isRunning($event->getCommand())
-        ) {
-            $this->fail($event->getHandlingSignal());
         }
     }
 
@@ -134,9 +117,8 @@ class ConsoleTracer implements EventSubscriberInterface
         if ($traced->span !== null) {
             $exitCode = $event->getExitCode();
             $traced->span->setAttribute('process.exit.code', $exitCode);
-            $isStoppedUntraced = $traced->isUntraced && $event->getInterruptingSignal() !== null;
             // the status of a signal says more than the exit code
-            if (!$traced->isStopped && !$isStoppedUntraced && $exitCode !== 0) {
+            if ($signal === null && $exitCode !== 0) {
                 $traced->span->setStatus(
                     StatusCode::STATUS_ERROR,
                     $traced->error?->getMessage() ?: sprintf('Exit code %d', $exitCode),
@@ -146,7 +128,7 @@ class ConsoleTracer implements EventSubscriberInterface
         $this->end($traced);
     }
 
-    private function isRunning(?Command $command): bool
+    private function isRunning(Command $command): bool
     {
         return in_array($command, array_column($this->running, 'command'), true);
     }
@@ -161,7 +143,6 @@ class ConsoleTracer implements EventSubscriberInterface
                 continue;
             }
 
-            $traced->isStopped = true;
             $traced->span?->setStatus(StatusCode::STATUS_ERROR, $description);
             if (!$this->isInUntraced()) {
                 // the spans that the signal cuts short, whoever started them: a status renames nothing (record 0006)

@@ -1,5 +1,8 @@
 # 0016. A process that ends abnormally leaves ERROR spans
 
+> Record [0045](0045-signal-that-a-command-survives.md) narrows "a command stopped by a signal": a command that handles
+> the signal and goes on is not stopped by it.
+
 ## Context
 
 A PHP process can end while spans are open: through `exit`, a fatal error or a signal. Nothing ends such a span,

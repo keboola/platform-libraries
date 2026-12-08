@@ -15,8 +15,6 @@ use Throwable;
 class TracedCommand
 {
     public ?Throwable $error = null;
-    /** whether a signal stopped the command */
-    public bool $isStopped = false;
 
     public function __construct(
         public readonly Command $command,

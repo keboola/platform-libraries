@@ -68,19 +68,26 @@ class ConsoleProcessTest extends TestCase
 
     public static function signalProvider(): Generator
     {
-        yield 'SIGTERM ends the command' => ['sigterm', 'terminated by signal 15'];
-        yield 'SIGTERM that the command handles' => ['sigterm handled', 'terminated by signal 15'];
-        yield 'SIGTERM that a listener ignores' => ['sigterm ignored', 'terminated by signal 15'];
-        yield 'SIGUSR1 ends the command' => ['sigusr1', 'terminated by signal 10'];
-        yield 'SIGTERM ends a command that the command runs' => ['nested sigterm', 'terminated by signal 15'];
+        yield 'SIGTERM ends the command' => ['sigterm', 'terminated by signal 15', null];
+        yield 'SIGTERM whose handleSignal() returns 0' => ['sigterm handled returns0', 'terminated by signal 15', null];
+        yield 'SIGTERM whose handleSignal() returns 3' => ['sigterm handled returns3', 'terminated by signal 15', 3];
+        yield 'SIGTERM whose exit code a listener sets' => ['sigterm setcode', 'terminated by signal 15', 3];
+        yield 'SIGUSR1 ends the command' => ['sigusr1', 'terminated by signal 10', null];
+        yield 'SIGTERM ends a command that the command runs' => ['nested sigterm', 'terminated by signal 15', null];
     }
 
     #[DataProvider('signalProvider')]
-    public function testFailsTheRootOfACommandStoppedByASignal(string $scenario, string $description): void
-    {
+    public function testFailsTheRootOfACommandStoppedByASignal(
+        string $scenario,
+        string $description,
+        ?int $exitCode,
+    ): void {
         [$collector, $process] = $this->runConsole($scenario);
 
-        self::assertEndedBySignal($process);
+        // a code that the service picks wins over the default of Symfony
+        $exitCode === null
+            ? self::assertEndedBySignal($process)
+            : self::assertSame($exitCode, $process->exitCode, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'name');
         self::assertEqualsCanonicalizing(['app:report', 'finished step', 'open step'], array_keys($spans));
         self::assertEquals(
@@ -105,10 +112,98 @@ class ConsoleProcessTest extends TestCase
         self::assertSame([], $spans['app:report']['status']);
     }
 
+    public static function survivedSignalProvider(): Generator
+    {
+        yield 'SIGTERM that the command handles' => ['sigterm handled'];
+        yield 'SIGTERM that a listener ignores' => ['sigterm ignored'];
+        yield 'in debug mode' => ['debug sigterm handled'];
+        yield 'SIGTERM during a command that the command runs' => ['nested sigterm ignored'];
+        yield 'SIGTERM during a traced call' => ['traced sigterm handled'];
+        yield 'under the console span of contrib' => ['contrib sigterm handled'];
+        yield 'under a span of the process' => ['process sigterm handled'];
+        yield 'under a span of the process, a listener' => ['process sigterm ignored'];
+        yield 'with auto exit' => ['sigterm handled selfending'];
+    }
+
+    #[DataProvider('survivedSignalProvider')]
+    public function testDoesNotFailACommandThatGoesOnAfterASignalAndSucceeds(string $scenario): void
+    {
+        [$collector, $process] = $this->runConsole($scenario);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('open step', $collector->spanNames());
+        $exitCodes = [];
+        foreach ($collector->spans() as $span) {
+            self::assertSame([], $span['status'], $span['name']);
+            $exitCodes[] = $span['attributes']['process.exit.code'] ?? null;
+        }
+        self::assertContains('0', $exitCodes);
+        self::assertSame(str_contains($scenario, 'traced'), in_array('traced work', $collector->spanNames(), true));
+    }
+
+    public static function survivedSignalFailureProvider(): Generator
+    {
+        yield 'root of the command' => ['sigterm handled failing', 'app:report'];
+        yield 'under a span of the process' => ['process sigterm ignored failing', 'process'];
+        yield 'with auto exit' => ['sigterm handled failing selfending', 'app:report'];
+    }
+
+    #[DataProvider('survivedSignalFailureProvider')]
+    public function testFailsWithTheExitCodeOfACommandThatGoesOnAfterASignal(string $scenario, string $root): void
+    {
+        [$collector, $process] = $this->runConsole($scenario);
+
+        self::assertSame(3, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertEquals(['message' => 'Exit code 3', 'code' => 'STATUS_CODE_ERROR'], $spans[$root]['status']);
+        self::assertSame([], $spans['open step']['status']);
+    }
+
+    public function testDoesNotFailACommandThatGoesOnAfterASignalAndThenEndsTheProcess(): void
+    {
+        [$collector, $process] = $this->runConsole('sigterm handled walksoff');
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEqualsCanonicalizing(['app:report', 'finished step', 'open step'], $collector->spanNames());
+        foreach ($collector->spans() as $span) {
+            self::assertSame([], $span['status'], $span['name']);
+        }
+    }
+
+    public static function unseenStopProvider(): Generator
+    {
+        yield 'handleSignal() ends the process' => ['sigterm handled dies'];
+        yield 'a listener ends the process' => ['sigterm quitting'];
+        yield 'under a span of the process' => ['process sigterm handled dies'];
+    }
+
+    // a limit of record 0045
+    #[DataProvider('unseenStopProvider')]
+    public function testMarksNothingWhenTheSignalHandlingEndsTheProcessWithExit(string $scenario): void
+    {
+        [$collector, $process] = $this->runConsole($scenario);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('open step', $collector->spanNames());
+        foreach ($collector->spans() as $span) {
+            self::assertSame([], $span['status'], $span['name']);
+        }
+    }
+
+    public function testReportsTheFatalErrorOfACommandThatGoesOnAfterASignal(): void
+    {
+        [$collector, $process] = $this->runConsole('sigterm handled crashes', isSilent: false);
+
+        self::assertSame(255, $process->exitCode);
+        $spans = array_column($collector->spans(), null, 'name');
+        foreach (['app:report', 'open step'] as $name) {
+            self::assertSame('PHP fatal error E_ERROR', $spans[$name]['status']['message'] ?? null, $name);
+        }
+    }
+
     public static function processSignalProvider(): Generator
     {
         yield 'SIGTERM ends the command' => ['process sigterm', 'terminated by signal 15'];
-        yield 'SIGTERM that the command handles' => ['process sigterm handled', 'terminated by signal 15'];
         yield 'SIGUSR1 ends the command' => ['process sigusr1', 'terminated by signal 10'];
     }
 

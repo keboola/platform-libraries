@@ -83,7 +83,7 @@
         "ext-apcu": "Shares the breaker pause across the requests of mod_php, PHP-FPM and FrankenPHP",
         "ext-pcntl": "Signal status in the console tracer; SignalExit",
         "ext-protobuf": "~28x cheaper OTLP encoding; a build warning without it",
-        "phpunit/phpunit": "Testing\\SeededCanaryTestCase (PHPUnit 10 or newer)",
+        "phpunit/phpunit": "Testing\\TelemetryExportTestCase and Testing\\SeededCanaryTestCase (PHPUnit 10 or newer)",
         "symfony/console": "Console tracer",
         "symfony/messenger": "Messenger flush and link"
     },

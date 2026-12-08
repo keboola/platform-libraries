@@ -16,6 +16,7 @@ spans of a Messenger message to its sender, and writes the trace ids into the lo
 - [HTTP client and database spans](#http-client-and-database-spans)
 - [Logs](#logs)
 - [How it works](#how-it-works)
+- [Test that your service exports](#test-that-your-service-exports)
 - [Check your service for leaked secrets](#check-your-service-for-leaked-secrets)
 - [Turn it off](#turn-it-off)
 - [Limits](#limits)
@@ -40,6 +41,7 @@ What a service gets:
 - [Redaction](#redaction) of secrets in every span before the export, and a
   [test case](#check-your-service-for-leaked-secrets) that proves which secrets a service exports.
 - The trace ids in the [JSON logs](#logs).
+- A [test case](#test-that-your-service-exports) that proves a service exports its spans.
 
 ## Installation
 
@@ -116,6 +118,8 @@ needs `app_name`.
 
     The `console` exporter does not send anything, so this does not prove that the collector receives the spans.
     `bin/console cache:clear` prints the [warnings of the build](#where-the-warnings-go).
+
+8. Add the [export test](#test-that-your-service-exports) to the test suite. Every service has it.
 
 After you add the bundle to an application that has a cached container, clear `var/cache`.
 
@@ -913,6 +917,54 @@ turn those areas off and keep the others:
 responsibility.** [Check your service](#check-your-service-for-leaked-secrets) with secrets of its own. What redaction
 does not cover is in [Limits](#limits).
 
+## Test that your service exports
+
+The standard test of every service. It answers one question: is the export set up, and does it work in this service
+([record 0046](docs/decisions/0046-export-test-case.md))? It needs no collector.
+
+```php
+use App\Kernel;
+use Keboola\OpenTelemetryBundle\Testing\TelemetryExportTestCase;
+
+class TelemetryExportTest extends TelemetryExportTestCase
+{
+    public function testRequestIsExported(): void
+    {
+        $this->assertRequestIsExported(Kernel::class, '/health-check');
+    }
+
+    public function testCommandIsExported(): void
+    {
+        $this->assertCommandIsExported();
+    }
+}
+```
+
+Keep the first test in every service with an HTTP API, and the second one in every service that runs commands, such as
+cron jobs or migrations.
+
+| Method | What must be true |
+|---|---|
+| `assertRequestIsExported($kernelClass, $path, $environment, checkLogs: true)` | `GET $path` through the kernel answers with a status below 400; the bundle is registered; its `SERVER` span is exported and continues an incoming `traceparent`; a line that is logged during the request has the trace id |
+| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported |
+
+- Each runs a new PHP process in the `test` environment. It gets the environment variables of the tests, without the
+  `OTEL_*` ones, and they win over `.env` files. `$environment` adds what the process needs on top.
+- The process gets what `getenv()` shows: not the `<server>` entries of `phpunit.xml`, and not what a
+  `tests/bootstrap.php` loads with Dotenv without `usePutenv()`.
+- The request process loads `.env` with Symfony Dotenv, without `.env.local`, as Symfony does in tests. It does not run
+  `tests/bootstrap.php`. The constructor of the kernel takes the environment and the debug flag, as the one of Symfony
+  does.
+- Use a path that needs no credentials, such as the health check.
+- The log check writes a line of level `error` to the `logger` service, so the application needs `framework.test`, which
+  the `test` environment of Symfony has. A JSON and a text formatter both pass, when the line goes to
+  `php://stdout` or `php://stderr`. Pass `checkLogs: false` when the tests of your service log elsewhere.
+- Run PHPUnit in the image that has the PHP extensions of the service.
+
+**Limit: it tests the code, not the environment of your stacks.** The test sets the `OTEL_*` variables itself, so it
+passes also when a deployment does not set `OTEL_PHP_AUTOLOAD_ENABLED` or cannot reach its collector. It runs no web
+server and no RoadRunner worker. It does not look for secrets: see the next section.
+
 ## Check your service for leaked secrets
 
 `Keboola\OpenTelemetryBundle\Testing\SeededCanaryTestCase` is a PHPUnit test case for your test suite
@@ -1067,8 +1119,8 @@ cover a missing `protobuf` and `#[WithSpan]` turned off in php.ini.
 What follows is public. Every other class of the package is marked `@internal`.
 
 - the classes `UnitBoundary`, `Process\ProcessSpan`, `Process\SignalExit`, `Tracing\Spans`, `Naming\Attr`,
-  `Naming\SpanName`, `Log\TraceContextFormatter`, `Testing\SeededCanaryTestCase` and `Testing\PhpRun`, and the
-  bundle class `KeboolaOpenTelemetryBundle`;
+  `Naming\SpanName`, `Log\TraceContextFormatter`, `Testing\TelemetryExportTestCase`,
+  `Testing\SeededCanaryTestCase` and `Testing\PhpRun`, and the bundle class `KeboolaOpenTelemetryBundle`;
 - the keys of the [Symfony configuration](#symfony-configuration) and the [service ids](#your-own-span) of the bundle;
 - the names of the [environment variables and php.ini settings](#environment-and-phpini) of the package, `KBC_OTEL_*`.
 

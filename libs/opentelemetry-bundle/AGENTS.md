@@ -88,8 +88,8 @@ PHP_VERSION=8.4 docker compose run --rm --no-deps dev-opentelemetry-bundle bash 
   new limit goes into record 0027 and into the known leaks of the run.
 - `tests/Unit/ReadmeTest.php` compares the `traceMethod()` example of `README.md` with
   `tests/Support/PhpStan/ReadmeNames.php`, which PHPStan analyses. Change both together.
-- `src/Testing` is public API for the test suites of services (record 0032). It must work without the `require-dev`
-  packages of the library, except PHPUnit.
+- `src/Testing` is public API for the test suites of services (records 0032 and 0046). It must work without the
+  `require-dev` packages of the library, except PHPUnit.
 - The package ships no RoadRunner runtime: it hooks the worker (`src/RoadRunner/WorkerLoopHook.php`, record `0018`).
   The integration tests start `rr` with `tests/Support/roadrunner/app.php` and the runners of
   `tests/Support/Service/`, which know nothing about the package. A worker must write nothing to its standard output,

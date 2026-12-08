@@ -8,10 +8,13 @@ require $argv[1];
 
 use Keboola\OpenTelemetryBundle\Console\ConsoleTracer;
 use Keboola\OpenTelemetryBundle\Console\DroppedTraces;
+use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\KernelServiceApplication;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\MarkedCommand;
 use Keboola\OpenTelemetryBundle\Tests\Support\Console\ServiceApplication;
 use Keboola\OpenTelemetryBundle\Tests\Unit\Console\ConsoleTestKernel;
+use Monolog\Level;
+use Monolog\LogRecord;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -40,10 +43,25 @@ $internal = static function (string $name) use ($tracer): void {
     $tracer->spanBuilder($name)->startSpan()->end();
 };
 
+/** @var array<string, array<mixed>> $logged the extra of a log record that is written at each point */
+$logged = [];
+$log = static function (string $point) use (&$logged): void {
+    $record = new LogRecord(new DateTimeImmutable(), 'app', Level::Info, $point);
+    $logged[$point] = (new TraceContextProcessor())($record)->extra;
+};
+
 /** @var Application|null $application the one that is made below */
 $application = null;
-$work = static function () use ($scenario, $unit, $internal, $tracer, &$application): int {
+$work = static function () use ($scenario, $unit, $internal, $tracer, $log, &$application): int {
     $unit('command work');
+    if (str_contains($scenario, 'logprobe')) {
+        $log('command');
+        $span = $tracer->spanBuilder('job')->setSpanKind(SpanKind::KIND_SERVER)->startSpan();
+        $scope = $span->activate();
+        $log('job');
+        $scope->detach();
+        $span->end();
+    }
     if (str_contains($scenario, 'failedcall')) {
         $tracer->spanBuilder('failed call')
             ->setSpanKind(SpanKind::KIND_CLIENT)
@@ -133,6 +151,10 @@ $application->releaseCode = match (true) {
 if (str_contains($scenario, 'afterwork')) {
     // work of the service after the command, which has no client call in it
     $application->afterCommand = static fn() => $internal('after work');
+}
+if (str_contains($scenario, 'logprobe')) {
+    $application->beforeCommand = static fn() => $log('before');
+    $application->afterCommand = static fn() => $log('after');
 }
 // a command that the application runs itself before the one that was asked for
 $check = new Command('app:check');
@@ -260,6 +282,10 @@ try {
     $code = $application->run($input, new NullOutput());
 } catch (Throwable) {
     $code = 1;
+}
+
+if (str_contains($scenario, 'logprobe')) {
+    fwrite(STDOUT, json_encode($logged, JSON_THROW_ON_ERROR));
 }
 
 exit($code);

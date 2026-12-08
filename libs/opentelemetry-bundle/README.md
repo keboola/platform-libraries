@@ -955,18 +955,16 @@ cron jobs or migrations.
 | Method | What must be true |
 |---|---|
 | `assertRequestIsExported($kernelClass, $path, $environment, checkLogs: true, bootstrap: null)` | `GET $path` through the kernel answers with a status below 400; the bundle is registered; its `SERVER` span is exported with the status code and continues an incoming `traceparent`; a line that is logged during the request has the trace id |
-| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported; the bundle boots in that process |
+| `assertCommandIsExported($command, $environment)` | `bin/console $command`, `about` by default, ends with 0 and its span is exported; the bundle boots in that process, in the environment `test` |
 
 - Each check runs a new PHP process in the `test` environment. It gets what `getenv()` shows in your tests, without the
   `OTEL_*` variables, then `.env` and `.env.test`. It does not run `tests/bootstrap.php`. `$environment` adds more.
 - When the kernel needs something that your front controller or bootstrap does first, such as a constant, pass the
   request check a PHP file: `bootstrap: 'tests/export-bootstrap.php'`, relative to the project directory or absolute.
-  It is loaded after `.env` and before the kernel is created. It runs in a function scope: define constants, functions
-  or `$GLOBALS`, not plain variables. The command check needs none, because it runs `bin/console` itself.
+  It is loaded after `.env` and before the kernel is created, in a function scope: its plain variables are lost.
 - Use a path that needs no credentials, such as the health check.
 - The log check writes a line of level `error` to the `logger` service. In the `test` environment, the bundle makes it
-  reachable for that; `framework.test` is not needed. A kernel that runs under another environment name fails this
-  check. A JSON and a text formatter both pass, when the line goes to
+  reachable for that; another environment name needs `framework.test`. A JSON and a text formatter both pass, when the line goes to
   `php://stdout` or `php://stderr`. Pass `checkLogs: false` when the tests of your service log elsewhere.
 - Run PHPUnit in the image that has the PHP extensions of the service.
 

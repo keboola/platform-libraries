@@ -124,9 +124,9 @@ abstract class TelemetryExportTestCase extends TestCase
         if ($checkLogs) {
             if (!$result['canLog']) {
                 self::fail(sprintf(
-                    'The test cannot reach the logger of the application in the environment "%s". It can only in the '
-                    . 'environment "test"; there, clear a cache that is older than the bundle. Or pass '
-                    . 'checkLogs: false.',
+                    'The test cannot reach the logger of the application in the environment "%s". It can in the '
+                    . 'environment "test" and with framework.test; clear a cache that an older version of the bundle '
+                    . 'built. Or pass checkLogs: false.',
                     $result['environment'],
                 ));
             }
@@ -174,7 +174,7 @@ abstract class TelemetryExportTestCase extends TestCase
             self::fail(
                 'KeboolaOpenTelemetryBundle did not boot in the test environment. Add it to config/bundles.php: '
                 . "Keboola\\OpenTelemetryBundle\\KeboolaOpenTelemetryBundle::class => ['all' => true], and check "
-                . 'that bin/console runs the kernel in the environment "test".',
+                . 'that bin/console runs the kernel in the environment "test". If both are so, clear the cache.',
             );
         }
         $spans = $php->exportedSpans();

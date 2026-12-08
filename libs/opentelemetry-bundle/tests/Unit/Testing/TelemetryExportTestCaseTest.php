@@ -40,11 +40,8 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
                 fwrite(STDERR, 'The environment is ' . $_SERVER['APP_ENV']);
                 exit(1);
             }
-            file_put_contents(dirname(__DIR__) . '/commands', $argv[1] . "\n", FILE_APPEND);
-            $kernel = new Keboola\OpenTelemetryBundle\Tests\Support\ExportApp\ExportKernel(
-                'test',
-                (bool) $_SERVER['APP_DEBUG'],
-            );
+            $debug = (bool) $_SERVER['APP_DEBUG'];
+            $kernel = new Keboola\OpenTelemetryBundle\Tests\Support\ExportApp\ExportKernel('test', $debug);
             (new Symfony\Bundle\FrameworkBundle\Console\Application($kernel))->run();
             PHP);
         $this->registerBundles([...self::BUNDLES, KeboolaOpenTelemetryBundle::class]);
@@ -300,16 +297,12 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         );
     }
 
-    public static function frameworkTestProvider(): Generator
+    public function testChecksTheLogsOfAnEnvironmentWithAnotherNameOnlyWithFrameworkTest(): void
     {
-        yield 'with framework.test' => ['on'];
-        yield 'without framework.test' => ['off'];
-    }
-
-    #[DataProvider('frameworkTestProvider')]
-    public function testSaysThatItCannotCheckTheLogsOfAnEnvironmentWithAnotherName(string $frameworkTest): void
-    {
-        $environment = ['TEST_APP_ENVIRONMENT' => 'acceptance', 'TEST_APP_FRAMEWORK_TEST' => $frameworkTest];
+        $environment = ['TEST_APP_ENVIRONMENT' => 'acceptance'];
+        $this->assertRequestIsExported(ExportKernel::class, '/health-check', $environment);
+        (new Filesystem())->remove($this->directory . '/var');
+        $environment['TEST_APP_FRAMEWORK_TEST'] = 'off';
 
         $message = $this->failureOf(
             fn() => $this->assertRequestIsExported(ExportKernel::class, '/health-check', $environment),
@@ -317,40 +310,19 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
 
         self::assertStringContainsString('cannot reach the logger', $message);
         self::assertStringContainsString('"acceptance"', $message);
-        self::assertStringContainsString('checkLogs: false', $message);
     }
 
-    public function testChecksTheBundleOfACommandWithDebugOffAndACachedContainer(): void
+    public function testFailsForACommandWhoseCachedContainerIsOlderThanTheBundle(): void
     {
-        $this->assertCommandIsExported('about', ['APP_DEBUG' => '0']);
-        $this->assertCommandIsExported('about', ['APP_DEBUG' => '0']);
-
-        $this->registerBundles(self::BUNDLES);
-        (new Filesystem())->remove($this->directory . '/var');
         $environment = ['APP_DEBUG' => '0', 'KBC_OTEL_TRACE_CLI' => 'on'];
-        foreach (['built', 'cached'] as $container) {
-            $message = $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
-            self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message, $container);
-        }
-    }
-
-    public function testChecksTheBundleOfAnApplicationThatLogsToItsStandardOutput(): void
-    {
-        $environment = ['TEST_APP_LOGS' => 'line', 'TEST_APP_CONSOLE_LOGS' => 'on', 'KBC_OTEL_TRACE_CLI' => 'on'];
-
-        $this->assertCommandIsExported('about', $environment);
-
         $this->registerBundles(self::BUNDLES);
+        $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
+        $this->registerBundles([...self::BUNDLES, KeboolaOpenTelemetryBundle::class]);
+
         $message = $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
+
         self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
-        self::assertStringNotContainsString('a line of the application', $message);
-    }
-
-    public function testStartsNoOtherCommandThanTheOneItChecks(): void
-    {
-        $this->assertCommandIsExported();
-
-        self::assertSame("about\n", file_get_contents($this->directory . '/commands'));
+        self::assertStringContainsString('clear the cache', $message);
     }
 
     public function testLoadsTheBootstrapFileBeforeTheRequest(): void

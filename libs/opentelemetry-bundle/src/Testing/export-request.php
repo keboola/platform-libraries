@@ -34,15 +34,13 @@ $kernel->boot();
 $container = $kernel->getContainer();
 $services = $container;
 $loggerId = ExportTestLoggerPass::SERVICE_ID;
-// a cache that is older than the bundle has no such alias
-if (!$container->has($loggerId) && $kernel->getEnvironment() === 'test'
-    && $container->has('test.service_container')
-) {
+// another environment with framework.test, or a cache that an older version of the bundle built
+if (!$container->has($loggerId) && $container->has('test.service_container')) {
     /** @var Psr\Container\ContainerInterface $services */
     $services = $container->get('test.service_container');
     $loggerId = 'logger';
 }
-$canLog = $kernel->getEnvironment() === 'test' && $services->has($loggerId);
+$canLog = $services->has($loggerId);
 if ($logMessage !== '' && $canLog) {
     /** @var Symfony\Component\EventDispatcher\EventDispatcherInterface $dispatcher */
     $dispatcher = $container->get('event_dispatcher');

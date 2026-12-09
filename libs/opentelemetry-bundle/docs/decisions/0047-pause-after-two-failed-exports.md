@@ -11,7 +11,8 @@ whole batch.
 
 - **Time limit**, while the environment sets none: 3 s in the command line, 200 ms in web servers and RoadRunner
   workers. A web service that wants more sets `OTEL_EXPORTER_OTLP_TIMEOUT`.
-- **Pause** after two failures in a row, whatever the reason. A success ends the row. A failed try after a pause
+- **Pause** after two failures in a row, whatever the reason. A success ends the row, and so does a failure older
+  than two pauses: the failed try at the end of a pause is still in the row. A failed try after a pause
   starts the next one at once. With APCu, the processes share the row as they share the pause.
 - The breaker is inside the span filters. A batch that they do not send is no success.
 - Span names, event names and status texts that are not UTF-8 are repaired while they are redacted.
@@ -29,8 +30,9 @@ costs that accepts connections and does not answer:
 | Web server with APCu | 200 ms for two requests, and for those that export at the same time | 200 ms for one request in each 30 s |
 | Web server without APCu | 200 ms for each request | the same |
 
-Two exports that fail at the same time count as two failures. A daemon that answers clients from a loop of its own is a
-command line process: it sets `OTEL_EXPORTER_OTLP_TIMEOUT` too.
+Two exports that fail at the same time count as two failures. A command that someone waits for sets
+`OTEL_EXPORTER_OTLP_TIMEOUT` too: a daemon that answers clients from a loop of its own, the command of a Kubernetes exec
+probe, whose timeout is 1 s by default, or a command that a request starts and waits for.
 
 Not tested: a real collector under load.
 

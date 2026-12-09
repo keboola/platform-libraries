@@ -82,6 +82,18 @@ class CircuitBreakingSpanExporterTest extends TestCase
         self::assertSame(4, $inner->calls);
     }
 
+    public function testAFailureOlderThanTwoPausesDoesNotCount(): void
+    {
+        $inner = new ScriptedSpanExporter([false, false, true]);
+        $exporter = $this->createBreaker($inner);
+
+        self::assertFalse($exporter->export([])->await());
+        $this->now = 61 * self::SECOND;
+        self::assertFalse($exporter->export([])->await());
+        self::assertTrue($exporter->export([])->await());
+        self::assertSame(3, $inner->calls);
+    }
+
     public function testThePauseIsConfigurable(): void
     {
         $inner = new ScriptedSpanExporter([false, false, true]);

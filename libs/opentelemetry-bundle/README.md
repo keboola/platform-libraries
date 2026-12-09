@@ -207,7 +207,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | number | `2048` (SDK: `512`) | the package | the same | Leave unset. |
 | `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | exporter | `none` (SDK: `otlp`) | the package | the same | Leave unset. The package handles traces only. |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true`, `false` | `true` (SDK: `false`) | the package | the same | Leave unset. |
-| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | while neither is set, `3000` in the command line and `200` in web servers and RoadRunner workers (SDK: `10000`) | the package | when the SDK builds its exporter | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset, unless a web service needs more time, or a daemon of your own answers clients and needs less. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | while neither is set, `3000` in the command line and `200` in web servers and RoadRunner workers (SDK: `10000`) | the package | when the SDK builds its exporter | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset, unless a web service needs more time, or someone waits for a command and it needs less: a daemon of your own that answers clients, the command of a Kubernetes exec probe (1 s by default), or a command that a request starts and waits for. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf`, `http/json` | `http/protobuf` | the deployment | when the SDK builds its exporter | The protocol of the `otlp` exporter. The package wraps the transport that it selects. |
 | `OTEL_TRACES_EXPORTER` | `otlp`, `console`, `none` | `otlp` | a developer | when the SDK builds its exporter | `console` prints the spans on standard output, redacted. |
 | `OTEL_PHP_LOG_DESTINATION` | `default` (PHP `error_log()`), `error_log`, `stderr`, `stdout`, `none` | `default` | a developer | when the first warning is written | Where the warnings of the SDK and of the package go ([Troubleshooting](#troubleshooting)). |
@@ -873,9 +873,9 @@ the unit only at 2048 spans.
 
 ### Export breaker
 
-After two exports in a row fail, the package skips every export for a pause of 30 seconds and then lets one export try
-again ([record 0047](docs/decisions/0047-pause-after-two-failed-exports.md)). The spans of the skipped
-exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, a
+After two exports in a row fail, at most two pauses apart, the package skips every export for a pause of 30 seconds
+and then lets one export try again ([record 0047](docs/decisions/0047-pause-after-two-failed-exports.md)). The spans of
+the skipped exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, a
 collector that does not answer delays every request of a web server by 200 ms. A RoadRunner or Messenger worker keeps
 its own pause.
 

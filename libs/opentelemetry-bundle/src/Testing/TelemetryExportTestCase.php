@@ -125,8 +125,8 @@ abstract class TelemetryExportTestCase extends TestCase
             if (!$result['canLog']) {
                 self::fail(sprintf(
                     'The test cannot reach the logger of the application in the environment "%s". It can in the '
-                    . 'environment "test" and with framework.test; clear a cache that an older version of the bundle '
-                    . 'built. Or pass checkLogs: false.',
+                    . 'environment "test" or with framework.test. In "test", clear a cache that an older version of '
+                    . 'the bundle built. Or pass checkLogs: false.',
                     $result['environment'],
                 ));
             }

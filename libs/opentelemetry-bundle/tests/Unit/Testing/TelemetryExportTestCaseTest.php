@@ -312,6 +312,16 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         self::assertStringContainsString('"acceptance"', $message);
     }
 
+    public function testFailsForACommandOfAKernelUnderAnotherEnvironmentName(): void
+    {
+        $message = $this->failureOf(
+            fn() => $this->assertCommandIsExported(environment: ['TEST_APP_ENVIRONMENT' => 'acceptance']),
+        );
+
+        self::assertStringContainsString('did not boot', $message);
+        self::assertStringContainsString('environment "test"', $message);
+    }
+
     public function testFailsForACommandWhoseCachedContainerIsOlderThanTheBundle(): void
     {
         $environment = ['APP_DEBUG' => '0', 'KBC_OTEL_TRACE_CLI' => 'on'];

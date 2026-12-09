@@ -31,8 +31,8 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
 
     private ?int $pausedUntil = null;
 
-    /** Whether the last export failed, where APCu does not share it. */
-    private bool $failed = false;
+    /** When the last export failed, where APCu does not share it. */
+    private ?int $failedAt = null;
 
     /** True while this instance makes the one export that ends a pause shared through APCu. */
     private bool $probing = false;
@@ -121,14 +121,16 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
 
     private function fail(): void
     {
+        $now = ($this->nanoTime)();
+        $previous = $this->failedAt;
         if ($this->isSharedStateAvailable()) {
-            $isFirst = apcu_add(self::SHARED_FAILURE_KEY, true);
-        } else {
-            $isFirst = !$this->failed;
-            $this->failed = true;
+            $previous = apcu_add(self::SHARED_FAILURE_KEY, $now) ? null : apcu_fetch(self::SHARED_FAILURE_KEY);
+            apcu_store(self::SHARED_FAILURE_KEY, $now);
         }
+        $this->failedAt = $now;
 
-        if (!$isFirst) {
+        // two pauses, so that the failed try at the end of a pause is still in the row
+        if (is_int($previous) && $now - $previous < 2 * $this->pauseNanos) {
             $this->pause();
         }
     }
@@ -146,7 +148,7 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
 
     private function resume(): void
     {
-        $this->failed = false;
+        $this->failedAt = null;
         if ($this->isSharedStateAvailable()) {
             apcu_delete(self::SHARED_FAILURE_KEY);
         }

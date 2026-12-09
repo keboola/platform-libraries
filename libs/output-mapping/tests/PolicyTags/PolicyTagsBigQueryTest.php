@@ -105,7 +105,8 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
         ]);
 
         self::assertTrue($this->hasTag('email', $this->tagA), 'The added column "email" is not protected.');
-        self::assertSame(4, $this->getRowsCount());
+        // the incremental load deduplicates on the primary key "id": the second run updates both rows
+        self::assertSame(2, $this->getRowsCount());
     }
 
     #[NeedsEmptyBigqueryOutputBucket]

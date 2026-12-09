@@ -25,7 +25,7 @@ class CollectorOutageTest extends WebServerTestCase
      * @param ApacheServer::MOD_PHP|ApacheServer::FPM $sapi
      */
     #[DataProvider('apacheProvider')]
-    public function testWithApcuOneRequestWaitsForAStalledCollectorAndTheOtherProcessesSkipIt(string $sapi): void
+    public function testWithApcuTwoRequestsWaitForAStalledCollectorAndTheOtherProcessesSkipIt(string $sapi): void
     {
         $collector = new StalledServer();
         $server = $this->serverWithANewProcessPerRequest($sapi, $collector->url());
@@ -44,7 +44,7 @@ class CollectorOutageTest extends WebServerTestCase
             $processes[] = $response['json']['pid'];
         }
         self::assertCount(6, array_unique($processes));
-        self::assertSame(1, $collector->countConnections());
+        self::assertSame(2, $collector->countConnections());
     }
 
     public function testOneRequestTriesTheCollectorAgainAfterThePause(): void
@@ -53,7 +53,8 @@ class CollectorOutageTest extends WebServerTestCase
         $server = $this->serverWithANewProcessPerRequest(ApacheServer::MOD_PHP, $collector->url());
 
         $this->get($server, '/plain.php');
-        self::assertSame(1, $collector->countConnections());
+        $this->get($server, '/plain.php');
+        self::assertSame(2, $collector->countConnections());
 
         sleep(31);
         $this->get($server, '/plain.php');
@@ -96,6 +97,7 @@ class CollectorOutageTest extends WebServerTestCase
 
         $first = $this->get($server, '/plain.php');
         $second = $this->get($server, '/plain.php');
+        $this->get($server, '/plain.php');
 
         self::assertSame(200, $first['status'], $first['body'] . $server->log());
         self::assertGreaterThanOrEqual(self::TIMEOUT_SECONDS, $first['seconds']);
@@ -103,7 +105,7 @@ class CollectorOutageTest extends WebServerTestCase
         self::assertLessThan(self::BOUND_SECONDS, $second['seconds']);
         // the collector answers one request at a time, so wait for it before counting
         sleep(5);
-        self::assertCount(1, $collector->requestPaths());
+        self::assertCount(2, $collector->requestPaths());
         self::assertStringContainsString('Operation timed out after 20', $server->log());
     }
 

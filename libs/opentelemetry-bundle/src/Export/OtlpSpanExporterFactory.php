@@ -18,20 +18,18 @@ class OtlpSpanExporterFactory implements SpanExporterFactoryInterface
 {
     public function create(): SpanExporterInterface
     {
-        // Filtered before redaction, so no time is spent on dropped spans. The breaker is outermost, so a
-        // paused export costs nothing at all.
-        $exporter = new DroppedTraceSpanFilterExporter(new RootClientSpanFilterExporter(
-            new PdoHelperSpanFilterExporter(
-                RedactingSpanExporter::wrap(
-                    (new SpanExporterFactory(new FailFastOtlpTransportFactory()))->create(),
-                ),
-            ),
-        ));
+        $exporter = RedactingSpanExporter::wrap(
+            (new SpanExporterFactory(new FailFastOtlpTransportFactory()))->create(),
+        );
         $settings = ExportSettings::current();
-        if (!$settings->breaker) {
-            return $exporter;
+        if ($settings->breaker) {
+            $exporter = new CircuitBreakingSpanExporter($exporter, $settings->breakerPauseSeconds);
         }
 
-        return new CircuitBreakingSpanExporter($exporter, $settings->breakerPauseSeconds);
+        // Filtered before redaction, so no time is spent on dropped spans. The breaker is inside the filters: a batch
+        // that they do not send must not count as a success.
+        return new DroppedTraceSpanFilterExporter(new RootClientSpanFilterExporter(
+            new PdoHelperSpanFilterExporter($exporter),
+        ));
     }
 }

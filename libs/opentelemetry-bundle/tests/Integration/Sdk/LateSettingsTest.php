@@ -62,8 +62,8 @@ class LateSettingsTest extends TestCase
         ]);
 
         self::assertSame('done', $process->output, $process->errorOutput);
-        // the second export is skipped: the breaker is on
-        self::assertSame(1, $server->countConnections());
+        // the third export is skipped: the breaker is on
+        self::assertSame(2, $server->countConnections());
     }
 
     /**

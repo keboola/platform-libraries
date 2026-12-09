@@ -196,8 +196,8 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | by the package when Composer loads, by the SDK when it builds its providers | `true`: no span is made or exported. The instrumentations still run ([Turn it off](#turn-it-off)). |
 | `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` and `#[UntracedCommand]` decide. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
 | `KBC_OTEL_REDACTION` | `on`, `off`¹, or a list of areas: `url`, `error`, `header`, `sql`, `token`, `process` | `on` | the deployment | once, when Composer loads² | The areas of redaction that are on. `off` exports secrets. An unknown value warns and gives `on` ([redaction](#redaction)). |
-| `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after a failed one ([export breaker](#export-breaker)). |
-| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after a failed one. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 30. |
+| `KBC_OTEL_EXPORT_BREAKER` | boolean¹ | `on` | the deployment | once, when Composer loads² | `off`: every export tries the collector, also after failed ones ([export breaker](#export-breaker)). |
+| `KBC_OTEL_EXPORT_BREAKER_PAUSE` | whole number, 1 to 86400 | `30` | the deployment | once, when Composer loads² | Seconds without export after two failed ones. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 30. |
 | `KBC_OTEL_PDO_DROP_HELPER_SPANS` | boolean¹ | `on` | the deployment | at every export | Drops the successful `PDO::prepare` and `PDOStatement::fetchAll` spans, in the `otlp` exporter only. It has no effect while `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` is false ([record 0023](docs/decisions/0023-drop-successful-pdo-helper-spans.md)). |
 | `OTEL_PROPAGATORS` | list | `tracecontext` (SDK: `tracecontext,baggage`) | the package | when the SDK builds its providers | Leave unset: a value in a deployment template hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)). |
 | `OTEL_TRACES_SAMPLER` | sampler | `always_on` (SDK: `parentbased_always_on`) | the package | the same | Leave unset. |
@@ -207,7 +207,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | number | `2048` (SDK: `512`) | the package | the same | Leave unset. |
 | `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` | exporter | `none` (SDK: `otlp`) | the package | the same | Leave unset. The package handles traces only. |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true`, `false` | `true` (SDK: `false`) | the package | the same | Leave unset. |
-| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | `200` while neither is set (SDK: `10000`) | the package | when the SDK builds its exporter | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | milliseconds | while neither is set, `3000` in the command line and `200` in web servers and RoadRunner workers (SDK: `10000`) | the package | when the SDK builds its exporter | The `otlp` span exporter waits at most this long and makes **no retry**. The retries cannot be changed. Leave both unset, unless a web service needs more time, or a daemon of your own answers clients and needs less. |
 | `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | `http/protobuf`, `http/json` | `http/protobuf` | the deployment | when the SDK builds its exporter | The protocol of the `otlp` exporter. The package wraps the transport that it selects. |
 | `OTEL_TRACES_EXPORTER` | `otlp`, `console`, `none` | `otlp` | a developer | when the SDK builds its exporter | `console` prints the spans on standard output, redacted. |
 | `OTEL_PHP_LOG_DESTINATION` | `default` (PHP `error_log()`), `error_log`, `stderr`, `stdout`, `none` | `default` | a developer | when the first warning is written | Where the warnings of the SDK and of the package go ([Troubleshooting](#troubleshooting)). |
@@ -860,7 +860,8 @@ Unless the environment or php.ini has `OTEL_SDK_DISABLED=true`, it also:
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not, and its own strategy
   `kbc_spankind` (it falls back to `spankind` if that fails);
 - replaces the `otlp` span exporter of the SDK with one that redacts secrets (in the areas of `KBC_OTEL_REDACTION`),
-  makes one attempt of at most 200 ms, and pauses for 30 s after a failed export;
+  makes one attempt of at most 3 s in the command line and 200 ms elsewhere, and pauses for 30 s after two failed
+  exports in a row;
 - makes the `console` and `otlp/stdout` span exporters redact secrets too;
 - ends the spans that are still open when the process ends, with the status ERROR after a fatal error;
 - uses the wall clock for span times in command line processes;
@@ -872,13 +873,14 @@ the unit only at 2048 spans.
 
 ### Export breaker
 
-After an export fails, the package skips every export for a pause of 30 seconds and then lets one export try
-again ([record 0012](docs/decisions/0012-export-at-unit-end-with-circuit-breaker.md)). The spans of the skipped
-exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, each process keeps
-its own, and a collector that does not answer delays one request of each process in 30 s by 200 ms.
+After two exports in a row fail, the package skips every export for a pause of 30 seconds and then lets one export try
+again ([record 0047](docs/decisions/0047-pause-after-two-failed-exports.md)). The spans of the skipped
+exports are dropped. Where APCu is on, the processes of a web server share the pause. Without it, a
+collector that does not answer delays every request of a web server by 200 ms. A RoadRunner or Messenger worker keeps
+its own pause.
 
 - `KBC_OTEL_EXPORT_BREAKER=off` removes the breaker. Every export then tries the collector, and a collector that does
-  not answer costs each unit of work one wait. The transport stays bounded either way: 200 ms, no retries.
+  not answer costs each unit of work one wait. The transport stays bounded either way, with no retries.
 - `KBC_OTEL_EXPORT_BREAKER_PAUSE` is the pause in seconds.
 
 Both are read once, when Composer loads the package, so they work in every run mode, a plain script too
@@ -1091,7 +1093,8 @@ Check in this order:
 2. `OTEL_SDK_DISABLED` is not `true`, and the URL does not match `OTEL_PHP_EXCLUDED_URLS`.
 3. The command has a root span: see `KBC_OTEL_TRACE_CLI` and `console.untraced_commands`. A process that a Composer
    script starts has no SDK, because the SDK does not start while `COMPOSER_DEV_MODE=1`.
-4. The collector answers. After a failed export, the package skips exports for 30 s ([export breaker](#export-breaker)).
+4. The collector answers. After two failed exports, the package skips exports for 30 s
+   ([export breaker](#export-breaker)).
 5. A call that no span surrounds is not made: a `CLIENT` span without a parent, such as a call in a daemon loop or a
    command without a root span. Wrap the work in a span of kind `INTERNAL` or `CONSUMER`
    ([record 0043](docs/decisions/0043-root-client-spans-not-exported.md)).

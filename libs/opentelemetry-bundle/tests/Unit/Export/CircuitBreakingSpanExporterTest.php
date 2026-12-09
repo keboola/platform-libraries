@@ -42,12 +42,12 @@ class CircuitBreakingSpanExporterTest extends TestCase
         self::assertSame(3, $inner->calls);
     }
 
-    public function testSkipsExportsFor30SecondsAfterAFailure(): void
+    public function testSkipsExportsFor30SecondsAfterTwoFailures(): void
     {
-        $inner = new ScriptedSpanExporter([true, false, false, true, true]);
+        $inner = new ScriptedSpanExporter([false, false, false, true, true]);
         $exporter = $this->createBreaker($inner);
 
-        self::assertTrue($exporter->export([])->await());
+        self::assertFalse($exporter->export([])->await());
         self::assertFalse($exporter->export([])->await());
         self::assertSame(2, $inner->calls);
 
@@ -70,9 +70,21 @@ class CircuitBreakingSpanExporterTest extends TestCase
         self::assertSame(5, $inner->calls);
     }
 
+    public function testASuccessBetweenTwoFailuresPreventsThePause(): void
+    {
+        $inner = new ScriptedSpanExporter([false, true, false, true]);
+        $exporter = $this->createBreaker($inner);
+
+        for ($i = 0; $i < 4; $i++) {
+            $exporter->export([])->await();
+        }
+
+        self::assertSame(4, $inner->calls);
+    }
+
     public function testThePauseIsConfigurable(): void
     {
-        $inner = new ScriptedSpanExporter([false, true]);
+        $inner = new ScriptedSpanExporter([false, false, true]);
         $exporter = new CircuitBreakingSpanExporter(
             $inner,
             pauseSeconds: 2,
@@ -80,13 +92,14 @@ class CircuitBreakingSpanExporterTest extends TestCase
         );
 
         self::assertFalse($exporter->export([])->await());
+        self::assertFalse($exporter->export([])->await());
         $this->now = self::SECOND;
         self::assertFalse($exporter->export([])->await());
-        self::assertSame(1, $inner->calls);
+        self::assertSame(2, $inner->calls);
 
         $this->now = 2 * self::SECOND;
         self::assertTrue($exporter->export([])->await());
-        self::assertSame(2, $inner->calls);
+        self::assertSame(3, $inner->calls);
     }
 
     public static function exceptionProvider(): Generator
@@ -96,22 +109,23 @@ class CircuitBreakingSpanExporterTest extends TestCase
     }
 
     #[DataProvider('exceptionProvider')]
-    public function testAnExportEndingWithAnExceptionPauses(bool $throw): void
+    public function testAnExportEndingWithAnExceptionIsAFailure(bool $throw): void
     {
-        $inner = new ScriptedSpanExporter([new RuntimeException('boom')]);
+        $inner = new ScriptedSpanExporter([new RuntimeException('boom'), new RuntimeException('boom')]);
         $inner->throwInsteadOfFailing = $throw;
         $exporter = $this->createBreaker($inner);
 
         self::assertFalse($exporter->export([])->await());
         self::assertFalse($exporter->export([])->await());
-        self::assertSame(1, $inner->calls);
+        self::assertFalse($exporter->export([])->await());
+        self::assertSame(2, $inner->calls);
     }
 
     public function testWithoutApcuAnExporterRemembersItsOwnPause(): void
     {
         $result = PhpProcess::run('breaker', iniSettings: ['apc.enable_cli=0'])->result();
 
-        self::assertSame(['apcu' => false, 'calls' => 1], $result);
+        self::assertSame(['apcu' => false, 'calls' => 4], $result);
     }
 
     public function testShutdownAndForceFlushAreDelegated(): void
@@ -130,7 +144,7 @@ class CircuitBreakingSpanExporterTest extends TestCase
     private function clearSharedPause(): void
     {
         if (function_exists('apcu_enabled') && apcu_enabled()) {
-            apcu_delete(CircuitBreakingSpanExporter::SHARED_STATE_KEY);
+            apcu_clear_cache();
         }
     }
 

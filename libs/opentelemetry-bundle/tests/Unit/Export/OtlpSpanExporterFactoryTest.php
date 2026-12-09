@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Export;
 
-use Keboola\OpenTelemetryBundle\Export\CircuitBreakingSpanExporter;
 use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Sdk\ExportSettings;
 use Keboola\OpenTelemetryBundle\Tests\Support\ArrayLogWriter;
@@ -26,6 +25,7 @@ class OtlpSpanExporterFactoryTest extends TestCase
     {
         parent::setUp();
         $this->clearSharedPause();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_TIMEOUT', '200');
         // the settings are read once, and the tests set them after that
         ExportSettings::reset();
     }
@@ -41,7 +41,7 @@ class OtlpSpanExporterFactoryTest extends TestCase
     private function clearSharedPause(): void
     {
         if (function_exists('apcu_enabled') && apcu_enabled()) {
-            apcu_delete(CircuitBreakingSpanExporter::SHARED_STATE_KEY);
+            apcu_clear_cache();
         }
     }
 
@@ -84,7 +84,43 @@ class OtlpSpanExporterFactoryTest extends TestCase
         self::assertSame([], $collector->requestPaths());
     }
 
-    public function testWaitsOnceForAStalledCollectorAndThenPauses(): void
+    public function testBrokenUtf8DoesNotLoseTheBatch(): void
+    {
+        $collector = new Collector();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $collector->url());
+        $recorder = new SpanRecorder();
+        $recorder->span("name \xC3")->startSpan()
+            ->addEvent("event \xC3")
+            ->setStatus(StatusCode::STATUS_ERROR, "status \xC3")
+            ->end();
+
+        self::assertTrue((new OtlpSpanExporterFactory())->create()->export($recorder->finishedSpans())->await());
+
+        self::assertSame(['name ?'], $collector->spanNames());
+        self::assertStringContainsString('event ?', $collector->payload());
+        self::assertStringContainsString('status ?', $collector->payload());
+    }
+
+    public function testABatchWithNothingToSendIsNoSuccess(): void
+    {
+        $server = new StalledServer();
+        $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
+        Logging::setLogWriter(new ArrayLogWriter());
+        $work = new SpanRecorder();
+        $work->span('work')->startSpan()->end();
+        $poll = new SpanRecorder();
+        $poll->span('GET')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan()->end();
+        $exporter = (new OtlpSpanExporterFactory())->create();
+
+        for ($i = 0; $i < 3; $i++) {
+            self::assertFalse($exporter->export($work->finishedSpans())->await());
+            self::assertTrue($exporter->export($poll->finishedSpans())->await());
+        }
+
+        self::assertSame(2, $server->countConnections());
+    }
+
+    public function testWaitsTwiceForAStalledCollectorAndThenPauses(): void
     {
         $server = new StalledServer();
         $this->setEnvironment('OTEL_EXPORTER_OTLP_ENDPOINT', $server->url());
@@ -95,14 +131,15 @@ class OtlpSpanExporterFactoryTest extends TestCase
 
         $start = hrtime(true);
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
-        $first = (hrtime(true) - $start) / 1_000_000_000;
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
-        $both = (hrtime(true) - $start) / 1_000_000_000;
+        $two = (hrtime(true) - $start) / 1_000_000_000;
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        $three = (hrtime(true) - $start) / 1_000_000_000;
 
-        self::assertGreaterThanOrEqual(0.19, $first);
-        self::assertLessThan(0.45, $first);
-        self::assertLessThan($first + 0.05, $both);
-        self::assertSame(1, $server->countConnections());
+        self::assertGreaterThanOrEqual(0.38, $two);
+        self::assertLessThan(0.9, $two);
+        self::assertLessThan($two + 0.05, $three);
+        self::assertSame(2, $server->countConnections());
     }
 
     public function testWithTheBreakerOffEveryExportWaitsForAStalledCollector(): void
@@ -138,23 +175,23 @@ class OtlpSpanExporterFactoryTest extends TestCase
 
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
-        self::assertSame(1, $server->countConnections());
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        self::assertSame(2, $server->countConnections());
 
         usleep(1_100_000);
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
         self::assertSame(1, $server->countConnections());
     }
 
-    public function testAPauseThatIsTooLongWarnsAndKeepsTheDefault(): void
+    public function testAPauseThatIsTooLongWarns(): void
     {
         $this->setEnvironment('OTEL_PHP_AUTOLOAD_ENABLED', 'true');
         $this->setEnvironment('KBC_OTEL_EXPORT_BREAKER_PAUSE', '10000000000');
         $log = new ArrayLogWriter();
         Logging::setLogWriter($log);
 
-        $exporter = (new OtlpSpanExporterFactory())->create();
+        (new OtlpSpanExporterFactory())->create();
 
-        self::assertInstanceOf(CircuitBreakingSpanExporter::class, $exporter);
         self::assertSame(1, substr_count((string) json_encode($log->records), 'KBC_OTEL_EXPORT_BREAKER_PAUSE'));
     }
 
@@ -171,10 +208,11 @@ class OtlpSpanExporterFactoryTest extends TestCase
         $exporter = (new OtlpSpanExporterFactory())->create();
 
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
+        self::assertFalse($exporter->export($recorder->finishedSpans())->await());
         usleep(300_000);
         self::assertFalse($exporter->export($recorder->finishedSpans())->await());
 
-        self::assertSame(1, $server->countConnections());
+        self::assertSame(2, $server->countConnections());
         self::assertStringContainsString('KBC_OTEL_EXPORT_BREAKER_PAUSE', (string) json_encode($log->records));
     }
 }

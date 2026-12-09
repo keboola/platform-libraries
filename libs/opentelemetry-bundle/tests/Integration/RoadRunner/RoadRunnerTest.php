@@ -187,7 +187,7 @@ class RoadRunnerTest extends TestCase
         );
     }
 
-    public function testAStalledCollectorDelaysOneRequestByTheExportTimeoutAndNoMore(): void
+    public function testAStalledCollectorDelaysTwoRequestsByTheExportTimeoutAndNoMore(): void
     {
         // the timeout of the package
         $roadRunner = $this->roadRunner(['OTEL_EXPORTER_OTLP_TIMEOUT' => null]);
@@ -210,7 +210,7 @@ class RoadRunnerTest extends TestCase
         // the export pauses, so no other request waits
         // without the pause, each of them would wait for an export
         self::assertLessThan(1.5, $following);
-        self::assertCount(2, $this->collector->requestPaths());
+        self::assertSame(2, substr_count($roadRunner->log(), 'Export failure'), $roadRunner->log());
     }
 
     public function testExportsEveryRequestOfAWorkerThatIsReplaced(): void

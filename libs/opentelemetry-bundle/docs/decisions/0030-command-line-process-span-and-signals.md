@@ -42,7 +42,8 @@ Tested with PHP 8.4, sdk 1.18.0 and 1.17.0, and PHP 8.2 for all but the signals.
   process of a container, as in a pod, the signal does not end it: a busy script ran on until `SIGKILL` and exported
   nothing, and a script in `sleep()` woke up early and ended with code 0, as if its work was done.
 - With `SignalExit`, both cases ended with 143 or 130 and exported once, also as the first process of a container.
-  With a collector that does not answer, the end took 200 ms longer.
+  With a collector that does not answer, the end takes up to 3 s longer
+  (record [0047](0047-pause-after-two-failed-exports.md)).
 - The stop signal of a container is the `STOPSIGNAL` of its image, `SIGTERM` when it sets none. The official
   `php:*-apache` and `php:*-fpm` images set `SIGWINCH` and `SIGQUIT`. A script with `SignalExit`, as the first
   process of a container that is stopped with one of them, exported nothing and was killed; one in `sleep()` that got

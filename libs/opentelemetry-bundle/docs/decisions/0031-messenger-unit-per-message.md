@@ -36,7 +36,8 @@ collector.
 Costs:
 
 - An export takes place between two messages. Its time was not measured with a consumer. With a collector that does
-  not answer, a worker waits 200 ms once in 30 s (record [0012](0012-export-at-unit-end-with-circuit-breaker.md)).
+  not answer, a worker waits 3 s twice, then 3 s once in 30 s
+  (record [0047](0047-pause-after-two-failed-exports.md)).
 - An instrumentation that traces how a transport polls, such as PDO for the Doctrine transport (seen in the tests),
   makes spans in every run of an idle worker, each a trace of its own, and they are exported after each run. The
   root client spans, such as the polls of an HTTP transport and the queries of the Doctrine transport, are the

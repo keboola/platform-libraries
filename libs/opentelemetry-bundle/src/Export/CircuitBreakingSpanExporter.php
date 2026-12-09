@@ -12,13 +12,15 @@ use OpenTelemetry\SDK\Trace\SpanExporterInterface;
 use Throwable;
 
 /**
- * Drops spans without calling the wrapped exporter for a pause after an export failed (record 0012).
+ * Drops spans without calling the wrapped exporter for a pause after two exports in a row failed (record 0047).
  *
  * @internal
  */
 class CircuitBreakingSpanExporter implements SpanExporterInterface
 {
     public const SHARED_STATE_KEY = 'keboola.opentelemetry.span_export_paused_until';
+
+    private const SHARED_FAILURE_KEY = 'keboola.opentelemetry.span_export_failed';
 
     public const DEFAULT_PAUSE_SECONDS = 30;
 
@@ -28,6 +30,9 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
     private readonly Closure $nanoTime;
 
     private ?int $pausedUntil = null;
+
+    /** Whether the last export failed, where APCu does not share it. */
+    private bool $failed = false;
 
     /** True while this instance makes the one export that ends a pause shared through APCu. */
     private bool $probing = false;
@@ -59,18 +64,18 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
                     if ($exported) {
                         $this->resume();
                     } else {
-                        $this->pause();
+                        $this->fail();
                     }
 
                     return $exported;
                 })
                 ->catch(function (Throwable $e): bool {
-                    $this->pause();
+                    $this->fail();
 
                     return false;
                 });
         } catch (Throwable) {
-            $this->pause();
+            $this->fail();
 
             return new CompletedFuture(false);
         }
@@ -114,6 +119,20 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
         return !$this->probing;
     }
 
+    private function fail(): void
+    {
+        if ($this->isSharedStateAvailable()) {
+            $isFirst = apcu_add(self::SHARED_FAILURE_KEY, true);
+        } else {
+            $isFirst = !$this->failed;
+            $this->failed = true;
+        }
+
+        if (!$isFirst) {
+            $this->pause();
+        }
+    }
+
     private function pause(): void
     {
         $this->probing = false;
@@ -127,6 +146,10 @@ class CircuitBreakingSpanExporter implements SpanExporterInterface
 
     private function resume(): void
     {
+        $this->failed = false;
+        if ($this->isSharedStateAvailable()) {
+            apcu_delete(self::SHARED_FAILURE_KEY);
+        }
         if (!$this->probing) {
             return;
         }

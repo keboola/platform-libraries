@@ -18,7 +18,7 @@ each, as a way out for one service.
 | `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `kbc_spankind` | two instrumentations of one call give one client span, and no client span without a parent (record [0043](0043-root-client-spans-not-exported.md)); `spankind` when the package cannot register its strategy |
 | `OTEL_BSP_SCHEDULE_DELAY` | `600000` | export at the end of a unit of work, record [0012](0012-export-at-unit-end-with-circuit-breaker.md) |
 | `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `2048` | the same |
-| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | 200 ms, for traces | record 0012 |
+| `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | 3 s in the command line, 200 ms elsewhere, for traces | record [0047](0047-pause-after-two-failed-exports.md) |
 | `OTEL_METRICS_EXPORTER` | `none` | the package handles traces only. The exporters of the SDK wait up to 10 s, retry, and do not redact |
 | `OTEL_LOGS_EXPORTER` | `none` | the same; services write their logs elsewhere |
 | `OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS` | `true` | records [0022](0022-auto-pdo-picked-auto-doctrine-blocked.md) and [0023](0023-drop-successful-pdo-helper-spans.md) |

@@ -77,7 +77,8 @@ class FrankenPhpThreadsTest extends WebServerTestCase
         $first = $this->get($server, '/plain.php');
         self::assertTrue($first['json']['apcu'], $server->log());
         self::assertGreaterThanOrEqual(0.2, $first['seconds']);
-        self::assertSame(1, $collector->countConnections());
+        $this->get($server, '/plain.php');
+        self::assertSame(2, $collector->countConnections());
 
         $threads = $this->requestThreads($server);
 

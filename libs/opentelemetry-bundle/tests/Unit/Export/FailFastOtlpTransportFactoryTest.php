@@ -23,8 +23,20 @@ class FailFastOtlpTransportFactoryTest extends TestCase
     /** The timeout the SDK passes when the environment sets none. */
     private const SDK_DEFAULT_TIMEOUT = 10.0;
 
-    public function testWaits200MillisecondsAndTriesOnceByDefault(): void
+    public function testACommandWaits3SecondsAndTriesOnceByDefault(): void
     {
+        $server = new StalledServer();
+
+        $seconds = $this->exportTo($server, self::SDK_DEFAULT_TIMEOUT);
+
+        self::assertGreaterThanOrEqual(2.99, $seconds);
+        self::assertLessThan(3.5, $seconds);
+        self::assertSame(1, $server->countConnections());
+    }
+
+    public function testAWorkerOfRoadRunnerWaits200MillisecondsByDefault(): void
+    {
+        $this->setEnvironment('RR_MODE', 'http');
         $server = new StalledServer();
 
         $seconds = $this->exportTo($server, self::SDK_DEFAULT_TIMEOUT);
@@ -62,6 +74,7 @@ class FailFastOtlpTransportFactoryTest extends TestCase
     #[DataProvider('clientProvider')]
     public function testTheTimeoutReachesEachClient(DiscoveryInterface $client): void
     {
+        $this->setEnvironment('RR_MODE', 'http');
         Discovery::setDiscoverers([$client]);
         $server = new StalledServer();
 

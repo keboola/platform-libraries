@@ -41,6 +41,10 @@ You need to provide the following environment variables:
 * `BIGQUERY_STORAGE_API_URL` - BigQuery Storage API URL (e.g., `https://connection.keboola.com`)
 * `BIGQUERY_STORAGE_API_TOKEN` - A non-admin token with "Full Access" to Files, Components & Buckets and Trash from a project with BigQuery backend
 
+**Optional (for the policy tag tests in `tests/PolicyTags` only; skipped when not set):**
+* `POLICY_TAGS_STORAGE_API_URL` and `POLICY_TAGS_STORAGE_API_TOKEN` - Storage API URL and a token of a BigQuery project with the policy-tag feature (`bigquery-policy-tags`) and `new-native-types`
+* `POLICY_TAG_A` and `POLICY_TAG_B` - two policy tags of that project's taxonomy which the project can read, in the form Storage returns them in the column definition
+
 ### Available composer commands
 
 **Development commands:**

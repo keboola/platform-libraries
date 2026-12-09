@@ -198,11 +198,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # The test project runs on a stack without an availability guarantee. Its tests therefore run only
+      # when output mapping itself (or this workflow) changed, not for a change of a library it depends on
+      # or of the shared CI files, so an outage of that stack does not turn other libraries' builds red.
+      - name: Detect output-mapping changes
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+            || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            BEFORE=$(git merge-base HEAD origin/main)
+          fi
+          if git diff --quiet "$BEFORE" HEAD -- libs/output-mapping .github/workflows/lib-output-mapping.yml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Policy-tag tests not run: libs/output-mapping did not change since $BEFORE."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Docker Buildx
+        if: steps.changes.outputs.run == 'true'
         uses: docker/setup-buildx-action@v4
       - name: Build image
+        if: steps.changes.outputs.run == 'true'
         run: docker compose build dev-output-mapping
       - name: Run tests
+        if: steps.changes.outputs.run == 'true'
         # the tests are skipped when the secrets are not set; the summary line shows how many ran
         run: docker compose run --rm dev-output-mapping bash -c 'composer install && vendor/bin/phpunit --testsuite policy-tags'
       - name: Show logs on failure

@@ -260,6 +260,14 @@ class TableLoader
             ));
         }
 
+        foreach ($strategy->getDirectGrantSourcesWithPolicyTags() as $source) {
+            $this->logger->warning(sprintf(
+                'Output table "%s" has unload_strategy "direct-grant": output mapping does not write the table ' .
+                'and does not apply its "policy_tags". Set the policy tags through the Storage API.',
+                $source,
+            ));
+        }
+
         return [new DirectGrantMetadataRefreshTask((int) $strategy->getDataStorage()->getWorkspaceId())];
     }
 

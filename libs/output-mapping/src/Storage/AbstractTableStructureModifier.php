@@ -70,4 +70,37 @@ abstract class AbstractTableStructureModifier
         }
         return true;
     }
+
+    /**
+     * The policy tag configured for a column, matched case-insensitively as Storage matches column names.
+     *
+     * @param array<string, string> $policyTags
+     */
+    protected static function findPolicyTag(array $policyTags, string $columnName): ?string
+    {
+        foreach ($policyTags as $taggedColumn => $policyTag) {
+            if (strcasecmp((string) $taggedColumn, $columnName) === 0) {
+                return $policyTag;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Adds the policy tag to the definition of a column being added, so the column is created protected. Storage
+     * accepts a tag as the only attribute of a column of an untyped table, and next to the type of a column of a
+     * typed table. A typed column added by its base type alone cannot carry it here; TablePolicyTagModifier tags
+     * it right after, still before the load.
+     */
+    protected static function withPolicyTag(?array $definition, bool $tableIsTyped, ?string $policyTag): ?array
+    {
+        if ($policyTag === null) {
+            return $definition;
+        }
+        if (!$tableIsTyped || isset($definition['type'])) {
+            $definition = $definition ?? [];
+            $definition['policyTag'] = $policyTag;
+        }
+        return $definition;
+    }
 }

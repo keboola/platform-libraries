@@ -6,11 +6,16 @@ namespace Keboola\OutputMapping\Writer\Table\TableDefinition;
 
 use Keboola\OutputMapping\Writer\Table\TableDefinitionInterface;
 use Keboola\OutputMapping\Writer\Table\TableDefinitionWithLayoutInterface;
+use Keboola\OutputMapping\Writer\Table\TableDefinitionWithPolicyTagsInterface;
 
-class TableDefinition implements TableDefinitionInterface, TableDefinitionWithLayoutInterface
+class TableDefinition implements
+    TableDefinitionInterface,
+    TableDefinitionWithLayoutInterface,
+    TableDefinitionWithPolicyTagsInterface
 {
     use TableDefinitionDescriptionsTrait;
     use TableDefinitionLayoutTrait;
+    use TableDefinitionPolicyTagsTrait;
 
     public function __construct(
         private readonly TableDefinitionColumnFactory $tableDefinitionColumnFactory,
@@ -61,10 +66,10 @@ class TableDefinition implements TableDefinitionInterface, TableDefinitionWithLa
         foreach ($this->columns as $column) {
             $columns[] = $column->toArray();
         }
-        return $this->withLayout($this->withDescriptions([
+        return $this->withLayout($this->withPolicyTags($this->withDescriptions([
             'name' => $this->tableName,
             'primaryKeysNames' => $this->primaryKeysNames,
             'columns' => $columns,
-        ]));
+        ])));
     }
 }

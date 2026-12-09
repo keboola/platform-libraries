@@ -94,4 +94,29 @@ class TableInfo
 
         return $descriptions;
     }
+
+    /**
+     * Policy tags of the columns as Storage reports them in the column definition, keyed by column name. Columns
+     * without a tag are omitted.
+     *
+     * @return array<string, string>
+     */
+    public function getColumnPolicyTags(): array
+    {
+        $columns = $this->tableInfo['definition']['columns'] ?? [];
+        if (!is_array($columns)) {
+            return [];
+        }
+        $policyTags = [];
+        foreach ($columns as $column) {
+            if (!is_array($column) || !isset($column['name'])) {
+                continue;
+            }
+            $policyTag = $column['definition']['policyTag'] ?? null;
+            if (is_string($policyTag) && $policyTag !== '') {
+                $policyTags[(string) $column['name']] = $policyTag;
+            }
+        }
+        return $policyTags;
+    }
 }

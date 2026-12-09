@@ -550,4 +550,47 @@ class TableConfigurationResolverTest extends TestCase
 
         self::assertEquals($expectedConfig, $config);
     }
+
+    public function testPolicyTagsInManifestAreUserError(): void
+    {
+        $configuration = $this->createMock(OutputMappingSettings::class);
+        $configuration->method('getDefaultBucket')->willReturn('in.c-main');
+
+        $source = $this->createMock(MappingFromRawConfigurationAndPhysicalDataWithManifest::class);
+        $source->method('getSourceName')->willReturn('table1');
+
+        $this->expectException(InvalidOutputException::class);
+        $this->expectExceptionMessage(
+            'The manifest of table "table1" contains "policy_tags". Policy tags can only be set in the output ' .
+            'mapping configuration.',
+        );
+
+        (new TableConfigurationResolver($this->logger))->resolveTableConfiguration(
+            $configuration,
+            $source,
+            ['destination' => 'in.c-main.table1', 'policy_tags' => ['email' => 'tag']],
+            ['destination' => 'in.c-main.table1'],
+            new SystemMetadata(['componentId' => 'keboola.test']),
+        );
+    }
+
+    public function testPolicyTagsFromConfigurationArePassedThrough(): void
+    {
+        $configuration = $this->createMock(OutputMappingSettings::class);
+        $configuration->method('getDefaultBucket')->willReturn('in.c-main');
+        $configuration->method('hasTagStagingFilesFeature')->willReturn(false);
+
+        $source = $this->createMock(MappingFromRawConfigurationAndPhysicalDataWithManifest::class);
+        $source->method('getSourceName')->willReturn('table1');
+
+        $config = (new TableConfigurationResolver($this->logger))->resolveTableConfiguration(
+            $configuration,
+            $source,
+            ['destination' => 'in.c-main.table1'],
+            ['destination' => 'in.c-main.table1', 'policy_tags' => ['email' => 'tag']],
+            new SystemMetadata(['componentId' => 'keboola.test']),
+        );
+
+        self::assertSame(['email' => 'tag'], $config['policy_tags']);
+    }
 }

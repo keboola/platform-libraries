@@ -107,7 +107,11 @@ class TableStructureModifier extends AbstractTableStructureModifier
                 $this->client->addTableColumn(
                     $currentTableInfo->getId(),
                     $columnName,
-                    $columnDefinition,
+                    self::withPolicyTag(
+                        $columnDefinition,
+                        $currentTableInfo->isTyped(),
+                        self::findPolicyTag($newTableConfiguration->getPolicyTags(), (string) $columnName),
+                    ),
                     $columnBasetype,
                 );
             }

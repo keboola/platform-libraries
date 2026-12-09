@@ -12,10 +12,18 @@ use Keboola\StorageApi\ClientException;
 
 class TableStructureModifierFromSchema extends AbstractTableStructureModifier
 {
-    public function updateTableStructure(BucketInfo $bucket, TableInfo $table, TableChangesStore $changesStore): void
-    {
+    /**
+     * @param array<string, string> $policyTags policy tags of the mapping keyed by column name; a column added
+     *     here is created with its tag
+     */
+    public function updateTableStructure(
+        BucketInfo $bucket,
+        TableInfo $table,
+        TableChangesStore $changesStore,
+        array $policyTags = [],
+    ): void {
         if ($changesStore->hasMissingColumns()) {
-            $this->addColumns($table, $bucket->backend, $changesStore->getMissingColumns());
+            $this->addColumns($table, $bucket->backend, $changesStore->getMissingColumns(), $policyTags);
         }
 
         if ($changesStore->getPrimaryKey() !== null) {
@@ -39,7 +47,10 @@ class TableStructureModifierFromSchema extends AbstractTableStructureModifier
         }
     }
 
-    private function addColumns(TableInfo $table, string $backend, array $missingColumns): void
+    /**
+     * @param array<string, string> $policyTags
+     */
+    private function addColumns(TableInfo $table, string $backend, array $missingColumns, array $policyTags): void
     {
         $columnsAdded = [];
         foreach ($missingColumns as $missingColumn) {
@@ -52,7 +63,11 @@ class TableStructureModifierFromSchema extends AbstractTableStructureModifier
                 $this->client->addTableColumn(
                     $table->getId(),
                     $requestData['name'],
-                    $table->isTyped() ? $definition : null,
+                    self::withPolicyTag(
+                        $table->isTyped() ? $definition : null,
+                        $table->isTyped(),
+                        self::findPolicyTag($policyTags, (string) $requestData['name']),
+                    ),
                     $table->isTyped() ? $baseType : null,
                 );
                 $columnsAdded[] = $requestData['name'];

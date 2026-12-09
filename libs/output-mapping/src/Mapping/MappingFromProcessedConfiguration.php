@@ -109,6 +109,22 @@ class MappingFromProcessedConfiguration
         );
     }
 
+    /**
+     * BigQuery policy tags to apply to the destination table, keyed by column name. Empty when the mapping
+     * has none.
+     *
+     * @return array<string, string>
+     */
+    public function getPolicyTags(): array
+    {
+        $policyTags = [];
+        foreach ($this->mapping['policy_tags'] ?? [] as $columnName => $policyTag) {
+            // PHP turns a numeric column name ("123") into an integer key.
+            $policyTags[(string) $columnName] = (string) $policyTag;
+        }
+        return $policyTags;
+    }
+
     public function hasColumns(): bool
     {
         return !empty($this->getColumns());

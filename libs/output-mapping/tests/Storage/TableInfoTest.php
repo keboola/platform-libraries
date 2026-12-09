@@ -69,4 +69,23 @@ class TableInfoTest extends TestCase
             (new TableInfo(['id' => 'tableId', 'definition' => ['columns' => []]]))->getLayout(),
         );
     }
+
+    public function testGetColumnPolicyTags(): void
+    {
+        $tableInfo = new TableInfo([
+            'id' => 'tableId',
+            'definition' => [
+                'columns' => [
+                    ['name' => 'id', 'definition' => ['type' => 'INT64']],
+                    ['name' => 'email', 'definition' => ['type' => 'STRING', 'policyTag' => 'tag-email']],
+                    // an untyped column carries a definition with the tag only
+                    ['name' => 'phone', 'definition' => ['policyTag' => 'tag-phone']],
+                    ['name' => 'note'],
+                ],
+            ],
+        ]);
+
+        self::assertSame(['email' => 'tag-email', 'phone' => 'tag-phone'], $tableInfo->getColumnPolicyTags());
+        self::assertSame([], (new TableInfo(['id' => 'tableId']))->getColumnPolicyTags());
+    }
 }

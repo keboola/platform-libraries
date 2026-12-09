@@ -40,7 +40,8 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
                 fwrite(STDERR, 'The environment is ' . $_SERVER['APP_ENV']);
                 exit(1);
             }
-            $kernel = new Keboola\OpenTelemetryBundle\Tests\Support\ExportApp\ExportKernel('test', true);
+            $debug = (bool) $_SERVER['APP_DEBUG'];
+            $kernel = new Keboola\OpenTelemetryBundle\Tests\Support\ExportApp\ExportKernel('test', $debug);
             (new Symfony\Bundle\FrameworkBundle\Console\Application($kernel))->run();
             PHP);
         $this->registerBundles([...self::BUNDLES, KeboolaOpenTelemetryBundle::class]);
@@ -102,8 +103,28 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
         $this->withEnvironment(['KBC_OTEL_TRACE_CLI' => 'on'], function (): void {
             $message = $this->failureOf(fn() => $this->assertCommandIsExported());
 
-            self::assertStringContainsString('KeboolaOpenTelemetryBundle must be in config/bundles.php', $message);
+            self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
         });
+    }
+
+    public static function commandsTracedWithoutTheBundleProvider(): Generator
+    {
+        yield 'the switch in php.ini' => ['ini/trace.ini', 'KBC_OTEL_TRACE_CLI="on"'];
+        yield 'the switch in .env' => ['.env', 'KBC_OTEL_TRACE_CLI=on'];
+    }
+
+    #[DataProvider('commandsTracedWithoutTheBundleProvider')]
+    public function testFailsForACommandThatIsTracedWithoutTheBundle(string $file, string $setting): void
+    {
+        $this->registerBundles(self::BUNDLES);
+        $this->write($file, "APP_ENV=dev\n" . $setting . "\n");
+
+        $message = $this->failureOf(
+            fn() => $this->assertCommandIsExported('about', ['PHP_INI_SCAN_DIR' => ':' . $this->directory . '/ini']),
+        );
+
+        self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
+        self::assertStringContainsString('config/bundles.php', $message);
     }
 
     public function testWhatTheTestsHaveInTheirEnvironmentWinsOverDotEnv(): void
@@ -258,7 +279,6 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
 
         self::assertStringContainsString('is not in the output', $message);
         self::assertStringContainsString('level error of the channel app', $message);
-        self::assertStringContainsString('framework.test', $message);
         self::assertStringContainsString('checkLogs: false', $message);
         $this->assertRequestIsExported(
             ExportKernel::class,
@@ -266,6 +286,80 @@ class TelemetryExportTestCaseTest extends TelemetryExportTestCase
             ['TEST_APP_LOGS' => 'file'],
             checkLogs: false,
         );
+    }
+
+    public function testChecksTheLogsOfAnApplicationWithoutFrameworkTest(): void
+    {
+        $this->assertRequestIsExported(
+            ExportKernel::class,
+            '/health-check',
+            ['TEST_APP_FRAMEWORK_TEST' => 'off'],
+        );
+    }
+
+    public function testChecksTheLogsOfAnEnvironmentWithAnotherNameOnlyWithFrameworkTest(): void
+    {
+        $environment = ['TEST_APP_ENVIRONMENT' => 'acceptance'];
+        $this->assertRequestIsExported(ExportKernel::class, '/health-check', $environment);
+        (new Filesystem())->remove($this->directory . '/var');
+        $environment['TEST_APP_FRAMEWORK_TEST'] = 'off';
+
+        $message = $this->failureOf(
+            fn() => $this->assertRequestIsExported(ExportKernel::class, '/health-check', $environment),
+        );
+
+        self::assertStringContainsString('cannot reach the logger', $message);
+        self::assertStringContainsString('"acceptance"', $message);
+    }
+
+    public function testFailsForACommandWhoseCachedContainerIsOlderThanTheBundle(): void
+    {
+        $environment = ['APP_DEBUG' => '0', 'KBC_OTEL_TRACE_CLI' => 'on'];
+        $this->registerBundles(self::BUNDLES);
+        $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
+        $this->registerBundles([...self::BUNDLES, KeboolaOpenTelemetryBundle::class]);
+
+        $message = $this->failureOf(fn() => $this->assertCommandIsExported('about', $environment));
+
+        self::assertStringContainsString('KeboolaOpenTelemetryBundle did not boot', $message);
+        self::assertStringContainsString('clear the cache', $message);
+    }
+
+    public function testLoadsTheBootstrapFileBeforeTheRequest(): void
+    {
+        // its variables must not reach those of the script that runs the request
+        $this->write('tests/app-bootstrap.php', <<<'PHP'
+            <?php
+            define('EXPORT_APP_BOOTSTRAPPED', $_SERVER['APP_ENV']);
+            $path = $kernelClass = $resultFile = $logMessage = $traceparent = 'overwritten';
+            PHP);
+
+        foreach (['tests/app-bootstrap.php', $this->directory . '/tests/app-bootstrap.php'] as $bootstrap) {
+            $this->assertRequestIsExported(
+                ExportKernel::class,
+                '/health-check',
+                ['TEST_APP_NEEDS_BOOTSTRAP' => 'on'],
+                bootstrap: $bootstrap,
+            );
+        }
+    }
+
+    public function testFailsForABootstrapFileThatDoesNotExist(): void
+    {
+        $message = $this->failureOf(fn() => $this->assertRequestIsExported(
+            ExportKernel::class,
+            '/health-check',
+            bootstrap: 'tests/missing.php',
+        ));
+
+        self::assertStringContainsString('The bootstrap file tests/missing.php does not exist', $message);
+    }
+
+    public function testPassesForACommandOfAnApplicationThatTurnsTheSwitchOn(): void
+    {
+        $this->write('.env', "APP_ENV=dev\nKBC_OTEL_TRACE_CLI=on\n");
+
+        $this->assertCommandIsExported();
     }
 
     public function testSaysThatTheExtensionIsMissing(): void

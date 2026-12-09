@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Keboola\OpenTelemetryBundle\Tests\Unit;
 
 use Generator;
+use Keboola\OpenTelemetryBundle\DependencyInjection\Compiler\ExportTestLoggerPass;
 use Keboola\OpenTelemetryBundle\DependencyInjection\KeboolaOpenTelemetryExtension;
 use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Keboola\OpenTelemetryBundle\Naming\Attr;
 use Keboola\OpenTelemetryBundle\Tests\Support\SetsEnvironment;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Container;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Filesystem\Filesystem;
 
 class KeboolaOpenTelemetryBundleTest extends TestCase
@@ -69,6 +72,40 @@ class KeboolaOpenTelemetryBundleTest extends TestCase
         $bundle->boot();
 
         $this->expectNotToPerformAssertions();
+    }
+
+    public static function noExportCheckProvider(): Generator
+    {
+        yield 'another environment' => ['prod', ''];
+        yield 'a file that cannot be written' => ['test', '/missing'];
+    }
+
+    #[DataProvider('noExportCheckProvider')]
+    public function testBootsAndWritesNoExportCheck(string $environment, string $suffix): void
+    {
+        $file = $this->workDir . '/export-check';
+        touch($file);
+        $this->setEnvironment(KeboolaOpenTelemetryBundle::EXPORT_CHECK_FILE_VARIABLE, $file . $suffix);
+        $container = new Container();
+        $container->setParameter('kernel.environment', $environment);
+        $container->setParameter(KeboolaOpenTelemetryExtension::APP_NAME_PARAMETER, 'my-app');
+        $bundle = new KeboolaOpenTelemetryBundle();
+        $bundle->setContainer($container);
+
+        $bundle->boot();
+
+        self::assertSame('', file_get_contents($file));
+    }
+
+    public function testKeepsTheLoggerPrivateOutsideTheTestEnvironment(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'prod');
+        $container->register('logger', NullLogger::class);
+
+        (new ExportTestLoggerPass())->process($container);
+
+        self::assertFalse($container->has(ExportTestLoggerPass::SERVICE_ID));
     }
 
     public static function buildTimeEnvironmentVariableProvider(): Generator

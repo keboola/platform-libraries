@@ -91,15 +91,21 @@ final class ExcludedRequest
     private static function validPatterns(array $patterns): array
     {
         $valid = [];
+        $hasEmpty = false;
         foreach ($patterns as $pattern) {
             if (!is_string($pattern)) {
                 continue;
             }
-            if (@preg_match(sprintf('|%s|', $pattern), '') === false) {
+            if ($pattern === '') {
+                $hasEmpty = true;
+            } elseif (@preg_match(sprintf('|%s|', $pattern), '') === false) {
                 self::logWarning(sprintf('OTEL_PHP_EXCLUDED_URLS has an invalid regular expression: %s', $pattern));
                 continue;
             }
             $valid[] = $pattern;
+        }
+        if ($hasEmpty) {
+            self::logWarning('An empty entry in OTEL_PHP_EXCLUDED_URLS matches every URL: no request is traced');
         }
 
         return $valid;

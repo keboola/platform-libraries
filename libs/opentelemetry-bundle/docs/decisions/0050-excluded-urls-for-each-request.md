@@ -13,7 +13,8 @@ server span and its children for `/health-check`.
 ## Decision
 
 - While Composer loads the package, and only with `OTEL_PHP_AUTOLOAD_ENABLED` on, it reads `OTEL_PHP_EXCLUDED_URLS`
-  with the parser of the SDK. It drops an entry that is not a valid regular expression, with a warning.
+  with the parser of the SDK. It drops an entry that is not a valid regular expression, with a warning. An empty entry, such as the one that a
+  trailing comma makes, stays, as it does for the SDK: it matches every URI. The package warns about it once.
 - With one entry or more, it hooks `HttpKernelInterface::handle()`. For a main request, the hook matches
   `Request::getRequestUri()` against the entries, the way the SDK does: `preg_match('|<entry>|', $uri)`. The URI
   includes the query string, as `REQUEST_URI` does. The result is kept until the next main request.

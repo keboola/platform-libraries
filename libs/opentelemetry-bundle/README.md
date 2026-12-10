@@ -248,7 +248,8 @@ request line, as some proxies send: Symfony drops scheme and host, `REQUEST_URI`
 - The SDK matches with `preg_match('|<entry>|', $uri)`, so `|` is the delimiter and **an entry cannot contain `|`**:
   no alternation, no `(a|b)`. List two entries instead. The package drops such an entry in a worker and logs a warning.
 - A comma separates entries, so an entry cannot contain one. Spaces around an entry are removed.
-- **No empty entry.** `^/health-check$,` has an empty second entry, which matches every URI.
+- **No empty entry.** `^/health-check$,` has an empty second entry, which matches every URI, as under a web server. In
+  a worker the package logs a warning at start.
 - An entry with a host, such as `^https://example.com/health-check$`, never matches.
 
 | Setting | Matches | Does not match |

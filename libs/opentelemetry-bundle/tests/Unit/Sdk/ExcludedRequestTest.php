@@ -83,6 +83,26 @@ class ExcludedRequestTest extends TestCase
         self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
     }
 
+    public function testAnEmptyEntryExcludesEveryRequestAndWarnsOnce(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/health-check,/next', [
+            'OTEL_PHP_EXCLUDED_URLS' => '^/health-check$,',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame(
+            1,
+            substr_count(
+                $process->errorOutput,
+                'An empty entry in OTEL_PHP_EXCLUDED_URLS matches every URL: no request is traced',
+            ),
+            $process->errorOutput,
+        );
+        self::assertSame([], $collector->spanNames());
+    }
+
     public function testWithoutExcludedUrlsEveryRequestIsTraced(): void
     {
         $collector = new Collector();

@@ -23,7 +23,8 @@ seconds on tracing. The Datadog tracer, which the package replaces, stops at 100
   of its nearest parent that was made.
 - The root gets the number of suppressed spans as the integer attribute `keboola.spans_dropped`. It also counts a
   client span inside a suppressed client span, which the span kind rule would have suppressed without the limit.
-- Spans that start after their root has ended, while its context is still active, stay limited.
+- Spans that start after their root has ended, while its context is still active, stay limited. The count on the
+  root does not grow after the root has ended: the SDK takes no attribute on an ended span.
 - Every span counts, whatever its kind and instrumentation, the spans of the application included, and so do the
   `PDO::prepare` and `fetchAll` spans that the exporter drops later (record
   [0023](0023-drop-successful-pdo-helper-spans.md)).

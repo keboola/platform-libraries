@@ -20,7 +20,7 @@ final class SpanLimitSuppression implements SpanSuppression
 
     public function isSuppressed(ContextInterface $context): bool
     {
-        return $this->inner->isSuppressed($context) || $this->limit->isOverLimit($context);
+        return $this->inner->isSuppressed($context) || !$this->limit->admit($context);
     }
 
     public function suppress(ContextInterface $context): ContextInterface

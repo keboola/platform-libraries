@@ -63,7 +63,7 @@ class ExcludedRequestTest extends TestCase
         ]);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertEqualsCanonicalizing(['work of /next', 'GET'], $collector->spanNames());
+        self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
     }
 
     public function testAnInvalidEntryIsDroppedWithAWarningAndTheOthersStayInForce(): void
@@ -80,7 +80,7 @@ class ExcludedRequestTest extends TestCase
             $process->errorOutput,
         );
         self::assertStringNotContainsString('preg_match', $process->errorOutput);
-        self::assertEqualsCanonicalizing(['work of /next', 'GET'], $collector->spanNames());
+        self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
     }
 
     public function testWithoutExcludedUrlsEveryRequestIsTraced(): void
@@ -90,7 +90,100 @@ class ExcludedRequestTest extends TestCase
         $process = $this->process($collector, '/health-check,/next', ['OTEL_PHP_EXCLUDED_URLS' => '']);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertCount(4, $collector->spans());
+        self::assertCount(6, $collector->spans());
+    }
+
+    public function testAnExcludedRequestThatFailsWithoutTerminateLeavesNothingForTheNextRequest(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/health-check,/next', [
+            'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
+            'TEST_THROW' => '/health-check',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
+    }
+
+    public function testARequestThatFailsWithoutTerminateDoesNotExcludeTheNextOneThatIsExcluded(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/next,/health-check,/other', [
+            'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
+            'TEST_THROW' => '/next',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEqualsCanonicalizing(
+            ['work of /next', 'GET', 'work of /other', 'terminate of /other', 'GET'],
+            $collector->spanNames(),
+        );
+    }
+
+    public function testASubRequestOfAnExcludedRequestMakesNoSpansEither(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/health-check', [
+            'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
+            'TEST_SUB' => '/forwarded',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testASubRequestToAnExcludedUrlDoesNotExcludeItsRequest(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/next', [
+            'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
+            'TEST_SUB' => '/health-check',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('work of sub-request /health-check', $collector->spanNames());
+        self::assertContains('terminate of /next', $collector->spanNames());
+    }
+
+    public function testTheTerminateListenersOfAnExcludedRequestMakeNoSpans(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/health-check', ['OTEL_PHP_EXCLUDED_URLS' => '/health-check$']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame([], $collector->spanNames());
+    }
+
+    public function testTheTerminateListenersOfARequestStayUnderItsServerSpan(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/health-check,/next', ['OTEL_PHP_EXCLUDED_URLS' => '/health-check$']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        $spans = array_column($collector->spans(), null, 'name');
+        self::assertSame($spans['GET']['spanId'], $spans['terminate of /next']['parentSpanId']);
+    }
+
+    public function testACommandLineScriptIsNotChangedByTheSetting(): void
+    {
+        $collector = new Collector();
+
+        $process = PhpProcess::run('span-limit', [
+            'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+            'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
+            'OTEL_PHP_EXCLUDED_URLS' => '.',
+            'TEST_CASE' => 'children',
+            'TEST_CHILDREN' => '2',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertCount(3, $collector->spans());
     }
 
     public function testAnotherSuppressionStrategyWarnsThatExcludedUrlsAreNotApplied(): void
@@ -104,7 +197,7 @@ class ExcludedRequestTest extends TestCase
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         self::assertStringContainsString('excluded URLs', $process->errorOutput);
-        self::assertCount(2, $collector->spans());
+        self::assertCount(3, $collector->spans());
     }
 
     /**

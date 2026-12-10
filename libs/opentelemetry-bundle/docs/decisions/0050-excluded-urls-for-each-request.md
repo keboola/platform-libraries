@@ -13,8 +13,9 @@ server span and its children for `/health-check`.
 ## Decision
 
 - While Composer loads the package, and only with `OTEL_PHP_AUTOLOAD_ENABLED` on, it reads `OTEL_PHP_EXCLUDED_URLS`
-  with the parser of the SDK. It drops an entry that is not a valid regular expression, with a warning. An empty entry, such as the one that a
-  trailing comma makes, stays, as it does for the SDK: it matches every URI. The package warns about it once.
+  with the parser of the SDK. It drops an entry that is not a valid regular expression, with a warning. An empty
+  entry, such as the one that a trailing comma makes, stays, as it does for the SDK: it matches every URI. The package
+  warns about it once.
 - With one entry or more, it hooks `HttpKernelInterface::handle()`. For a main request, the hook matches
   `Request::getRequestUri()` against the entries, the way the SDK does: `preg_match('|<entry>|', $uri)`. The URI
   includes the query string, as `REQUEST_URI` does. The result is kept until the next main request.
@@ -63,6 +64,19 @@ What is not covered:
   made, and the spans under it are not. The kernel of a Symfony application is `Kernel`, which calls it.
 - Spans that start outside a request, such as a worker that runs a Messenger consumer.
 - `AutoRootSpan` of the SDK, which the package does not support (record 0028).
+- `OTEL_PHP_EXCLUDED_REQUEST_HEADERS`: the SDK checks it once, when PHP starts, and never in the command line, so a
+  RoadRunner worker does not apply it. That is as before.
+- A request that fails and is not terminated: the result of that request stays until the next main request, so spans
+  that the runner makes between the two are suppressed after an excluded request.
+- A main request that the application handles inside another request: the result of the last one counts until
+  `terminate()`.
+- Requests that run at the same time in one process, such as fibers: they share the result. RoadRunner serves one
+  request at a time.
+- A request of a caller that sampled it and is excluded: it makes no span, but the context of the caller stays
+  current, so a call that the request makes carries the `traceparent` of the caller.
+- A web server with a request line that has an absolute URI: the SDK matches `REQUEST_URI` with the host, and the
+  package matches the value of Symfony, without it. A request can therefore be excluded by the package that the
+  SDK has set up.
 - The matching is the one of the SDK, so a `|` in an entry breaks the pattern: `a|b` is no alternation here either.
   Such an entry is dropped with a warning.
 

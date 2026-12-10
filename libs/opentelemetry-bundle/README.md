@@ -246,11 +246,12 @@ request line, as some proxies send: Symfony drops scheme and host, `REQUEST_URI`
 - An entry is **not anchored**: `/health-check` matches anywhere in the URI. Write `^` for the start and `$` for the
   end.
 - The SDK matches with `preg_match('|<entry>|', $uri)`, so `|` is the delimiter and **an entry cannot contain `|`**:
-  no alternation, no `(a|b)`. List two entries instead. The package drops such an entry in a worker and logs a warning.
+  no alternation, no `(a|b)`. List two entries instead. `\|` is a literal pipe. The package drops an entry with a
+  bare `|` in a worker and logs a warning.
 - A comma separates entries, so an entry cannot contain one. Spaces around an entry are removed.
 - **No empty entry.** `^/health-check$,` has an empty second entry, which matches every URI, as under a web server. In
   a worker the package logs a warning at start.
-- An entry with a host, such as `^https://example.com/health-check$`, never matches.
+- An entry with a host, such as `^https://example.com/health-check$`, never matches in a worker.
 
 | Setting | Matches | Does not match |
 |---|---|---|
@@ -274,6 +275,9 @@ In php.ini the name is the same, with the value in double quotes:
 ```ini
 OTEL_PHP_EXCLUDED_URLS = "^/health-check$,^/metrics$"
 ```
+
+`OTEL_PHP_EXCLUDED_REQUEST_HEADERS` has no per-request effect in a worker: the SDK reads it once, when PHP starts, and
+never in the command line.
 
 Under Apache, PHP-FPM and FrankenPHP (classic mode) the SDK is not set up for a match. In a worker the SDK stays on,
 and the package makes no span for a match ([RoadRunner](#roadrunner),

@@ -13,7 +13,7 @@ use OpenTelemetry\SDK\Trace\SpanSuppression\SpanSuppressor;
  */
 final class RootClientSuppressor implements SpanSuppressor
 {
-    public function __construct(private readonly SpanSuppressor $inner)
+    public function __construct(private readonly SpanSuppressor $inner, private readonly ?SpanLimit $limit = null)
     {
     }
 
@@ -22,8 +22,11 @@ final class RootClientSuppressor implements SpanSuppressor
      */
     public function resolveSuppression(int $spanKind, array $attributes): SpanSuppression
     {
-        $inner = $this->inner->resolveSuppression($spanKind, $attributes);
+        $suppression = $this->inner->resolveSuppression($spanKind, $attributes);
+        if ($spanKind === SpanKind::KIND_CLIENT) {
+            $suppression = new RootClientSuppression($suppression);
+        }
 
-        return $spanKind === SpanKind::KIND_CLIENT ? new RootClientSuppression($inner) : $inner;
+        return $this->limit === null ? $suppression : new SpanLimitSuppression($suppression, $this->limit);
     }
 }

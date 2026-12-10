@@ -83,7 +83,8 @@ class Bootstrap
         if ($ownStrategy === false) {
             self::logWarning(
                 'OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY is not ' . RootClientSuppressionLoader::NAME
-                . ': client spans without a parent are made, and dropped when they are exported',
+                . ': client spans without a parent are made, and dropped when they are exported, and there is no'
+                . ' span limit',
             );
         }
     }

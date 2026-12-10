@@ -10,7 +10,8 @@ spans of a Messenger message to its sender, and writes the trace ids into the lo
 - [Status](#status)
 - [Installation](#installation)
 - [Requirements](#requirements)
-- [Configuration](#configuration): [Symfony](#symfony-configuration), [environment and php.ini](#environment-and-phpini)
+- [Configuration](#configuration): [Symfony](#symfony-configuration), [environment and php.ini](#environment-and-phpini),
+  [excluded URLs](#excluded-urls)
 - [Run modes](#run-modes) and [units of work](#units-of-work)
 - [Spans of your code](#spans-of-your-code)
 - [HTTP client and database spans](#http-client-and-database-spans)
@@ -232,6 +233,50 @@ still wins over a default of the package, for the names that are read when the S
 `OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` and the deprecated `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
 `OTEL_CONFIG_FILE`. With them, spans can be exported **without redaction**. The package logs a warning while
 `OTEL_PHP_AUTOLOAD_ENABLED` is on.
+
+### Excluded URLs
+
+`OTEL_PHP_EXCLUDED_URLS` lists the requests that need no spans, such as health checks and metrics endpoints. It is a
+comma-separated list of regular expressions. Each entry is matched against the request URI: the path and the query
+string, **without scheme and host**, as the client sent it (not decoded). A web server gives the SDK that value as
+`$_SERVER['REQUEST_URI']`. In a [RoadRunner](#roadrunner) worker the package matches `Request::getRequestUri()` of
+the Symfony request, which is the same value. The two differ only for a request that has an absolute URI in its
+request line, as some proxies send: Symfony drops scheme and host, `REQUEST_URI` keeps them.
+
+- An entry is **not anchored**: `/health-check` matches anywhere in the URI. Write `^` for the start and `$` for the
+  end.
+- The SDK matches with `preg_match('|<entry>|', $uri)`, so `|` is the delimiter and **an entry cannot contain `|`**:
+  no alternation, no `(a|b)`. List two entries instead. The package drops such an entry in a worker and logs a warning.
+- A comma separates entries, so an entry cannot contain one. Spaces around an entry are removed.
+- **No empty entry.** `^/health-check$,` has an empty second entry, which matches every URI.
+- An entry with a host, such as `^https://example.com/health-check$`, never matches.
+
+| Setting | Matches | Does not match |
+|---|---|---|
+| `^/health-check$` | `/health-check` | `/health-check?probe=1`, `/health-check/`, `/v2/health-check` |
+| `^/health-check$,^/metrics$` | `/health-check`, `/metrics` | `/metrics?format=text`, `/metrics/x`, `/other` |
+| `^/internal/` | `/internal/`, `/internal/ping` | `/internal`, `/api/internal/x` |
+| `^/health-check(\?.*)?$` | `/health-check`, `/health-check?probe=1` | `/health-check/`, `/health-check-report` |
+| `/health-check` | `/health-check`, `/v2/health-check-report`, `/api/health-check`, `/x?next=/health-check` | |
+
+The last row is the trap of an entry without anchors. The fourth row is the entry for a probe that may add a query
+string. Do not write it as `^/health-check(\?|$)`: the `|` breaks the entry.
+
+In the environment, quote the value, because the shell reads `$`:
+
+```bash
+export OTEL_PHP_EXCLUDED_URLS='^/health-check$,^/metrics$'
+```
+
+In php.ini the name is the same, with the value in double quotes:
+
+```ini
+OTEL_PHP_EXCLUDED_URLS = "^/health-check$,^/metrics$"
+```
+
+Under Apache, PHP-FPM and FrankenPHP (classic mode) the SDK is not set up for a match. In a worker the SDK stays on,
+and the package makes no span for a match ([RoadRunner](#roadrunner),
+[record 0050](docs/decisions/0050-excluded-urls-for-each-request.md)).
 
 ## Run modes
 

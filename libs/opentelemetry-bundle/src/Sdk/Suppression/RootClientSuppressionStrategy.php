@@ -12,12 +12,14 @@ use OpenTelemetry\SDK\Trace\SpanSuppression\SpanSuppressor;
  */
 final class RootClientSuppressionStrategy implements SpanSuppressionStrategy
 {
-    public function __construct(private readonly SpanSuppressionStrategy $inner)
-    {
+    public function __construct(
+        private readonly SpanSuppressionStrategy $inner,
+        private readonly ?SpanLimit $limit = null,
+    ) {
     }
 
     public function getSuppressor(string $name, ?string $version, ?string $schemaUrl): SpanSuppressor
     {
-        return new RootClientSuppressor($this->inner->getSuppressor($name, $version, $schemaUrl));
+        return new RootClientSuppressor($this->inner->getSuppressor($name, $version, $schemaUrl), $this->limit);
     }
 }

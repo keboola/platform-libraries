@@ -249,8 +249,9 @@ request line, as some proxies send: Symfony drops scheme and host, `REQUEST_URI`
   no alternation, no `(a|b)`. List two entries instead. `\|` is a literal pipe. The package drops an entry with a
   bare `|` in a worker and logs a warning.
 - A comma separates entries, so an entry cannot contain one. Spaces around an entry are removed.
-- **No empty entry.** `^/health-check$,` has an empty second entry, which matches every URI, as under a web server. In
-  a worker the package logs a warning at start.
+- **No empty entry.** `^/health-check$,` has an empty second entry. A web server takes it as a match for every URI, so
+  no request is traced. A worker ignores an empty entry and logs a warning at start, so a trailing comma does not turn
+  off all traces there. Remove the comma.
 - An entry with a host, such as `^https://example.com/health-check$`, never matches in a worker.
 
 | Setting | Matches | Does not match |

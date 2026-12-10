@@ -99,14 +99,19 @@ final class ExcludedRequest
             }
             if ($pattern === '') {
                 $hasEmpty = true;
-            } elseif (@preg_match(sprintf('|%s|', $pattern), '') === false) {
+                continue;
+            }
+            if (@preg_match(sprintf('|%s|', $pattern), '') === false) {
                 self::logWarning(sprintf('OTEL_PHP_EXCLUDED_URLS has an invalid regular expression: %s', $pattern));
                 continue;
             }
             $valid[] = $pattern;
         }
         if ($hasEmpty) {
-            self::logWarning('An empty entry in OTEL_PHP_EXCLUDED_URLS matches every URL: no request is traced');
+            self::logWarning(
+                'An empty entry in OTEL_PHP_EXCLUDED_URLS is ignored in a worker. A web server takes it as a match'
+                . ' for every URL, so no request is traced there',
+            );
         }
 
         return $valid;

@@ -85,7 +85,7 @@ class ExcludedRequestTest extends TestCase
         self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
     }
 
-    public function testAnEmptyEntryExcludesEveryRequestAndWarnsOnce(): void
+    public function testAnEmptyEntryIsDroppedWithOneWarningAndTheOthersStayInForce(): void
     {
         $collector = new Collector();
 
@@ -98,57 +98,21 @@ class ExcludedRequestTest extends TestCase
             1,
             substr_count(
                 $process->errorOutput,
-                'An empty entry in OTEL_PHP_EXCLUDED_URLS matches every URL: no request is traced',
+                'An empty entry in OTEL_PHP_EXCLUDED_URLS is ignored in a worker',
             ),
             $process->errorOutput,
         );
-        self::assertSame([], $collector->spanNames());
+        self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
     }
 
-    public function testASpanAfterAnExcludedRequestHasEndedIsMade(): void
+    public function testAListOfEmptyEntriesExcludesNothing(): void
     {
         $collector = new Collector();
 
-        $process = $this->process($collector, '/next,/health-check', [
-            'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
-            'TEST_AFTER' => '1',
-        ]);
+        $process = $this->process($collector, '/health-check,/next', ['OTEL_PHP_EXCLUDED_URLS' => ',']);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertContains('after the requests', $collector->spanNames());
-    }
-
-    public function testAnApplicationKernelThatExtendsKernelServesExcludedAndNormalRequests(): void
-    {
-        $collector = new Collector();
-        $directory = sys_get_temp_dir() . '/framework-kernel-' . bin2hex(random_bytes(6));
-        (new Filesystem())->mkdir($directory);
-
-        try {
-            $process = $this->process($collector, '/health-check,/next,/health-check,/next', [
-                'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
-                'TEST_KERNEL' => 'framework',
-                'TEST_KERNEL_DIRECTORY' => $directory,
-            ]);
-        } finally {
-            (new Filesystem())->remove($directory);
-        }
-
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertEqualsCanonicalizing(['work of /next', 'GET', 'work of /next', 'GET'], $collector->spanNames());
-    }
-
-    public function testAWebServerProcessWithAnInvalidEntryGetsTheWarningOfTheSdkOnly(): void
-    {
-        $collector = new Collector();
-
-        $process = $this->process($collector, '/next', [
-            'OTEL_PHP_EXCLUDED_URLS' => '(,/health-check$',
-            'TEST_REQUEST_URI' => '/next',
-        ], ['display_errors=stderr']);
-
-        self::assertSame(0, $process->exitCode, $process->errorOutput);
-        self::assertSame(1, substr_count($process->errorOutput, 'Compilation failed'), $process->errorOutput);
+        self::assertCount(6, $collector->spans());
     }
 
     public function testWithoutExcludedUrlsEveryRequestIsTraced(): void

@@ -23,9 +23,10 @@ class TableCreator
                 $tableDefinition->getRequestData(),
             );
         } catch (ClientException $e) {
-            if ($e->getCode() < 400 || $e->getCode() >= 500) {
-                // A Storage outage, a Data Catalog that did not answer (502) and a connection error stay a
-                // retryable application error, as in AbstractLoadTableTask::start().
+            if ($e->getCode() >= 500) {
+                // A Storage server error, such as a Data Catalog that did not answer (502), stays a retryable
+                // application error. A failed create job comes without an HTTP status (code 0) and is a user
+                // error, as in AbstractLoadTableTask::start().
                 throw $e;
             }
             throw new InvalidOutputException(

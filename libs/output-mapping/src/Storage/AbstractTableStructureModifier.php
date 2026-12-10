@@ -131,11 +131,12 @@ abstract class AbstractTableStructureModifier
     }
 
     /**
-     * Only a 4xx is the caller's fault. A Storage outage, a Data Catalog that did not answer (502) and a connection
-     * error (no HTTP status, code 0) stay a retryable application error.
+     * A Storage server error (5xx), such as a Data Catalog that did not answer (502), stays a retryable application
+     * error. Anything else is the caller's fault, including a failed Storage job, which the client reports without
+     * an HTTP status (code 0) - the same rule as AbstractLoadTableTask::start().
      */
     protected static function isUserError(ClientException $e): bool
     {
-        return $e->getCode() >= 400 && $e->getCode() < 500;
+        return $e->getCode() < 500;
     }
 }

@@ -130,6 +130,25 @@ class TablePolicyTagModifierTest extends TestCase
         }
     }
 
+    public function testFailedStorageJobIsUserError(): void
+    {
+        $client = $this->createMock(Client::class);
+        // the client reports a failed asynchronous job without an HTTP status
+        $client->method('updateTableDefinition')->willThrowException(
+            new ClientException('Applying the policy tags failed.', null, null, 'storage.policyTags.assignmentFailed'),
+        );
+
+        $this->expectException(InvalidOutputException::class);
+        $this->expectExceptionMessage(
+            'Cannot set policy tags of table "out.c-main.customers": Applying the policy tags failed.',
+        );
+
+        $this->createModifier($client)->updatePolicyTags(
+            $this->createTableInfo(['email' => null]),
+            ['email' => self::TAG_A],
+        );
+    }
+
     public function testStorageServerErrorStaysApplicationError(): void
     {
         $client = $this->createMock(Client::class);

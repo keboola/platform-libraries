@@ -86,9 +86,10 @@ class TablePolicyTagModifier
                 ['columns' => $columnUpdates],
             );
         } catch (ClientException $e) {
-            if ($e->getCode() < 400 || $e->getCode() >= 500) {
-                // A Storage outage, a Data Catalog that did not answer (502) and a connection error stay
-                // a retryable application error.
+            if ($e->getCode() >= 500) {
+                // A Storage server error, such as a Data Catalog that did not answer (502), stays a retryable
+                // application error. The update runs as a Storage job, whose failure comes without an HTTP status
+                // (code 0) and is a user error, as in AbstractLoadTableTask::start().
                 throw $e;
             }
             throw new InvalidOutputException(

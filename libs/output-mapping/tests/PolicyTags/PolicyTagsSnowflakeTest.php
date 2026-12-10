@@ -19,7 +19,10 @@ class PolicyTagsSnowflakeTest extends AbstractTestCase
     private const SOURCE = 'policyTags.csv';
     private const TABLE_NAME = 'policyTags';
     private const TAG = 'projects/test-project/locations/us/taxonomies/1/policyTags/1';
-    private const REFUSAL = 'Policy tags cannot be assigned';
+    // Storage refuses the tag either in the policy-tag gate ("Policy tags cannot be assigned ...") or, on create
+    // from a definition, already in the request validation ("columns[0][definition][policyTag]: This field was not
+    // expected."). Both are refusals: the job fails and no table is created.
+    private const REFUSAL_PATTERN = '/Policy tags cannot be assigned|\\[definition\\]\\[policyTag\\]/';
 
     #[NeedsEmptyOutputBucket]
     public function testTagOnCreateFromDefinitionIsRefused(): void
@@ -62,7 +65,7 @@ class PolicyTagsSnowflakeTest extends AbstractTestCase
             )->waitForAll();
             self::fail('Storage must refuse a policy tag on a Snowflake bucket.');
         } catch (InvalidOutputException $e) {
-            self::assertStringContainsString(self::REFUSAL, $e->getMessage());
+            self::assertMatchesRegularExpression(self::REFUSAL_PATTERN, $e->getMessage());
         }
 
         self::assertFalse($this->clientWrapper->getTableAndFileStorageClient()->tableExists($this->getTableId()));

@@ -60,21 +60,27 @@ class TableStructureModifierFromSchema extends AbstractTableStructureModifier
             $definition = $requestData['definition'] ?? null;
             $baseType = $requestData['basetype'] ?? null;
             try {
+                [$definition, $baseType] = self::withPolicyTag(
+                    $table->isTyped() ? $definition : null,
+                    $table->isTyped() ? $baseType : null,
+                    $table->isTyped(),
+                    $backend,
+                    self::findPolicyTag($policyTags, (string) $requestData['name']),
+                );
                 $this->client->addTableColumn(
                     $table->getId(),
                     $requestData['name'],
-                    self::withPolicyTag(
-                        $table->isTyped() ? $definition : null,
-                        $table->isTyped(),
-                        self::findPolicyTag($policyTags, (string) $requestData['name']),
-                    ),
-                    $table->isTyped() ? $baseType : null,
+                    $definition,
+                    $baseType,
                 );
                 $columnsAdded[] = $requestData['name'];
             } catch (ClientException $e) {
                 // remove added columns
                 foreach ($columnsAdded as $item) {
                     $this->client->deleteTableColumn($table->getId(), $item);
+                }
+                if (!self::isUserError($e)) {
+                    throw $e;
                 }
                 throw new InvalidOutputException($e->getMessage(), $e->getCode(), $e);
             }

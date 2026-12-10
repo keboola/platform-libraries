@@ -55,6 +55,22 @@ class TableLoader
         // start cannot prevent it.
         $tasks = $this->createDirectGrantMetadataRefreshTasks($strategy);
 
+        if (!$configuration->isFailedJob()
+            && $strategy instanceof SqlWorkspaceTableStrategy
+            && $strategy->getDirectGrantSourcesWithPolicyTags() !== []
+        ) {
+            // The component writes a direct-grant table itself, so output mapping cannot tag it before its rows
+            // exist. A tag that is not applied must never end in a green job. Failing here, before any table is
+            // touched, makes the runner retry the output mapping as a failed job, which still refreshes the
+            // metadata of the direct-grant tables.
+            throw new InvalidOutputException(sprintf(
+                'Output table(s) "%s" have unload_strategy "direct-grant" and "policy_tags". The component writes ' .
+                'these tables itself, so output mapping cannot apply the policy tags before the rows are written. ' .
+                'Remove "policy_tags" from these tables and set the policy tags through the Storage API.',
+                implode('", "', $strategy->getDirectGrantSourcesWithPolicyTags()),
+            ));
+        }
+
         try {
             $combinedSources = $this->getCombinedSources($strategy, $configuration);
 
@@ -261,6 +277,7 @@ class TableLoader
         }
 
         foreach ($strategy->getDirectGrantSourcesWithPolicyTags() as $source) {
+            // Reached by a failed job and by the refresh alone; a succeeded job fails on this in uploadTables().
             $this->logger->warning(sprintf(
                 'Output table "%s" has unload_strategy "direct-grant": output mapping does not write the table ' .
                 'and does not apply its "policy_tags". Set the policy tags through the Storage API.',

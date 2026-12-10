@@ -33,6 +33,9 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
     private const SOURCE = 'policyTags.csv';
     private const TABLE_NAME = 'policyTags';
 
+    // well-formed, but outside the taxonomy configured for any backend
+    private const TAG_OUTSIDE_TAXONOMY = 'projects/outside-taxonomy/locations/us/taxonomies/1/policyTags/1';
+
     private string $tagA;
     private string $tagB;
 
@@ -182,6 +185,111 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
         self::assertSame(2, $this->getRowsCount());
     }
 
+    #[NeedsEmptyBigqueryOutputBucket]
+    public function testTagOutsideTheTaxonomyFailsTheCreate(): void
+    {
+        $this->writeCsv(withEmail: true);
+
+        try {
+            $this->runOutputMapping([
+                'source' => self::SOURCE,
+                'destination' => $this->getTableId(),
+                'schema' => $this->getSchema(withEmail: true),
+                'policy_tags' => ['email' => self::TAG_OUTSIDE_TAXONOMY],
+            ]);
+            self::fail('A tag Storage refuses must fail the output mapping.');
+        } catch (InvalidOutputException $e) {
+            self::assertStringContainsString(
+                sprintf('Cannot create table "%s" definition in Storage API', self::TABLE_NAME),
+                $e->getMessage(),
+            );
+        }
+
+        // nothing was created, so nothing was loaded
+        self::assertFalse($this->clientWrapper->getTableAndFileStorageClient()->tableExists($this->getTableId()));
+    }
+
+    #[NeedsEmptyBigqueryOutputBucket]
+    public function testTagOutsideTheTaxonomyFailsBeforeLoadingAnExistingTable(): void
+    {
+        $this->writeCsv(withEmail: true);
+        $this->runOutputMapping([
+            'source' => self::SOURCE,
+            'destination' => $this->getTableId(),
+            'schema' => $this->getSchema(withEmail: true),
+        ]);
+
+        try {
+            $this->runOutputMapping([
+                'source' => self::SOURCE,
+                'destination' => $this->getTableId(),
+                'schema' => $this->getSchema(withEmail: true),
+                'incremental' => true,
+                'policy_tags' => ['email' => self::TAG_OUTSIDE_TAXONOMY],
+            ]);
+            self::fail('A tag Storage refuses must fail the output mapping.');
+        } catch (InvalidOutputException $e) {
+            self::assertStringContainsString(
+                sprintf('Cannot set policy tags of table "%s"', $this->getTableId()),
+                $e->getMessage(),
+            );
+        }
+
+        self::assertNull($this->getTag('email'));
+        self::assertSame(2, $this->getRowsCount());
+    }
+
+    /**
+     * A typed column declared by its base type alone is added with the definition Storage derives from the base
+     * type, so it carries the tag from the start. Its definition must be the one an untagged add produces.
+     */
+    #[NeedsEmptyBigqueryOutputBucket]
+    public function testColumnAddedByBaseTypeGetsTheSameTypeAndTheTag(): void
+    {
+        $untaggedTableId = $this->emptyBigqueryOutputBucketId . '.policyTagsUntagged';
+        foreach ([$untaggedTableId, $this->getTableId()] as $tableId) {
+            $this->writeCsv(withEmail: false);
+            $this->runOutputMapping([
+                'source' => self::SOURCE,
+                'destination' => $tableId,
+                'schema' => $this->getSchema(withEmail: false),
+            ]);
+        }
+
+        $schemaWithScore = $this->getSchema(withEmail: false);
+        $schemaWithScore[] = ['name' => 'score', 'data_type' => ['base' => ['type' => BaseType::INTEGER]]];
+        file_put_contents(
+            $this->temp->getTmpFolder() . '/upload/' . self::SOURCE,
+            "\"3\",\"carol\",\"7\"\n",
+        );
+        $this->runOutputMapping([
+            'source' => self::SOURCE,
+            'destination' => $untaggedTableId,
+            'schema' => $schemaWithScore,
+            'incremental' => true,
+        ]);
+        $this->runOutputMapping([
+            'source' => self::SOURCE,
+            'destination' => $this->getTableId(),
+            'schema' => $schemaWithScore,
+            'incremental' => true,
+            'policy_tags' => ['score' => $this->tagA],
+        ]);
+
+        self::assertTrue($this->hasTag('score', $this->tagA), 'The added column "score" is not protected.');
+        $tagged = $this->getColumnDefinition($this->getTableId(), 'score');
+        $untagged = $this->getColumnDefinition($untaggedTableId, 'score');
+        unset($tagged['policyTag'], $tagged['policyTagDisplayName']);
+        foreach (['type', 'length', 'nullable', 'default'] as $attribute) {
+            self::assertSame(
+                $untagged[$attribute] ?? null,
+                $tagged[$attribute] ?? null,
+                sprintf('The tagged column differs from the untagged one in "%s".', $attribute),
+            );
+        }
+        self::assertSame(3, $this->getRowsCount());
+    }
+
     protected function initClient(?string $branchId = null): void
     {
         $clientOptions = (new ClientOptions())
@@ -298,6 +406,17 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
     private function hasTag(string $columnName, string $expectedTag): bool
     {
         return $this->getTag($columnName) === $expectedTag;
+    }
+
+    private function getColumnDefinition(string $tableId, string $columnName): array
+    {
+        $table = $this->clientWrapper->getTableAndFileStorageClient()->getTable($tableId);
+        foreach ($table['definition']['columns'] ?? [] as $column) {
+            if (strcasecmp((string) $column['name'], $columnName) === 0) {
+                return $column['definition'] ?? [];
+            }
+        }
+        self::fail(sprintf('The table has no column "%s".', $columnName));
     }
 
     private function getRowsCount(): int

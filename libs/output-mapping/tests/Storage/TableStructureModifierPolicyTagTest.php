@@ -12,36 +12,48 @@ class TableStructureModifierPolicyTagTest extends TestCase
 {
     private const TAG = 'projects/test-project/locations/eu/taxonomies/1/policyTags/11';
 
-    public function provideDefinitions(): Generator
+    public function provideRequests(): Generator
     {
-        yield 'untyped table, no definition' => [null, false, self::TAG, ['policyTag' => self::TAG]];
+        yield 'untyped table, no definition' => [
+            [null, null, false, 'bigquery', self::TAG],
+            [['policyTag' => self::TAG], null],
+        ];
         yield 'untyped table, description only' => [
-            ['description' => 'desc'],
-            false,
-            self::TAG,
-            ['description' => 'desc', 'policyTag' => self::TAG],
+            [['description' => 'desc'], null, false, 'bigquery', self::TAG],
+            [['description' => 'desc', 'policyTag' => self::TAG], null],
         ];
         yield 'typed table, typed definition' => [
-            ['type' => 'STRING', 'nullable' => true],
-            true,
-            self::TAG,
-            ['type' => 'STRING', 'nullable' => true, 'policyTag' => self::TAG],
+            [['type' => 'STRING', 'nullable' => true], null, true, 'bigquery', self::TAG],
+            [['type' => 'STRING', 'nullable' => true, 'policyTag' => self::TAG], null],
         ];
-        // a column added by its base type alone cannot carry the tag; TablePolicyTagModifier sets it before the load
-        yield 'typed table, base type only' => [null, true, self::TAG, null];
-        yield 'no tag' => [['type' => 'STRING'], true, null, ['type' => 'STRING']];
+        // the definition Storage derives from a base type on BigQuery: native type, nullable, no length or default
+        yield 'typed BigQuery table, base type only' => [
+            [null, 'STRING', true, 'bigquery', self::TAG],
+            [['type' => 'STRING', 'nullable' => true, 'policyTag' => self::TAG], null],
+        ];
+        yield 'typed BigQuery table, integer base type' => [
+            [null, 'INTEGER', true, 'bigquery', self::TAG],
+            [['type' => 'INT64', 'nullable' => true, 'policyTag' => self::TAG], null],
+        ];
+        // Storage refuses a tag on another backend; the request stays as it was
+        yield 'typed Snowflake table, base type only' => [
+            [null, 'STRING', true, 'snowflake', self::TAG],
+            [null, 'STRING'],
+        ];
+        yield 'no tag' => [
+            [null, 'STRING', true, 'bigquery', null],
+            [null, 'STRING'],
+        ];
     }
 
     /**
-     * @dataProvider provideDefinitions
+     * @dataProvider provideRequests
+     * @param array{?array, ?string, bool, string, ?string} $arguments
+     * @param array{?array, ?string} $expected
      */
-    public function testWithPolicyTag(
-        ?array $definition,
-        bool $tableIsTyped,
-        ?string $policyTag,
-        ?array $expected,
-    ): void {
-        self::assertSame($expected, ModifierProbe::probeWithPolicyTag($definition, $tableIsTyped, $policyTag));
+    public function testWithPolicyTag(array $arguments, array $expected): void
+    {
+        self::assertSame($expected, ModifierProbe::probeWithPolicyTag(...$arguments));
     }
 
     public function testFindPolicyTagIsCaseInsensitive(): void
@@ -54,9 +66,17 @@ class TableStructureModifierPolicyTagTest extends TestCase
 // phpcs:ignore PSR1.Classes.ClassDeclaration.MultipleClasses
 abstract class ModifierProbe extends AbstractTableStructureModifier
 {
-    public static function probeWithPolicyTag(?array $definition, bool $tableIsTyped, ?string $policyTag): ?array
-    {
-        return self::withPolicyTag($definition, $tableIsTyped, $policyTag);
+    /**
+     * @return array{0: ?array, 1: ?string}
+     */
+    public static function probeWithPolicyTag(
+        ?array $definition,
+        ?string $basetype,
+        bool $tableIsTyped,
+        string $backend,
+        ?string $policyTag,
+    ): array {
+        return self::withPolicyTag($definition, $basetype, $tableIsTyped, $backend, $policyTag);
     }
 
     /**

@@ -37,14 +37,20 @@ class TablePolicyTagModifier
         $currentTags = array_change_key_case($tableInfo->getColumnPolicyTags(), CASE_LOWER);
         $columnUpdates = [];
         $unknownColumns = [];
+        /** @var array<string, array{string, string}> $replacedTags previous and new tag of each replaced tag */
+        $replacedTags = [];
         foreach ($policyTags as $configuredColumn => $policyTag) {
             $columnName = self::findColumn($tableInfo->getColumns(), (string) $configuredColumn);
             if ($columnName === null) {
                 $unknownColumns[] = (string) $configuredColumn;
                 continue;
             }
-            if (($currentTags[strtolower($columnName)] ?? null) === $policyTag) {
+            $currentTag = $currentTags[strtolower($columnName)] ?? null;
+            if ($currentTag === $policyTag) {
                 continue;
+            }
+            if ($currentTag !== null && PolicyTagKey::of($currentTag) !== PolicyTagKey::of($policyTag)) {
+                $replacedTags[$columnName] = [$currentTag, $policyTag];
             }
             $columnUpdates[] = [
                 'name' => $columnName,
@@ -94,6 +100,18 @@ class TablePolicyTagModifier
                 $e->getCode(),
                 $e,
             );
+        }
+
+        foreach ($replacedTags as $columnName => [$previousTag, $newTag]) {
+            // Replacing a tag can lower the protection someone set through Storage or BigQuery, so it is visible in
+            // the job events, not only in Storage's own event.
+            $this->logger->warning(sprintf(
+                'Replaced the policy tag of column "%s" of table "%s": "%s" is now "%s".',
+                $columnName,
+                $tableInfo->getId(),
+                $previousTag,
+                $newTag,
+            ));
         }
     }
 

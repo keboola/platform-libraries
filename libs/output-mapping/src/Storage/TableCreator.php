@@ -23,6 +23,11 @@ class TableCreator
                 $tableDefinition->getRequestData(),
             );
         } catch (ClientException $e) {
+            if ($e->getCode() < 400 || $e->getCode() >= 500) {
+                // A Storage outage, a Data Catalog that did not answer (502) and a connection error stay a
+                // retryable application error, as in AbstractLoadTableTask::start().
+                throw $e;
+            }
             throw new InvalidOutputException(
                 sprintf(
                     'Cannot create table "%s" definition in Storage API: %s %s',

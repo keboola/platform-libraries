@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 // The kernel of the application that RoadRunner serves, as a factory.
 
+use Keboola\OpenTelemetryBundle\Tests\Support\Service\OuterKernel;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Command;
 use Keboola\OpenTelemetryBundle\Tests\Support\Traced\Step;
 use Keboola\OpenTelemetryBundle\Tracing\Spans;
@@ -20,7 +21,7 @@ use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\KernelEvents;
 
-return static function (): HttpKernel {
+return static function (): OuterKernel {
     // while the application starts, as a service registers it
     Spans::traceMethod(
         Step::class,
@@ -97,5 +98,5 @@ return static function (): HttpKernel {
         }
     });
 
-    return new HttpKernel($dispatcher, new ControllerResolver(), new RequestStack());
+    return new OuterKernel(new HttpKernel($dispatcher, new ControllerResolver(), new RequestStack()));
 };

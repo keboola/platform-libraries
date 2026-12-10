@@ -22,7 +22,7 @@ final class RootClientSuppressor implements SpanSuppressor
      */
     public function resolveSuppression(int $spanKind, array $attributes): SpanSuppression
     {
-        $suppression = $this->inner->resolveSuppression($spanKind, $attributes);
+        $suppression = new ExcludedRequestSuppression($this->inner->resolveSuppression($spanKind, $attributes));
         if ($spanKind === SpanKind::KIND_CLIENT) {
             $suppression = new RootClientSuppression($suppression);
         }

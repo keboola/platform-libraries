@@ -10,6 +10,7 @@ use Keboola\OpenTelemetryBundle\Export\OtlpSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Export\OtlpStdoutSpanExporterFactory;
 use Keboola\OpenTelemetryBundle\Messenger\ConsumeSpanAttributes;
 use Keboola\OpenTelemetryBundle\RoadRunner\WorkerLoopHook;
+use Keboola\OpenTelemetryBundle\Sdk\Suppression\ExcludedRequest;
 use Keboola\OpenTelemetryBundle\Sdk\Suppression\RootClientSuppressionLoader;
 use Keboola\OpenTelemetryBundle\Tracing\WithSpanHooks;
 use Nevay\SPI\ServiceLoader;
@@ -74,6 +75,9 @@ class Bootstrap
         WithSpanHooks::register();
         ConsumeSpanAttributes::register();
         ConsoleRunSpan::register();
+        if (self::isAutoloadOn()) {
+            ExcludedRequest::register();
+        }
 
         if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {
             Clock::setDefault(new WallClock());
@@ -83,8 +87,8 @@ class Bootstrap
         if ($ownStrategy === false) {
             self::logWarning(
                 'OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY is not ' . RootClientSuppressionLoader::NAME
-                . ': client spans without a parent are made, and dropped when they are exported, and there is no'
-                . ' span limit',
+                . ': client spans without a parent are made, and dropped when they are exported, there is no'
+                . ' span limit, and excluded URLs are not applied to each request of a worker',
             );
         }
     }

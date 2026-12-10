@@ -10,7 +10,8 @@ spans of a Messenger message to its sender, and writes the trace ids into the lo
 - [Status](#status)
 - [Installation](#installation)
 - [Requirements](#requirements)
-- [Configuration](#configuration): [Symfony](#symfony-configuration), [environment and php.ini](#environment-and-phpini)
+- [Configuration](#configuration): [Symfony](#symfony-configuration), [environment and php.ini](#environment-and-phpini),
+  [excluded URLs](#excluded-urls)
 - [Run modes](#run-modes) and [units of work](#units-of-work)
 - [Spans of your code](#spans-of-your-code)
 - [HTTP client and database spans](#http-client-and-database-spans)
@@ -192,7 +193,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `OTEL_PHP_AUTOLOAD_ENABLED` | `true`, `false` | `false` | the deployment | when Composer loads | Turns the SDK on. The on/off switch of a deployment ([Turn it off](#turn-it-off)). |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | URL | `http://localhost:4318` (SDK) | the deployment | when the SDK builds its exporter | The collector. |
 | `OTEL_SERVICE_NAME` | string | `unknown_service:php` (SDK) | the deployment | at the first span | `service.name` of the resource. It is not `app_name`. |
-| `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server | when Composer loads | Requests without the SDK, such as health checks. Example: `/health-check$`. |
+| `OTEL_PHP_EXCLUDED_URLS` | regular expressions, comma separated, matched against the request URI | none | the deployment of a web server or a [RoadRunner](#roadrunner) worker | when Composer loads | Requests without spans, such as health checks. A web server sets up no SDK for them. A worker that serves a Symfony kernel makes no span for them ([record 0050](docs/decisions/0050-excluded-urls-for-each-request.md)). The URI includes the query string. Example: `/health-check$`. |
 | `OTEL_SDK_DISABLED` | `true`, `false` | `false` | the deployment | by the package when Composer loads, by the SDK when it builds its providers | `true`: no span is made or exported. The instrumentations still run ([Turn it off](#turn-it-off)). |
 | `KBC_OTEL_TRACE_CLI` | boolean¹ | unset | the deployment of a command | when each command starts | Unset: `console.untraced_commands` and `#[UntracedCommand]` decide. `on`: every command gets a root span. `off`: no command does ([console commands](#console-commands)). |
 | `KBC_OTEL_REDACTION` | `on`, `off`¹, or a list of areas: `url`, `error`, `header`, `sql`, `token`, `process` | `on` | the deployment | once, when Composer loads² | The areas of redaction that are on. `off` exports secrets. An unknown value warns and gives `on` ([redaction](#redaction)). |
@@ -202,7 +203,7 @@ cannot come from `.env`: Symfony reads it later. The names that are read later c
 | `KBC_OTEL_SPAN_LIMIT` | whole number, 1 to 1000000, or `0`/`off` | `1000` | the deployment | once, when Composer loads² | The most spans that a local root span and the spans under it make, the root included. The spans over it are not made, and the root gets their number as `keboola.spans_dropped`. `0` or `off` (also unquoted in php.ini): no limit. While `OTEL_PHP_AUTOLOAD_ENABLED` is on, another value warns and gives 1000 ([record 0049](docs/decisions/0049-span-limit-per-local-root.md)). |
 | `OTEL_PROPAGATORS` | list | `tracecontext` (SDK: `tracecontext,baggage`) | the package | when the SDK builds its providers | Leave unset: a value in a deployment template hides the default of the package ([record 0028](docs/decisions/0028-package-owns-its-otel-defaults.md)). |
 | `OTEL_TRACES_SAMPLER` | sampler | `always_on` (SDK: `parentbased_always_on`) | the package | the same | Leave unset. |
-| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | strategy | `kbc_spankind` (SDK: none) | the package | the same | Leave unset. A service whose deployment template sets the variable (a shared Helm helper sets `spankind`) loses the start rule. `kbc_spankind` is `spankind` plus no client span without a parent (record 0043) and the span limit (record 0049). Another value turns both rules off: the `otlp` exporter still drops those spans, but their requests carry a `traceparent`, and there is no span limit. |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | strategy | `kbc_spankind` (SDK: none) | the package | the same | Leave unset. A service whose deployment template sets the variable (a shared Helm helper sets `spankind`) loses the start rule. `kbc_spankind` is `spankind` plus no client span without a parent (record 0043) and the span limit (record 0049). Another value turns both rules off: the `otlp` exporter still drops those spans, but their requests carry a `traceparent`, and there is no span limit. It also turns off `OTEL_PHP_EXCLUDED_URLS` for the requests of a worker. |
 | `OTEL_BSP_SCHEDULE_DELAY` | milliseconds | `600000` (SDK: `5000`) | the package | the same | Leave unset. Spans are exported at the end of a unit of work. |
 | `OTEL_BSP_MAX_QUEUE_SIZE` | number | `2048` (SDK: `2048`) | the package | the same | Leave unset. |
 | `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | number | `2048` (SDK: `512`) | the package | the same | Leave unset. |
@@ -232,6 +233,56 @@ still wins over a default of the package, for the names that are read when the S
 `OTEL_PHP_TRANSACTION_SPAN_ENABLED_CLI` and the deprecated `OTEL_PHP_EXPERIMENTAL_AUTO_ROOT_SPAN`) and
 `OTEL_CONFIG_FILE`. With them, spans can be exported **without redaction**. The package logs a warning while
 `OTEL_PHP_AUTOLOAD_ENABLED` is on.
+
+### Excluded URLs
+
+`OTEL_PHP_EXCLUDED_URLS` lists the requests that need no spans, such as health checks and metrics endpoints. It is a
+comma-separated list of regular expressions. Each entry is matched against the request URI: the path and the query
+string, **without scheme and host**, as the client sent it (not decoded). A web server gives the SDK that value as
+`$_SERVER['REQUEST_URI']`. In a [RoadRunner](#roadrunner) worker the package matches `Request::getRequestUri()` of
+the Symfony request, which is the same value. The two differ only for a request that has an absolute URI in its
+request line, as some proxies send: Symfony drops scheme and host, `REQUEST_URI` keeps them.
+
+- An entry is **not anchored**: `/health-check` matches anywhere in the URI. Write `^` for the start and `$` for the
+  end.
+- The SDK matches with `preg_match('|<entry>|', $uri)`, so `|` is the delimiter and **an entry cannot contain `|`**:
+  no alternation, no `(a|b)`. List two entries instead. `\|` is a literal pipe. The package drops an entry with a
+  bare `|` in a worker and logs a warning.
+- A comma separates entries, so an entry cannot contain one. Spaces around an entry are removed.
+- **No empty entry.** `^/health-check$,` has an empty second entry. A web server takes it as a match for every URI, so
+  no request is traced. A worker ignores an empty entry and logs a warning at start, so a trailing comma does not turn
+  off all traces there. Remove the comma.
+- An entry with a host, such as `^https://example.com/health-check$`, never matches in a worker.
+
+| Setting | Matches | Does not match |
+|---|---|---|
+| `^/health-check$` | `/health-check` | `/health-check?probe=1`, `/health-check/`, `/v2/health-check` |
+| `^/health-check$,^/metrics$` | `/health-check`, `/metrics` | `/metrics?format=text`, `/metrics/x`, `/other` |
+| `^/internal/` | `/internal/`, `/internal/ping` | `/internal`, `/api/internal/x` |
+| `^/health-check(\?.*)?$` | `/health-check`, `/health-check?probe=1` | `/health-check/`, `/health-check-report` |
+| `/health-check` | `/health-check`, `/v2/health-check-report`, `/api/health-check`, `/x?next=/health-check` | |
+
+The last row is the trap of an entry without anchors. The fourth row is the entry for a probe that may add a query
+string. Do not write it as `^/health-check(\?|$)`: the `|` breaks the entry.
+
+In the environment, quote the value, because the shell reads `$`:
+
+```bash
+export OTEL_PHP_EXCLUDED_URLS='^/health-check$,^/metrics$'
+```
+
+In php.ini the name is the same, with the value in double quotes:
+
+```ini
+OTEL_PHP_EXCLUDED_URLS = "^/health-check$,^/metrics$"
+```
+
+`OTEL_PHP_EXCLUDED_REQUEST_HEADERS` has no per-request effect in a worker: the SDK reads it once, when PHP starts, and
+never in the command line.
+
+Under Apache, PHP-FPM and FrankenPHP (classic mode) the SDK is not set up for a match. In a worker the SDK stays on,
+and the package makes no span for a match ([RoadRunner](#roadrunner),
+[record 0050](docs/decisions/0050-excluded-urls-for-each-request.md)).
 
 ## Run modes
 
@@ -321,6 +372,13 @@ SDK is disabled.
 
 A worker that runs as a console command needs no setup either: it gets no
 [console root span](#console-commands).
+
+`OTEL_PHP_EXCLUDED_URLS` works for each request of the worker, as it does in a web server: a request that matches it
+makes no span, and the next request is traced as usual. The package matches `getRequestUri()` of each main request
+against the list when the kernel of the application handles it, and suppresses every span until `terminate()`
+([record 0050](docs/decisions/0050-excluded-urls-for-each-request.md)). Without it, the SDK matches the list once,
+when the worker starts, and nothing matches. It needs the application kernel (`Kernel::handle()`, or a decorator of
+it): a runner that calls an `HttpKernel` directly still gets the server span of an excluded request.
 
 Your runner:
 
@@ -860,6 +918,8 @@ Unless the environment or php.ini has `OTEL_SDK_DISABLED=true`, it also:
 
 - registers the span suppression strategies of the SDK, if the `tbachert/spi` plugin did not, and its own strategy
   `kbc_spankind` (it falls back to `spankind` if that fails);
+- matches the requests that a kernel serves against `OTEL_PHP_EXCLUDED_URLS` and makes no span for a match
+  ([RoadRunner](#roadrunner));
 - replaces the `otlp` span exporter of the SDK with one that redacts secrets (in the areas of `KBC_OTEL_REDACTION`),
   makes one attempt of at most 3 s in the command line and 200 ms elsewhere, and pauses for 30 s after two failed
   exports in a row;

@@ -51,6 +51,69 @@ class RoadRunnerTest extends TestCase
         self::assertSame($spans['GET second']['spanId'], $spans['work of second']['parentSpanId']);
     }
 
+    public function testAnExcludedUrlMakesNoSpansAndTheNextRequestIsTraced(): void
+    {
+        $roadRunner = $this->roadRunner(['OTEL_PHP_EXCLUDED_URLS' => '/health-check$,^/metrics']);
+
+        $excluded = $roadRunner->request('/health-check');
+        $next = $roadRunner->request('/next');
+        $this->waitForExports(1);
+        $roadRunner->stop();
+
+        self::assertSame([200, 200], [$excluded['status'], $next['status']]);
+        self::assertSame($excluded['body']['pid'], $next['body']['pid'], 'Both requests need the same worker');
+        self::assertSame(['work of next', 'GET next'], $this->collector->spanNames());
+        $spans = $this->spansByName();
+        $this->assertIsARoot($spans['GET next']);
+        self::assertSame($spans['GET next']['spanId'], $spans['work of next']['parentSpanId']);
+    }
+
+    public function testARequestIsTracedAndTheExcludedOneAfterItIsNot(): void
+    {
+        $roadRunner = $this->roadRunner(['OTEL_PHP_EXCLUDED_URLS' => '/health-check$,^/metrics']);
+
+        $roadRunner->request('/first');
+        $this->waitForExports(1);
+        $roadRunner->request('/metrics');
+        $roadRunner->request('/health-check');
+        $roadRunner->request('/second');
+        $this->waitForExports(2);
+        $roadRunner->stop();
+
+        self::assertSame(
+            ['work of first', 'GET first', 'work of second', 'GET second'],
+            $this->collector->spanNames(),
+        );
+    }
+
+    public function testAnExcludedUrlMakesNoSpansWhenTheCallerSampledIt(): void
+    {
+        $roadRunner = $this->roadRunner(['OTEL_PHP_EXCLUDED_URLS' => '/health-check$']);
+
+        $roadRunner->request('/health-check', [
+            'traceparent' => sprintf('00-%s-%s-01', self::SAMPLED_TRACE, self::CALLER_SPAN),
+        ]);
+        $roadRunner->request('/next');
+        $this->waitForExports(1);
+        $roadRunner->stop();
+
+        self::assertSame(['work of next', 'GET next'], $this->collector->spanNames());
+        $next = $this->spansByName()['GET next'];
+        $this->assertIsARoot($next);
+        self::assertNotSame(self::base64(self::SAMPLED_TRACE), $next['traceId']);
+    }
+
+    public function testTheQueryStringIsPartOfTheUrlThatIsMatched(): void
+    {
+        $roadRunner = $this->roadRunner(['OTEL_PHP_EXCLUDED_URLS' => '/health-check$']);
+
+        $roadRunner->request('/health-check?probe=1');
+        $this->waitForExports(1);
+        $roadRunner->stop();
+
+        self::assertSame(['work of health-check', 'GET health-check'], $this->collector->spanNames());
+    }
+
     public function testAnUnsampledRequestDoesNotBecomeTheParentOfTheNextOne(): void
     {
         // the default of the package records every request, whatever the caller decided

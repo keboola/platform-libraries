@@ -10,6 +10,7 @@ use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
 use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
 
 /**
  * Record 0050: OTEL_PHP_EXCLUDED_URLS for each request of a kernel in a long running process.
@@ -26,6 +27,7 @@ class ExcludedRequestTest extends TestCase
         yield 'the query string is part of the URI' => [['/health-check$'], '/health-check?probe=1', false];
         yield 'an unanchored entry matches anywhere' => [['health'], '/api/health-check?probe=1', true];
         yield 'any entry' => [['^/metrics', '/health-check$'], '/health-check', true];
+        yield 'an escaped pipe is a literal one' => [['^/a\\|b$'], '/a|b', true];
         yield 'no entry' => [[], '/health-check', false];
     }
 
@@ -72,14 +74,14 @@ class ExcludedRequestTest extends TestCase
 
         $process = $this->process($collector, '/health-check,/next', [
             'OTEL_PHP_EXCLUDED_URLS' => '(,/health-check$',
-        ]);
+        ], ['display_errors=stderr']);
 
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         self::assertStringContainsString(
             'OTEL_PHP_EXCLUDED_URLS has an invalid regular expression: (',
             $process->errorOutput,
         );
-        self::assertStringNotContainsString('preg_match', $process->errorOutput);
+        self::assertStringNotContainsString('Compilation failed', $process->errorOutput);
         self::assertEqualsCanonicalizing(['work of /next', 'terminate of /next', 'GET'], $collector->spanNames());
     }
 
@@ -101,6 +103,52 @@ class ExcludedRequestTest extends TestCase
             $process->errorOutput,
         );
         self::assertSame([], $collector->spanNames());
+    }
+
+    public function testASpanAfterAnExcludedRequestHasEndedIsMade(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/next,/health-check', [
+            'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
+            'TEST_AFTER' => '1',
+        ]);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertContains('after the requests', $collector->spanNames());
+    }
+
+    public function testAnApplicationKernelThatExtendsKernelServesExcludedAndNormalRequests(): void
+    {
+        $collector = new Collector();
+        $directory = sys_get_temp_dir() . '/framework-kernel-' . bin2hex(random_bytes(6));
+        (new Filesystem())->mkdir($directory);
+
+        try {
+            $process = $this->process($collector, '/health-check,/next,/health-check,/next', [
+                'OTEL_PHP_EXCLUDED_URLS' => '/health-check$',
+                'TEST_KERNEL' => 'framework',
+                'TEST_KERNEL_DIRECTORY' => $directory,
+            ]);
+        } finally {
+            (new Filesystem())->remove($directory);
+        }
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertEqualsCanonicalizing(['work of /next', 'GET', 'work of /next', 'GET'], $collector->spanNames());
+    }
+
+    public function testAWebServerProcessWithAnInvalidEntryGetsTheWarningOfTheSdkOnly(): void
+    {
+        $collector = new Collector();
+
+        $process = $this->process($collector, '/next', [
+            'OTEL_PHP_EXCLUDED_URLS' => '(,/health-check$',
+            'TEST_REQUEST_URI' => '/next',
+        ], ['display_errors=stderr']);
+
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertSame(1, substr_count($process->errorOutput, 'Compilation failed'), $process->errorOutput);
     }
 
     public function testWithoutExcludedUrlsEveryRequestIsTraced(): void
@@ -222,13 +270,18 @@ class ExcludedRequestTest extends TestCase
 
     /**
      * @param array<string, string> $environment
+     * @param list<string> $iniSettings
      */
-    private function process(Collector $collector, string $paths, array $environment): PhpProcess
-    {
+    private function process(
+        Collector $collector,
+        string $paths,
+        array $environment,
+        array $iniSettings = [],
+    ): PhpProcess {
         return PhpProcess::run('excluded-urls', $environment + [
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
             'OTEL_EXPORTER_OTLP_ENDPOINT' => $collector->url(),
             'TEST_PATHS' => $paths,
-        ]);
+        ], $iniSettings);
     }
 }

@@ -31,8 +31,9 @@ final class ExcludedRequest
         if (!function_exists('OpenTelemetry\Instrumentation\hook')) {
             return;
         }
-        // PHP has started for an excluded request, and the SDK is not set up
-        if (SdkAutoloader::isExcludedUrl()) {
+        // PHP has started for an excluded request, and the SDK is not set up. The SDK has warned about an invalid
+        // entry in that check already.
+        if (@SdkAutoloader::isExcludedUrl()) {
             return;
         }
         $patterns = self::validPatterns(Configuration::getList(Variables::OTEL_PHP_EXCLUDED_URLS, []));

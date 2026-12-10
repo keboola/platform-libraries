@@ -6,12 +6,14 @@ declare(strict_types=1);
 // server does with TEST_REQUEST_URI, which it puts in $_SERVER before PHP loads Composer. TEST_PATHS lists the paths.
 // The controller of a path in TEST_THROW throws, and its runner does not terminate the kernel. A controller makes a
 // sub-request to TEST_SUB. A terminate listener makes a span. Arguments: the autoloader. Prints the class of the
-// tracer provider.
+// tracer provider. TEST_KERNEL=framework serves the requests through a Symfony application kernel, and TEST_AFTER=1
+// makes a span after the last request.
 if (getenv('TEST_REQUEST_URI') !== false) {
     $_SERVER['REQUEST_URI'] = getenv('TEST_REQUEST_URI');
 }
 require $argv[1];
 
+use Keboola\OpenTelemetryBundle\Tests\Support\Service\FrameworkKernel;
 use Keboola\OpenTelemetryBundle\Tests\Support\Service\OuterKernel;
 use OpenTelemetry\API\Globals;
 use Symfony\Component\EventDispatcher\EventDispatcher;
@@ -31,7 +33,9 @@ $dispatcher = new EventDispatcher();
 $dispatcher->addListener(KernelEvents::TERMINATE, static function (TerminateEvent $event) use ($span): void {
     $span('terminate of ' . $event->getRequest()->getPathInfo());
 });
-$kernel = new OuterKernel(new HttpKernel($dispatcher, new ControllerResolver(), new RequestStack()));
+$kernel = getenv('TEST_KERNEL') === 'framework'
+    ? new FrameworkKernel('test', true)
+    : new OuterKernel(new HttpKernel($dispatcher, new ControllerResolver(), new RequestStack()));
 $throwing = explode(',', (string) getenv('TEST_THROW'));
 
 foreach (explode(',', (string) getenv('TEST_PATHS')) as $path) {
@@ -62,6 +66,10 @@ foreach (explode(',', (string) getenv('TEST_PATHS')) as $path) {
         continue;
     }
     $kernel->terminate($request, $response);
+}
+
+if (getenv('TEST_AFTER') === '1') {
+    $span('after the requests');
 }
 
 echo json_encode(['tracerProvider' => Globals::tracerProvider()::class], JSON_THROW_ON_ERROR);

@@ -15,4 +15,18 @@ class CreateAndLoadTableTask extends AbstractLoadTableTask
 
         return (string) $client->queueTableCreate($this->destination->getBucketId(), $options);
     }
+
+    /**
+     * Policy tags the asynchronous create was asked to apply, keyed by column name.
+     *
+     * @return array<string, string>
+     */
+    public function getPolicyTags(): array
+    {
+        $policyTags = [];
+        foreach ($this->options['policyTags'] ?? [] as $columnName => $policyTag) {
+            $policyTags[(string) $columnName] = (string) $policyTag;
+        }
+        return $policyTags;
+    }
 }

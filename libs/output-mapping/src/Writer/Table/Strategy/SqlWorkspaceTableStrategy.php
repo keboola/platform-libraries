@@ -44,6 +44,9 @@ class SqlWorkspaceTableStrategy implements StrategyInterface
     /** @var array<string, string[]> */
     private array $directGrantSourcesWithLayout = [];
 
+    /** @var list<string> sources of direct-grant tables whose mapping sets policy tags */
+    private array $directGrantSourcesWithPolicyTags = [];
+
     /** @var MappingFromRawConfiguration[] */
     private array $mapping = [];
 
@@ -73,6 +76,9 @@ class SqlWorkspaceTableStrategy implements StrategyInterface
                 ));
                 if ($layoutKeys) {
                     $this->directGrantSourcesWithLayout[(string) ($mappingItem['source'] ?? '')] = $layoutKeys;
+                }
+                if (!empty($mappingItem['policy_tags'])) {
+                    $this->directGrantSourcesWithPolicyTags[] = (string) ($mappingItem['source'] ?? '');
                 }
                 continue;
             }
@@ -210,5 +216,13 @@ class SqlWorkspaceTableStrategy implements StrategyInterface
     public function getDirectGrantSourcesWithLayout(): array
     {
         return $this->directGrantSourcesWithLayout;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getDirectGrantSourcesWithPolicyTags(): array
+    {
+        return $this->directGrantSourcesWithPolicyTags;
     }
 }

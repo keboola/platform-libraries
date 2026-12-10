@@ -104,6 +104,13 @@ class TableStructureModifier extends AbstractTableStructureModifier
         try {
             foreach ($missingColumnsData as $missingColumnData) {
                 [$columnName, $columnDefinition, $columnBasetype] = $missingColumnData;
+                [$columnDefinition, $columnBasetype] = self::withPolicyTag(
+                    $columnDefinition,
+                    $columnBasetype,
+                    $currentTableInfo->isTyped(),
+                    $backendType,
+                    self::findPolicyTag($newTableConfiguration->getPolicyTags(), (string) $columnName),
+                );
                 $this->client->addTableColumn(
                     $currentTableInfo->getId(),
                     $columnName,
@@ -112,6 +119,9 @@ class TableStructureModifier extends AbstractTableStructureModifier
                 );
             }
         } catch (ClientException $e) {
+            if (!self::isUserError($e)) {
+                throw $e;
+            }
             throw new InvalidOutputException($e->getMessage(), $e->getCode(), $e);
         }
     }

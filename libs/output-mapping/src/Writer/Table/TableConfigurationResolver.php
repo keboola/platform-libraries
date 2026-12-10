@@ -30,6 +30,16 @@ class TableConfigurationResolver
         array $mappingFromConfiguration,
         SystemMetadata $systemMetadata,
     ): array {
+        if (array_key_exists('policy_tags', $mappingFromManifest)) {
+            // Policy tags protect data, so they are only taken from the output mapping configuration, which a
+            // person writes and can review. A component cannot set them through its manifest.
+            throw new InvalidOutputException(sprintf(
+                'The manifest of table "%s" contains "policy_tags". Policy tags can only be set in the output ' .
+                'mapping configuration.',
+                $source->getSourceName(),
+            ));
+        }
+
         $config = ConfigurationMerger::mergeConfigurations($mappingFromManifest, $mappingFromConfiguration);
 
         $config['destination'] = $this->ensureConfigurationDestination(

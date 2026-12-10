@@ -43,6 +43,7 @@ class StoragePreparer
                     $destinationBucket,
                     $destinationTableInfo,
                     $tableChangesStore,
+                    $processedSource->getPolicyTags(),
                 );
             } else {
                 $tableStructureModifier = new TableStructureModifier($this->clientWrapper, $this->logger);
@@ -56,6 +57,19 @@ class StoragePreparer
                         $destinationBucket->backend,
                     ),
                 );
+            }
+
+            $policyTags = $processedSource->getPolicyTags();
+            if ($policyTags !== []) {
+                // Read the table again: the structure change above may have added columns. The tags are applied
+                // before the load, so no row of the table is ever stored unprotected.
+                $tableWithNewColumns = $this->getDestinationTableInfoIfExists(
+                    $processedSource->getDestination()->getTableId(),
+                );
+                if ($tableWithNewColumns !== null) {
+                    (new TablePolicyTagModifier($this->clientWrapper, $this->logger))
+                        ->updatePolicyTags($tableWithNewColumns, $policyTags);
+                }
             }
 
             $tableDataModifier = new TableDataModifier($this->clientWrapper);

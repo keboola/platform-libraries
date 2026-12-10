@@ -21,6 +21,7 @@ use Keboola\OutputMapping\Writer\Table\TableDefinition\TableDefinitionFromColumn
 use Keboola\OutputMapping\Writer\Table\TableDefinitionFromSchema\TableDefinitionFromSchema;
 use Keboola\OutputMapping\Writer\Table\TableDefinitionInterface;
 use Keboola\OutputMapping\Writer\Table\TableDefinitionWithLayoutInterface;
+use Keboola\OutputMapping\Writer\Table\TableDefinitionWithPolicyTagsInterface;
 use Keboola\StorageApiBranch\ClientWrapper;
 use Psr\Log\LoggerInterface;
 use Webmozart\Assert\Assert;
@@ -129,6 +130,12 @@ class LoadTableTaskCreator
             }
             // The table is created by the load job itself (Client::queueTableCreate), there is no create
             // payload the descriptions could be embedded into - they have to be stored after the load.
+            // The policy tags travel with the create, so the table is protected before its first row. Storage
+            // derives the columns itself and refuses a tag naming a column the table does not have.
+            $policyTags = $source->getPolicyTags();
+            if ($policyTags !== []) {
+                $loadOptions['policyTags'] = $policyTags;
+            }
             return new LoadTableTaskResult(
                 new CreateAndLoadTableTask($source->getDestination(), $loadOptions, true),
                 $descriptions !== null && !$descriptions->isEmpty() ? $descriptions : null,
@@ -142,6 +149,10 @@ class LoadTableTaskCreator
         ?TableDescription $descriptions,
         ?MappingTableLayout $layout,
     ): void {
+        // Every definition output mapping creates a table from renders the policy tags into its create payload.
+        Assert::isInstanceOf($tableDefinition, TableDefinitionWithPolicyTagsInterface::class);
+        $tableDefinition->setPolicyTags($source->getPolicyTags());
+
         // The table is brand new, therefore its description is always system-managed (Storage default) and
         // there is nothing to diff against.
         if ($descriptions !== null && !$descriptions->isEmpty()) {

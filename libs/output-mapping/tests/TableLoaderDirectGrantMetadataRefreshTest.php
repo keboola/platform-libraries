@@ -335,6 +335,47 @@ class TableLoaderDirectGrantMetadataRefreshTest extends TestCase
         self::assertFalse($logsHandler->hasWarningThatContains('has unload_strategy "direct-grant"'));
     }
 
+    public function testSucceededJobWithPolicyTagsOnDirectGrantTableFails(): void
+    {
+        $branchClient = $this->createMock(BranchAwareClient::class);
+        // nothing is started: the runner retries the output mapping as a failed job, which refreshes
+        $branchClient->expects(self::never())->method('apiPostJson');
+
+        $tableLoader = $this->createTableLoader(
+            $branchClient,
+            $this->createStrategyFactory(processesSources: false, directGrantSourcesWithPolicyTags: ['table1a']),
+        );
+
+        $this->expectException(InvalidOutputException::class);
+        $this->expectExceptionMessage(
+            'Output table(s) "table1a" have unload_strategy "direct-grant" and "policy_tags". The component writes ' .
+            'these tables itself, so output mapping cannot apply the policy tags before the rows are written. ' .
+            'Remove "policy_tags" from these tables and set the policy tags through the Storage API.',
+        );
+        $tableLoader->uploadTables($this->createSettings(), new SystemMetadata(['componentId' => 'testComponent']));
+    }
+
+    public function testFailedJobWithPolicyTagsOnDirectGrantTableRefreshesAndWarns(): void
+    {
+        $logsHandler = new TestHandler();
+        $tableLoader = $this->createTableLoader(
+            $this->createRefreshingBranchClient(),
+            $this->createStrategyFactory(directGrantSourcesWithPolicyTags: ['table1a']),
+            new Logger('test', [$logsHandler]),
+        );
+        $tableQueue = $tableLoader->uploadTables(
+            $this->createSettings(isFailedJob: true),
+            new SystemMetadata(['componentId' => 'testComponent']),
+        );
+
+        // the refresh is the only task and it is started (createRefreshingBranchClient expects exactly one unload)
+        self::assertSame(1, $tableQueue->getTaskCount());
+        self::assertTrue($logsHandler->hasWarning(
+            'Output table "table1a" has unload_strategy "direct-grant": output mapping does not write the table ' .
+            'and does not apply its "policy_tags". Set the policy tags through the Storage API.',
+        ));
+    }
+
     private function createRefreshingBranchClient(): BranchAwareClient&MockObject
     {
         $branchClient = $this->createMock(BranchAwareClient::class);
@@ -381,6 +422,7 @@ class TableLoaderDirectGrantMetadataRefreshTest extends TestCase
     /**
      * @param MappingFromRawConfigurationAndPhysicalDataWithManifest[] $sources
      * @param array<string, string[]> $directGrantSourcesWithLayout
+     * @param list<string> $directGrantSourcesWithPolicyTags
      */
     private function createStrategyFactory(
         bool $hasDirectGrantUnloadStrategy = true,
@@ -388,6 +430,7 @@ class TableLoaderDirectGrantMetadataRefreshTest extends TestCase
         ?SourcesValidatorInterface $sourcesValidator = null,
         array $sources = [],
         array $directGrantSourcesWithLayout = [],
+        array $directGrantSourcesWithPolicyTags = [],
     ): StrategyFactory&MockObject {
         $dataStorage = $this->createMock(WorkspaceStagingInterface::class);
         $dataStorage->expects($hasDirectGrantUnloadStrategy ? self::once() : self::never())
@@ -424,6 +467,7 @@ class TableLoaderDirectGrantMetadataRefreshTest extends TestCase
             ->method('getDirectGrantSourcesWithLayout')
             ->willReturn($directGrantSourcesWithLayout)
         ;
+        $strategy->method('getDirectGrantSourcesWithPolicyTags')->willReturn($directGrantSourcesWithPolicyTags);
         $strategy->method('getDataStorage')->willReturn($dataStorage);
         $strategy->method('getMetadataStorage')->willReturn($metadataStorage);
 

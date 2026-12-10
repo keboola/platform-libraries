@@ -179,3 +179,55 @@ jobs:
       - name: Show logs on failure
         if: failure()
         run: docker compose logs
+
+  policy-tags:
+    name: BigQuery policy tags
+    needs: [cs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # bootstrap needs a default project; the tests themselves use the policy-tag project below
+      STORAGE_API_URL: ${{ vars.STORAGE_API_URL_AWS }}
+      STORAGE_API_TOKEN: ${{ secrets.OUTPUT_MAPPING__STORAGE_API_TOKEN_AWS }}
+      STORAGE_API_TOKEN_MASTER: ${{ secrets.OUTPUT_MAPPING__STORAGE_API_TOKEN_MASTER_AWS }}
+      # secrets, not vars: the URL and the tag resource names identify internal resources and must stay masked
+      POLICY_TAGS_STORAGE_API_URL: ${{ secrets.OUTPUT_MAPPING__POLICY_TAGS_STORAGE_API_URL }}
+      POLICY_TAGS_STORAGE_API_TOKEN: ${{ secrets.OUTPUT_MAPPING__POLICY_TAGS_STORAGE_API_TOKEN }}
+      POLICY_TAG_A: ${{ secrets.OUTPUT_MAPPING__POLICY_TAG_A }}
+      POLICY_TAG_B: ${{ secrets.OUTPUT_MAPPING__POLICY_TAG_B }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # The test project runs on a stack without an availability guarantee. Its tests therefore run only
+      # when output mapping itself (or this workflow) changed, not for a change of a library it depends on
+      # or of the shared CI files, so an outage of that stack does not turn other libraries' builds red.
+      - name: Detect output-mapping changes
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+            || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            BEFORE=$(git merge-base HEAD origin/main)
+          fi
+          if git diff --quiet "$BEFORE" HEAD -- libs/output-mapping .github/workflows/lib-output-mapping.yml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Policy-tag tests not run: libs/output-mapping did not change since $BEFORE."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Docker Buildx
+        if: steps.changes.outputs.run == 'true'
+        uses: docker/setup-buildx-action@v4
+      - name: Build image
+        if: steps.changes.outputs.run == 'true'
+        run: docker compose build dev-output-mapping
+      - name: Run tests
+        if: steps.changes.outputs.run == 'true'
+        # the tests are skipped when the secrets are not set; the summary line shows how many ran
+        run: docker compose run --rm dev-output-mapping bash -c 'composer install && vendor/bin/phpunit --testsuite policy-tags'
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs

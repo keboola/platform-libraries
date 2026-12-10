@@ -663,4 +663,31 @@ class MappingFromProcessedConfigurationTest extends TestCase
 
         self::assertTrue($mappingFromProcessedConfiguration->getTableLayout()->isEmpty());
     }
+
+    public function testGetPolicyTags(): void
+    {
+        $mapping = new MappingFromProcessedConfiguration(
+            [
+                'destination' => 'in.c-main.table',
+                'policy_tags' => ['email' => 'projects/p/locations/eu/taxonomies/1/policyTags/11', 123 => 'tag'],
+            ],
+            $this->createMock(MappingFromRawConfigurationAndPhysicalDataWithManifest::class),
+        );
+
+        // a numeric column name comes back as a string
+        self::assertSame(
+            ['email' => 'projects/p/locations/eu/taxonomies/1/policyTags/11', '123' => 'tag'],
+            $mapping->getPolicyTags(),
+        );
+    }
+
+    public function testGetPolicyTagsWithoutTheKey(): void
+    {
+        $mapping = new MappingFromProcessedConfiguration(
+            ['destination' => 'in.c-main.table'],
+            $this->createMock(MappingFromRawConfigurationAndPhysicalDataWithManifest::class),
+        );
+
+        self::assertSame([], $mapping->getPolicyTags());
+    }
 }

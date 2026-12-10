@@ -15,6 +15,7 @@
     <testsuites>
         <testsuite name="general-tests">
             <directory>tests</directory>
+            <exclude>tests/PolicyTags</exclude>
             <exclude>tests/Writer/Workspace</exclude>
             <exclude>tests/Writer/TableDefinitionTest.php</exclude>
             <exclude>tests/Writer/TableDefinitionV2Test.php</exclude>
@@ -49,6 +50,9 @@
         </testsuite>
         <testsuite name="new-native-types">
             <file>tests/Writer/TableDefinitionV2Test.php</file>
+        </testsuite>
+        <testsuite name="policy-tags">
+            <directory>tests/PolicyTags</directory>
         </testsuite>
         <testsuite name="slice">
             <directory>tests/Writer/Table</directory>

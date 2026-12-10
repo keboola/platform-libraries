@@ -8,6 +8,7 @@ use Generator;
 use Keboola\InputMapping\Table\Result\TableInfo;
 use Keboola\OutputMapping\DeferredTasks\DeferredTaskInterface;
 use Keboola\OutputMapping\DeferredTasks\LoadTableQueue;
+use Keboola\OutputMapping\DeferredTasks\TableWriter\CreateAndLoadTableTask;
 use Keboola\OutputMapping\DeferredTasks\TableWriter\LoadTableTask;
 use Keboola\OutputMapping\Exception\InvalidOutputException;
 use Keboola\OutputMapping\Storage\TableDescription;
@@ -1179,5 +1180,80 @@ class LoadTableQueueTest extends TestCase
         self::assertSame([], $loadQueue->getTableResult()->getCustomVariables());
 
         unlink($tmpFile);
+    }
+
+    /**
+     * @dataProvider provideCreatedTablePolicyTags
+     */
+    public function testWaitForAllChecksPolicyTagsOfCreatedTable(?string $returnedTag, bool $expectFailure): void
+    {
+        $tableId = 'in.c-myBucket.tableCreated';
+        $definitionColumns = [['name' => 'id', 'definition' => ['type' => 'STRING']]];
+        $emailDefinition = ['type' => 'STRING'];
+        if ($returnedTag !== null) {
+            $emailDefinition['policyTag'] = $returnedTag;
+        }
+        $definitionColumns[] = ['name' => 'email', 'definition' => $emailDefinition];
+
+        $clientMock = $this->createMock(Client::class);
+        $clientMock->expects(self::once())
+            ->method('getTable')
+            ->with($tableId)
+            ->willReturn([
+                'id' => $tableId,
+                'name' => 'tableCreated',
+                'displayName' => 'tableCreated',
+                'columns' => ['id', 'email'],
+                'lastImportDate' => null,
+                'lastChangeDate' => null,
+                'definition' => ['columns' => $definitionColumns],
+            ])
+        ;
+        // a table created without its tag holds unprotected rows; the run created it, so it is dropped
+        $clientMock->expects($expectFailure ? self::once() : self::never())
+            ->method('dropTable')
+            ->with($tableId, ['force' => true])
+        ;
+
+        $branchClientMock = $this->createMock(BranchAwareClient::class);
+        $branchClientMock->method('waitForJob')->willReturn([
+            'operationName' => 'tableCreate',
+            'status' => 'success',
+            'tableId' => null,
+            'results' => ['id' => $tableId],
+            'metrics' => ['inBytes' => 0, 'inBytesUncompressed' => 0],
+        ]);
+
+        $loadTask = $this->createMock(CreateAndLoadTableTask::class);
+        $loadTask->method('getStorageJobIds')->willReturn(['123']);
+        $loadTask->method('getDestinationTableName')->willReturn($tableId);
+        $loadTask->method('getPolicyTags')->willReturn([
+            'Email' => 'projects/1234/locations/eu/taxonomies/1/policyTags/11',
+        ]);
+
+        $clientWrapperMock = $this->createMock(ClientWrapper::class);
+        $clientWrapperMock->method('getTableAndFileStorageClient')->willReturn($clientMock);
+        $clientWrapperMock->method('getBranchClient')->willReturn($branchClientMock);
+
+        $loadQueue = new LoadTableQueue($clientWrapperMock, new NullLogger(), [$loadTask]);
+        if ($expectFailure) {
+            $this->expectException(InvalidOutputException::class);
+            $this->expectExceptionMessage(
+                'Table "in.c-myBucket.tableCreated" was created without the policy tag of column(s) "Email", so it ' .
+                'was dropped. Storage did not apply the "policy_tags" of the output mapping; run the job again later.',
+            );
+        }
+        $loadQueue->waitForAll();
+    }
+
+    public function provideCreatedTablePolicyTags(): Generator
+    {
+        // Storage returns the tag with the project named by id, the configuration names it by number
+        yield 'tag applied, other project form' => [
+            'projects/test-project/locations/eu/taxonomies/1/policyTags/11',
+            false,
+        ];
+        yield 'tag not applied' => [null, true];
+        yield 'different tag' => ['projects/test-project/locations/eu/taxonomies/1/policyTags/12', true];
     }
 }

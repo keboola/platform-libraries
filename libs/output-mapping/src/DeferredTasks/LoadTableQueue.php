@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Keboola\OutputMapping\DeferredTasks;
 
 use Keboola\InputMapping\Table\Result\TableInfo;
+use Keboola\OutputMapping\DeferredTasks\TableWriter\CreateAndLoadTableTask;
 use Keboola\OutputMapping\Exception\InvalidOutputException;
+use Keboola\OutputMapping\Storage\PolicyTagKey;
 use Keboola\OutputMapping\Storage\TableDescription;
 use Keboola\OutputMapping\Storage\TableDescriptionModifier;
 use Keboola\OutputMapping\Storage\TableInfo as StorageTableInfo;
@@ -124,6 +126,27 @@ class LoadTableQueue
                             $tableData = $this->clientWrapper->getTableAndFileStorageClient()->getTable(
                                 $jobResult['results']['id'],
                             );
+                            if ($task instanceof CreateAndLoadTableTask) {
+                                $untagged = self::findColumnsMissingPolicyTag($task->getPolicyTags(), $tableData);
+                                if ($untagged !== []) {
+                                    // A Storage worker older than policy-tag assignment ignores the map and creates
+                                    // the table untagged. The table is new, so it is dropped rather than left with
+                                    // its rows unprotected.
+                                    $errors[] = sprintf(
+                                        'Table "%s" was created without the policy tag of column(s) "%s", so it ' .
+                                        'was dropped. Storage did not apply the "policy_tags" of the output ' .
+                                        'mapping; run the job again later.',
+                                        $task->getDestinationTableName(),
+                                        implode('", "', $untagged),
+                                    );
+                                    unset($this->createdTableDescriptions[$task->getDestinationTableName()]);
+                                    $this->clientWrapper->getTableAndFileStorageClient()->dropTable(
+                                        $task->getDestinationTableName(),
+                                        ['force' => true],
+                                    );
+                                    break;
+                                }
+                            }
                             $this->tableResult->addTable(new TableInfo($tableData));
                             // Only a table created by the load job itself (CreateAndLoadTableTask) can have a
                             // pending description - every other table is created through a table definition,
@@ -221,5 +244,39 @@ class LoadTableQueue
                 $this->tableResult->addCustomVariable((string) $key, $value);
             }
         }
+    }
+
+    /**
+     * Columns of the map which the created table does not carry the requested tag on. The tags are compared by
+     * the key Storage compares them by, so a tag Storage returns in another form is not reported.
+     *
+     * @param array<string, string> $policyTags
+     * @param array<mixed> $tableData
+     * @return list<string>
+     */
+    private static function findColumnsMissingPolicyTag(array $policyTags, array $tableData): array
+    {
+        if ($policyTags === []) {
+            return [];
+        }
+        $actual = [];
+        $definition = is_array($tableData['definition'] ?? null) ? $tableData['definition'] : [];
+        $columns = $definition['columns'] ?? [];
+        foreach (is_array($columns) ? $columns : [] as $column) {
+            if (!is_array($column) || !isset($column['name'])) {
+                continue;
+            }
+            $policyTag = $column['definition']['policyTag'] ?? null;
+            if (is_string($policyTag)) {
+                $actual[strtolower((string) $column['name'])] = PolicyTagKey::of($policyTag);
+            }
+        }
+        $missing = [];
+        foreach ($policyTags as $columnName => $policyTag) {
+            if (($actual[strtolower((string) $columnName)] ?? null) !== PolicyTagKey::of($policyTag)) {
+                $missing[] = (string) $columnName;
+            }
+        }
+        return $missing;
     }
 }

@@ -12,10 +12,18 @@ use Keboola\StorageApi\ClientException;
 
 class TableStructureModifierFromSchema extends AbstractTableStructureModifier
 {
-    public function updateTableStructure(BucketInfo $bucket, TableInfo $table, TableChangesStore $changesStore): void
-    {
+    /**
+     * @param array<string, string> $policyTags policy tags of the mapping keyed by column name; a column added
+     *     here is created with its tag
+     */
+    public function updateTableStructure(
+        BucketInfo $bucket,
+        TableInfo $table,
+        TableChangesStore $changesStore,
+        array $policyTags = [],
+    ): void {
         if ($changesStore->hasMissingColumns()) {
-            $this->addColumns($table, $bucket->backend, $changesStore->getMissingColumns());
+            $this->addColumns($table, $bucket->backend, $changesStore->getMissingColumns(), $policyTags);
         }
 
         if ($changesStore->getPrimaryKey() !== null) {
@@ -39,7 +47,10 @@ class TableStructureModifierFromSchema extends AbstractTableStructureModifier
         }
     }
 
-    private function addColumns(TableInfo $table, string $backend, array $missingColumns): void
+    /**
+     * @param array<string, string> $policyTags
+     */
+    private function addColumns(TableInfo $table, string $backend, array $missingColumns, array $policyTags): void
     {
         $columnsAdded = [];
         foreach ($missingColumns as $missingColumn) {
@@ -49,17 +60,27 @@ class TableStructureModifierFromSchema extends AbstractTableStructureModifier
             $definition = $requestData['definition'] ?? null;
             $baseType = $requestData['basetype'] ?? null;
             try {
+                [$definition, $baseType] = self::withPolicyTag(
+                    $table->isTyped() ? $definition : null,
+                    $table->isTyped() ? $baseType : null,
+                    $table->isTyped(),
+                    $backend,
+                    self::findPolicyTag($policyTags, (string) $requestData['name']),
+                );
                 $this->client->addTableColumn(
                     $table->getId(),
                     $requestData['name'],
-                    $table->isTyped() ? $definition : null,
-                    $table->isTyped() ? $baseType : null,
+                    $definition,
+                    $baseType,
                 );
                 $columnsAdded[] = $requestData['name'];
             } catch (ClientException $e) {
                 // remove added columns
                 foreach ($columnsAdded as $item) {
                     $this->client->deleteTableColumn($table->getId(), $item);
+                }
+                if (!self::isUserError($e)) {
+                    throw $e;
                 }
                 throw new InvalidOutputException($e->getMessage(), $e->getCode(), $e);
             }

@@ -17,6 +17,22 @@ class DeleteWhereHelper
             && empty($whereFilter['values_from_workspace']['workspace_id']);
     }
 
+    public static function hasValuesFromWorkspaceWithoutWorkspaceId(array $deleteWhereList): bool
+    {
+        foreach ($deleteWhereList as $deleteWhere) {
+            if (!is_array($deleteWhere) || !self::hasWhereFilters($deleteWhere)) {
+                continue;
+            }
+            foreach ($deleteWhere['where_filters'] as $whereFilter) {
+                if (is_array($whereFilter) && self::isSourceWorkspaceIdNeeded($whereFilter)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     public static function addWorkspaceIdToValuesFromWorkspaceIfMissing(array $deleteWhere, string $workspaceId): array
     {
         if (self::hasWhereFilters($deleteWhere)) {

@@ -70,6 +70,14 @@ class TableConfigurationResolver
                     },
                     $config['delete_where'],
                 );
+            } elseif (DeleteWhereHelper::hasValuesFromWorkspaceWithoutWorkspaceId($config['delete_where'])) {
+                // Only a workspace source can supply the workspace ID; a local source (e.g. DuckDB) has none.
+                throw new InvalidOutputException(sprintf(
+                    'Cannot delete rows from the output table "%s": the "values_from_workspace" delete filter ' .
+                    '("From transformation table") is not supported for this component, because it does not ' .
+                    'write its output to a workspace. Use a delete filter with fixed values instead.',
+                    $source->getSourceName(),
+                ));
             }
         }
 

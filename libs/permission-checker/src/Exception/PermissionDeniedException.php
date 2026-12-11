@@ -12,9 +12,32 @@ use Throwable;
 
 class PermissionDeniedException extends RuntimeException implements UserExceptionInterface
 {
-    public function __construct(string $message = '', int $code = 403, ?Throwable $previous = null)
-    {
+    public const REASON_CUSTOM_ROLE_TOKEN_NOT_SUPPORTED = 'customRoleTokenNotSupported';
+
+    public function __construct(
+        string $message = '',
+        int $code = 403,
+        ?Throwable $previous = null,
+        private readonly ?string $reason = null,
+    ) {
         parent::__construct($message, $code, $previous);
+    }
+
+    /**
+     * Machine-readable name of the refusal, for services that answer with a named error; null when the
+     * refusal has none.
+     */
+    public function getReason(): ?string
+    {
+        return $this->reason;
+    }
+
+    public static function customRoleTokenNotSupported(): self
+    {
+        return new self(
+            'This service does not support an identity that acts through custom roles only.',
+            reason: self::REASON_CUSTOM_ROLE_TOKEN_NOT_SUPPORTED,
+        );
     }
 
     public static function missingFeature(Feature $feature): self

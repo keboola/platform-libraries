@@ -136,6 +136,63 @@ class StorageApiTokenTest extends TestCase
         self::assertFalse($token->isForProject('456'));
     }
 
+    /**
+     * @return iterable<string, array{array<string, mixed>, bool, bool, Role}>
+     */
+    public static function provideTokenPayloads(): iterable
+    {
+        $owner = ['id' => '456', 'name' => 'project', 'features' => []];
+
+        yield 'master token' => [
+            [
+                'id' => '1',
+                'isCustomRoleToken' => false,
+                'owner' => $owner,
+                'admin' => ['id' => '246', 'role' => 'admin'],
+            ],
+            false,
+            true,
+            Role::ADMIN,
+        ];
+        yield 'limited token' => [
+            ['id' => '2', 'isCustomRoleToken' => false, 'canManageBuckets' => true, 'owner' => $owner],
+            false,
+            false,
+            Role::NONE,
+        ];
+        yield 'token of a custom role' => [
+            ['id' => '3', 'isCustomRoleToken' => true, 'canManageBuckets' => true, 'owner' => $owner],
+            true,
+            false,
+            Role::NONE,
+        ];
+    }
+
+    /**
+     * @dataProvider provideTokenPayloads
+     * @param array<string, mixed> $payload
+     */
+    public function testFromTokenInterfaceWithPayload(
+        array $payload,
+        bool $isCustomRoleToken,
+        bool $isAdminToken,
+        Role $role,
+    ): void {
+        $token = StorageApiToken::fromTokenInterface(
+            new BaseStorageApiToken($payload, 'value', AuthType::STORAGE_TOKEN),
+        );
+
+        self::assertSame($isCustomRoleToken, $token->isCustomRoleToken());
+        self::assertSame($isAdminToken, $token->isAdminToken());
+        self::assertSame($role, $token->getRole());
+    }
+
+    public function testIsCustomRoleTokenDefaultsToFalse(): void
+    {
+        self::assertFalse((new StorageApiToken())->isCustomRoleToken());
+        self::assertTrue((new StorageApiToken(isCustomRoleToken: true))->isCustomRoleToken());
+    }
+
     public function testIsAdminToken(): void
     {
         $adminToken = new StorageApiToken(isAdminToken: true);

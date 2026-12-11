@@ -15,6 +15,7 @@ class StorageApiToken
         private readonly array $permissions = [],
         private readonly ?string $projectId = null,
         private readonly bool $isAdminToken = false,
+        private readonly bool $isCustomRoleToken = false,
     ) {
     }
 
@@ -27,6 +28,7 @@ class StorageApiToken
             $token->getPermissions(),
             $token->getProjectId(),
             $token->isAdminToken(),
+            $token->isCustomRoleToken(),
         );
     }
 
@@ -89,5 +91,10 @@ class StorageApiToken
     public function isAdminToken(): bool
     {
         return $this->isAdminToken;
+    }
+
+    public function isCustomRoleToken(): bool
+    {
+        return $this->isCustomRoleToken;
     }
 }

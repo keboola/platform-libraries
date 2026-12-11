@@ -10,6 +10,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Request as GuzzleRequest;
 use GuzzleHttp\Psr7\Response as GuzzleResponse;
+use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
@@ -422,6 +423,95 @@ class StorageApiTokenFactoryTest extends TestCase
         yield 'server error -> 502' => ['statusCode' => 500, 'expectedCode' => 502];
         yield 'connect error without response (code 0) -> 502' => ['statusCode' => 0, 'expectedCode' => 502];
         yield 'unexpected client error -> 502' => ['statusCode' => 418, 'expectedCode' => 502];
+    }
+
+    public function testExchangeCarriesCustomRoleMarkFromResolverDetail(): void
+    {
+        $resolverClient = $this->createMock(ManageApiClient::class);
+        $resolverClient
+            ->method('resolveStorageToken')
+            ->willReturn([
+                'storageToken' => 'role-token',
+                'tokenDetail' => [
+                    'id' => '43',
+                    'isCustomRoleToken' => true,
+                    'owner' => ['id' => 123, 'features' => []],
+                ],
+            ]);
+
+        $token = $this->createFactory(resolverClient: $resolverClient)
+            ->exchangeFromProgrammaticToken($this->createProgrammaticTokenRequest(), self::SUBJECT_TOKEN);
+
+        self::assertTrue($token->isCustomRoleToken());
+        self::assertFalse($token->isAdminToken());
+        self::assertNull($token->getRole());
+    }
+
+    public function testCreateFromValueCarriesCustomRoleMarkFromVerify(): void
+    {
+        $clientMock = $this->createMock(Client::class);
+        $clientMock->method('verifyToken')->willReturn([
+            'id' => '44',
+            'isCustomRoleToken' => true,
+            'owner' => ['id' => 123, 'features' => []],
+        ]);
+        $clientMock->method('getTokenString')->willReturn('role-token');
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->method('getBasicClient')->willReturn($clientMock);
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock->method('createClientWrapper')->willReturn($wrapperMock);
+
+        $token = $this->createFactory(clientFactory: $factoryMock)->createFromValue(
+            Request::create('https://keboola.com'),
+            'role-token',
+            AuthType::STORAGE_TOKEN,
+        );
+
+        self::assertTrue($token->isCustomRoleToken());
+    }
+
+    public function testExchangePassesRoleTokenScopeRefusalThrough(): void
+    {
+        $resolverClient = $this->createMock(ManageApiClient::class);
+        $resolverClient
+            ->expects(self::once())
+            ->method('resolveStorageToken')
+            ->willThrowException(new ManageApiClientException(
+                self::SUBJECT_TOKEN,
+                403,
+                null,
+                'manage.authBridge.roleTokenScopeRequired',
+            ));
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(resolverClient: $resolverClient)->exchangeFromProgrammaticToken(
+                $this->createProgrammaticTokenRequest(),
+                self::SUBJECT_TOKEN,
+            ),
+        );
+
+        self::assertInstanceOf(ContextualAuthenticationException::class, $exception);
+        self::assertSame(403, $exception->getCode());
+        self::assertSame(['errorCode' => 'manage.authBridge.roleTokenScopeRequired'], $exception->getContext());
+        self::assertStringNotContainsString(self::SUBJECT_TOKEN, $exception->getMessageKey());
+    }
+
+    public function testExchangeKeepsGenericMessageForOtherForbiddenCodes(): void
+    {
+        $resolverClient = $this->createMock(ManageApiClient::class);
+        $resolverClient
+            ->method('resolveStorageToken')
+            ->willThrowException(new ManageApiClientException('denied', 403, null, 'manage.accessDenied'));
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(resolverClient: $resolverClient)->exchangeFromProgrammaticToken(
+                $this->createProgrammaticTokenRequest(),
+                self::SUBJECT_TOKEN,
+            ),
+        );
+
+        self::assertNotInstanceOf(ContextualAuthenticationException::class, $exception);
+        self::assertSame('Authentication token is not allowed to access the project.', $exception->getMessageKey());
     }
 
     public function testExchangeMapsMaintenanceExceptionTo503(): void

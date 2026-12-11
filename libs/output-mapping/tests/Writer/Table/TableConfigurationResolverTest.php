@@ -551,6 +551,75 @@ class TableConfigurationResolverTest extends TestCase
         self::assertEquals($expectedConfig, $config);
     }
 
+    public function testValuesFromWorkspaceWithoutWorkspaceIdIsUserErrorForLocalSource(): void
+    {
+        $configuration = $this->createMock(OutputMappingSettings::class);
+        $configuration->expects(self::once())->method('getDefaultBucket')->willReturn('in.c-main');
+
+        $source = $this->createMock(MappingFromRawConfigurationAndPhysicalDataWithManifest::class);
+        $source->expects(self::once())->method('getSourceType')->willReturn(SourceType::LOCAL);
+        $source->expects(self::never())->method('getWorkspaceId');
+        $source->expects(self::atLeastOnce())->method('getSourceName')->willReturn('table1');
+
+        $this->expectException(InvalidOutputException::class);
+        $this->expectExceptionMessage(
+            'Cannot delete rows from the output table "table1": the "values_from_workspace" delete filter ' .
+            '("From transformation table") is not supported for this component',
+        );
+
+        (new TableConfigurationResolver($this->logger))->resolveTableConfiguration(
+            $configuration,
+            $source,
+            ['destination' => 'in.c-main.table1'],
+            [
+                'destination' => 'in.c-main.table1',
+                'delete_where' => [
+                    [
+                        'where_filters' => [
+                            [
+                                'column' => 'id',
+                                'operator' => 'eq',
+                                'values_from_workspace' => ['table' => 'ids', 'column' => 'id'],
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+            new SystemMetadata(['componentId' => 'keboola.duckdb-transformation']),
+        );
+    }
+
+    public function testValuesFromWorkspaceWithExplicitWorkspaceIdIsKeptForLocalSource(): void
+    {
+        $configuration = $this->createMock(OutputMappingSettings::class);
+        $configuration->expects(self::once())->method('getDefaultBucket')->willReturn('in.c-main');
+        $configuration->expects(self::once())->method('hasTagStagingFilesFeature')->willReturn(false);
+
+        $source = $this->createMock(MappingFromRawConfigurationAndPhysicalDataWithManifest::class);
+        $source->expects(self::once())->method('getSourceType')->willReturn(SourceType::LOCAL);
+        $source->expects(self::never())->method('getWorkspaceId');
+        $source->expects(self::atLeastOnce())->method('getSourceName')->willReturn('table1');
+
+        $whereFilter = [
+            'column' => 'id',
+            'operator' => 'eq',
+            'values_from_workspace' => ['workspace_id' => '456', 'table' => 'ids', 'column' => 'id'],
+        ];
+
+        $config = (new TableConfigurationResolver($this->logger))->resolveTableConfiguration(
+            $configuration,
+            $source,
+            ['destination' => 'in.c-main.table1'],
+            [
+                'destination' => 'in.c-main.table1',
+                'delete_where' => [['where_filters' => [$whereFilter]]],
+            ],
+            new SystemMetadata(['componentId' => 'keboola.test']),
+        );
+
+        self::assertSame([$whereFilter], $config['delete_where'][0]['where_filters']);
+    }
+
     public function testPolicyTagsInManifestAreUserError(): void
     {
         $configuration = $this->createMock(OutputMappingSettings::class);

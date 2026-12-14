@@ -15,8 +15,8 @@ class DevBranchCreatedEvent implements EventInterface
         public readonly string $uuid,
         public readonly int $projectId,
 
-        public readonly int $accessTokenId,
-        public readonly string $accessTokenName,
+        public readonly ?int $accessTokenId,
+        public readonly ?string $accessTokenName,
 
         public readonly string|int $objectId,
         public readonly string $objectType,
@@ -24,6 +24,9 @@ class DevBranchCreatedEvent implements EventInterface
 
         public readonly string $message,
         public readonly array $params,
+
+        /** @var array{type: string, id: string, tokenId: int|null, adminId: int|null, name: string, projectId: int, credentialName: string|null, rootSessionId: string|null, manageToken: array{type: string, id: string|int}|null}|null the actor of the event, if Connection sent one */
+        public readonly ?array $actor = null,
     ) {
     }
 
@@ -41,13 +44,14 @@ class DevBranchCreatedEvent implements EventInterface
         return new self(
             $data['uuid'],
             $data['idProject'],
-            $data['idAccessToken'],
-            $data['accessTokenName'],
+            $data['idAccessToken'] ?? null,
+            $data['accessTokenName'] ?? null,
             $data['objectId'],
             $data['objectType'],
             $data['objectName'],
             $data['message'],
             $data['params'],
+            $data['actor'] ?? null,
         );
     }
 
@@ -64,6 +68,7 @@ class DevBranchCreatedEvent implements EventInterface
             'objectName' => $this->objectName,
             'message' => $this->message,
             'params' => $this->params,
+            'actor' => $this->actor,
         ];
     }
 

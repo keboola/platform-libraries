@@ -15,8 +15,8 @@ class ComponentConfigurationDeletedEvent implements EventInterface
         public readonly string $uuid,
         public readonly int $projectId,
 
-        public readonly int $accessTokenId,
-        public readonly string $accessTokenName,
+        public readonly ?int $accessTokenId,
+        public readonly ?string $accessTokenName,
 
         public readonly string|int $objectId,
         public readonly string $objectType,
@@ -28,6 +28,9 @@ class ComponentConfigurationDeletedEvent implements EventInterface
         public readonly int $idBranch,
         public readonly string $component,
         public readonly string $configurationId,
+
+        /** @var array{type: string, id: string, tokenId: int|null, adminId: int|null, name: string, projectId: int, credentialName: string|null, rootSessionId: string|null, manageToken: array{type: string, id: string|int}|null}|null the actor of the event, if Connection sent one */
+        public readonly ?array $actor = null,
     ) {
     }
 
@@ -45,8 +48,8 @@ class ComponentConfigurationDeletedEvent implements EventInterface
         return new self(
             $data['uuid'],
             $data['idProject'],
-            $data['idAccessToken'],
-            $data['accessTokenName'],
+            $data['idAccessToken'] ?? null,
+            $data['accessTokenName'] ?? null,
             $data['objectId'],
             $data['objectType'],
             $data['objectName'],
@@ -55,6 +58,7 @@ class ComponentConfigurationDeletedEvent implements EventInterface
             $data['idBranch'],
             $data['params']['component'],
             $data['params']['configurationId'],
+            $data['actor'] ?? null,
         );
     }
 
@@ -72,6 +76,7 @@ class ComponentConfigurationDeletedEvent implements EventInterface
             'message' => $this->message,
             'params' => $this->params,
             'idBranch' => $this->idBranch,
+            'actor' => $this->actor,
         ];
     }
 

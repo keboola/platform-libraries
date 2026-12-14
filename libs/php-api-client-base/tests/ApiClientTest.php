@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Keboola\ApiClientBase\Tests;
 
+use Generator;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Keboola\ApiClientBase\ApiClient;
 use Keboola\ApiClientBase\ApiClientOptions;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Auth\ManageApiTokenAuthenticator;
 use Keboola\ApiClientBase\Auth\NoAuthAuthenticator;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
@@ -286,6 +289,111 @@ class ApiClientTest extends TestCase
 
         // initial attempt + one retry — the auth failure went through RetryDecider
         self::assertSame(2, $authenticator->calls);
+    }
+
+    /**
+     * @return Generator<string, array{location: string}>
+     */
+    public static function crossOriginRedirectProvider(): Generator
+    {
+        yield 'different host' => ['location' => 'https://evil.example/steal'];
+        yield 'scheme downgrade, same host' => ['location' => 'http://example.test/downgrade'];
+        yield 'different port, same host' => ['location' => 'https://example.test:8443/other-port'];
+    }
+
+    /**
+     * The auth middleware sits inside Guzzle's redirect middleware, so on a 3xx it would
+     * re-attach `Authorization: Bearer <token>` to the redirect target even when Guzzle
+     * stripped it as cross-origin. It must only attach credentials same-origin with base_uri.
+     *
+     * @dataProvider crossOriginRedirectProvider
+     */
+    public function testDoesNotAttachCredentialsToCrossOriginRedirectTarget(string $location): void
+    {
+        $requests = [];
+        $client = $this->createRecordingClient(
+            new MockHandler([
+                new Response(302, ['Location' => $location]),
+                new Response(200, [], '{}'),
+            ]),
+            $requests,
+        );
+
+        $client->sendRequest(new Request('GET', 'foo'));
+
+        self::assertCount(2, $requests);
+        self::assertSame('example.test', $requests[0]->getUri()->getHost());
+        self::assertSame('Bearer secret-token', $requests[0]->getHeaderLine('Authorization'));
+        // The cross-origin redirect target must NOT receive the credential.
+        self::assertSame($location, (string) $requests[1]->getUri());
+        self::assertSame('', $requests[1]->getHeaderLine('Authorization'));
+    }
+
+    /**
+     * @return Generator<string, array{location: string}>
+     */
+    public static function sameOriginRedirectProvider(): Generator
+    {
+        yield 'same host, other path' => ['location' => 'https://example.test/other'];
+        yield 'explicit default port' => ['location' => 'https://example.test:443/other'];
+    }
+
+    /**
+     * @dataProvider sameOriginRedirectProvider
+     */
+    public function testKeepsCredentialsOnSameOriginRedirect(string $location): void
+    {
+        $requests = [];
+        $client = $this->createRecordingClient(
+            new MockHandler([
+                new Response(302, ['Location' => $location]),
+                new Response(200, [], '{}'),
+            ]),
+            $requests,
+        );
+
+        $client->sendRequest(new Request('GET', 'foo'));
+
+        self::assertCount(2, $requests);
+        self::assertSame('Bearer secret-token', $requests[0]->getHeaderLine('Authorization'));
+        // Guzzle normalizes default ports away, so compare host/scheme, not the raw string.
+        self::assertSame('example.test', $requests[1]->getUri()->getHost());
+        self::assertSame('https', $requests[1]->getUri()->getScheme());
+        self::assertSame('Bearer secret-token', $requests[1]->getHeaderLine('Authorization'));
+    }
+
+    /**
+     * Builds an ApiClient on a MockHandler and pushes a recording middleware innermost on the
+     * stack (after ApiClient pushed its own middlewares during construction), so every request
+     * is captured as sent — post-auth — including redirect targets re-entering the stack.
+     *
+     * @param list<RequestInterface> $requests
+     */
+    private function createRecordingClient(MockHandler $mock, array &$requests): ApiClient
+    {
+        $stack = HandlerStack::create($mock);
+        $client = new ApiClient(
+            'https://example.test',
+            new BearerTokenAuthenticator('secret-token'),
+            new ApiClientOptions(requestHandler: $stack),
+        );
+        $stack->push(
+            static function (callable $handler) use (&$requests): callable {
+                return static function (
+                    RequestInterface $request,
+                    array $options,
+                ) use (
+                    $handler,
+                    &$requests,
+                ): PromiseInterface {
+                    $requests[] = $request;
+                    return $handler($request, $options);
+                };
+            },
+            'record',
+        );
+
+        return $client;
     }
 
     public function testThrowsConfiguredExceptionClass(): void

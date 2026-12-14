@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\ApiClientBase\Auth;
 
 use Psr\Http\Message\RequestInterface;
+use RuntimeException;
 use SensitiveParameter;
 use Webmozart\Assert\Assert;
 
@@ -20,6 +21,13 @@ final readonly class BearerTokenAuthenticator implements RequestAuthenticatorInt
     public const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
 
     /**
+     * Visible ASCII only: a token containing whitespace or control characters would either be
+     * rejected by psr7 `withHeader()` with the full token in the exception message, or smuggle
+     * extra header lines (`tok\r\nX-Injected: 1`) into the request.
+     */
+    private const TOKEN_PATTERN = '/^[\x21-\x7E]+$/D';
+
+    /**
      * @param non-empty-string $token
      * @param non-empty-string|null $projectId
      */
@@ -29,7 +37,41 @@ final readonly class BearerTokenAuthenticator implements RequestAuthenticatorInt
         private ?string $projectId = null,
     ) {
         Assert::stringNotEmpty($token, 'Bearer token must not be empty');
+        // No %s in the message: webmozart formats the value into it, which would leak the token.
+        Assert::regex(
+            $token,
+            self::TOKEN_PATTERN,
+            'Bearer token must be a non-empty string of visible ASCII characters',
+        );
         Assert::nullOrStringNotEmpty($projectId, 'Project id must not be empty when provided');
+        if ($projectId !== null) {
+            Assert::regex(
+                $projectId,
+                self::TOKEN_PATTERN,
+                'Project id must be a non-empty string of visible ASCII characters',
+            );
+        }
+    }
+
+    /**
+     * Never expose the raw token through var_dump()/print_r().
+     *
+     * @return array{token: string, projectId: string|null}
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'token' => '***',
+            'projectId' => $this->projectId,
+        ];
+    }
+
+    /**
+     * The token must not end up in a serialized payload (cache, queue message, session).
+     */
+    public function __serialize(): array
+    {
+        throw new RuntimeException('BearerTokenAuthenticator cannot be serialized: it holds a secret token');
     }
 
     public function __invoke(RequestInterface $request): RequestInterface

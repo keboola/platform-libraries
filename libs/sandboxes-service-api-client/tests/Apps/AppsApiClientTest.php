@@ -9,6 +9,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
 use Keboola\ApiClientBase\ApiClient;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Json;
 use Keboola\SandboxesServiceApiClient\Apps\App;
 use Keboola\SandboxesServiceApiClient\Apps\AppsApiClient;
@@ -84,6 +85,43 @@ class AppsApiClientTest extends TestCase
             '',
             $store->requests[0],
         );
+    }
+
+    public function testBearerAuthenticatorSendsBearerAndProjectIdHeaders(): void
+    {
+        $responseBody = [
+            [
+                'id' => 'app-id-1',
+                'projectId' => 'project-id',
+                'componentId' => 'keboola.data-apps',
+                'branchId' => null,
+                'configId' => 'config-id-1',
+                'configVersion' => '1',
+                'state' => 'running',
+                'desiredState' => 'running',
+                'lastRequestTimestamp' => '2024-02-01T08:00:00+01:00',
+                'url' => 'https://example.com',
+                'autoSuspendAfterSeconds' => 3600,
+            ],
+        ];
+
+        $mock = new MockHandler([
+            new Response(200, ['Content-Type' => 'application/json'], Json::encodeArray($responseBody)),
+        ]);
+        [$requestHandler, $store] = self::createCapturingHandler($mock);
+
+        $client = new AppsApiClient(
+            'https://data-apps.keboola.com',
+            new BearerTokenAuthenticator('bearer-token', '123'),
+            backoffMaxTries: 0,
+            requestHandler: $requestHandler,
+        );
+        $client->listApps();
+
+        self::assertCount(1, $store->requests);
+        self::assertSame('Bearer bearer-token', $store->requests[0]->getHeaderLine('Authorization'));
+        self::assertSame('123', $store->requests[0]->getHeaderLine('X-KBC-ProjectId'));
+        self::assertFalse($store->requests[0]->hasHeader('X-StorageApi-Token'));
     }
 
     public function testListAppsWithOffsetAndLimit(): void

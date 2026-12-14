@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Keboola\QueryApi\Tests\Phpunit;
 
 use GuzzleHttp\Psr7\Response;
+use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ApiClientBase\Json;
 use Keboola\QueryApi\Client;
 use Keboola\QueryApi\Exception\ClientException;
 use Keboola\QueryApi\Tests\ApiClientTestTrait;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 use Webmozart\Assert\InvalidArgumentException;
 
 class ClientTest extends TestCase
@@ -82,6 +84,39 @@ class ClientTest extends TestCase
             $history[0]['request']->getUri()->__toString(),
         );
         self::assertSame(self::TOKEN, $history[0]['request']->getHeaderLine('X-StorageApi-Token'));
+    }
+
+    public function testCustomAuthenticatorReplacesStorageTokenHeader(): void
+    {
+        $requestHandler = self::createRequestHandler($history, [
+            new Response(200, ['Content-Type' => 'application/json'], Json::encodeArray([
+                'queryJobId' => 'job-12345',
+                'status' => 'running',
+                'actorType' => 'user',
+                'createdAt' => '2024-01-01T00:00:00Z',
+                'changedAt' => '2024-01-01T00:00:00Z',
+                'statements' => [],
+            ])),
+        ]);
+        // php-api-client-base is pinned to a released version in this library, so the bearer
+        // authenticator is emulated with an anonymous RequestAuthenticatorInterface.
+        $authenticator = new class implements RequestAuthenticatorInterface {
+            public function __invoke(RequestInterface $request): RequestInterface
+            {
+                return $request
+                    ->withHeader('Authorization', 'Bearer bearer-token')
+                    ->withHeader('X-KBC-ProjectId', '123');
+            }
+        };
+        $client = new Client(self::BASE_URL, $authenticator, requestHandler: $requestHandler(...));
+
+        $response = $client->getJobStatus('job-12345');
+
+        self::assertSame('job-12345', $response->getQueryJobId());
+        self::assertCount(1, $history);
+        self::assertSame('Bearer bearer-token', $history[0]['request']->getHeaderLine('Authorization'));
+        self::assertSame('123', $history[0]['request']->getHeaderLine('X-KBC-ProjectId'));
+        self::assertFalse($history[0]['request']->hasHeader('X-StorageApi-Token'));
     }
 
     public function testCancelJob(): void

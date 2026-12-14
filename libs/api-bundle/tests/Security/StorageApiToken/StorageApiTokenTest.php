@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Tests\Security\StorageApiToken;
 
+use GuzzleHttp\Psr7\Request as GuzzleRequest;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiToken;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
+use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator as RawStorageTokenAuthenticator;
 use Keboola\StorageApiBranch\Factory\AuthType;
+use LogicException;
 use PHPUnit\Framework\TestCase;
 
 class StorageApiTokenTest extends TestCase
@@ -171,5 +175,145 @@ class StorageApiTokenTest extends TestCase
         );
 
         self::assertSame(AuthType::BEARER, $token->getTokenType());
+    }
+
+    // ---------------------------------------------------------------------------
+    // Verified project id (bearer pass-on)
+    // ---------------------------------------------------------------------------
+
+    public function testVerifiedProjectIdFromHeaderWinsOverTokenDetailOwner(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'kbc_at_secret',
+            AuthType::BEARER,
+            123,
+        );
+
+        self::assertSame(123, $token->getVerifiedProjectId());
+        self::assertSame('123', $token->getProjectId());
+    }
+
+    public function testProjectIdFallsBackToTokenDetailOwnerWithoutVerifiedProjectId(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'tokenValue',
+            AuthType::STORAGE_TOKEN,
+        );
+
+        self::assertNull($token->getVerifiedProjectId());
+        self::assertSame('456', $token->getProjectId());
+    }
+
+    // ---------------------------------------------------------------------------
+    // callingCredential (bearer pass-on, keboola/connection#10101)
+    // ---------------------------------------------------------------------------
+
+    public function testCallingCredentialIsExposedFromTokenDetail(): void
+    {
+        $credential = ['tokenType' => 'BEARER', 'projectId' => 123];
+        $token = new StorageApiToken(
+            [
+                'id' => '123',
+                'owner' => ['id' => '123', 'features' => []],
+                'callingCredential' => $credential,
+            ],
+            'kbc_at_secret',
+            AuthType::BEARER,
+            123,
+        );
+
+        self::assertSame($credential, $token->getCallingCredential());
+    }
+
+    public function testCallingCredentialIsNullWhenAbsentOrMalformed(): void
+    {
+        $withoutCredential = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'tokenValue',
+            AuthType::STORAGE_TOKEN,
+        );
+        self::assertNull($withoutCredential->getCallingCredential());
+
+        $malformedCredential = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []], 'callingCredential' => 'nope'],
+            'tokenValue',
+            AuthType::STORAGE_TOKEN,
+        );
+        self::assertNull($malformedCredential->getCallingCredential());
+    }
+
+    // ---------------------------------------------------------------------------
+    // createRequestAuthenticator – outgoing client helper
+    // ---------------------------------------------------------------------------
+
+    public function testCreateRequestAuthenticatorBuildsBearerAuthenticatorForBearerToken(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'kbc_at_secret',
+            AuthType::BEARER,
+            123,
+        );
+
+        $authenticator = $token->createRequestAuthenticator();
+
+        self::assertInstanceOf(BearerTokenAuthenticator::class, $authenticator);
+        $request = $authenticator(new GuzzleRequest('GET', 'https://example.com'));
+        self::assertSame('Bearer kbc_at_secret', $request->getHeaderLine('Authorization'));
+        self::assertSame('123', $request->getHeaderLine('X-KBC-ProjectId'));
+        self::assertSame('', $request->getHeaderLine('X-StorageApi-Token'));
+    }
+
+    public function testCreateRequestAuthenticatorBuildsStorageTokenAuthenticatorForStorageToken(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'legacy-token',
+            AuthType::STORAGE_TOKEN,
+        );
+
+        $authenticator = $token->createRequestAuthenticator();
+
+        self::assertInstanceOf(RawStorageTokenAuthenticator::class, $authenticator);
+        $request = $authenticator(new GuzzleRequest('GET', 'https://example.com'));
+        self::assertSame('legacy-token', $request->getHeaderLine('X-StorageApi-Token'));
+        self::assertSame('', $request->getHeaderLine('Authorization'));
+    }
+
+    // ---------------------------------------------------------------------------
+    // getStorageTokenValue – loud guard against bearer-as-storage-token
+    // ---------------------------------------------------------------------------
+
+    public function testGetStorageTokenValueReturnsValueForStorageToken(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'legacy-token',
+            AuthType::STORAGE_TOKEN,
+        );
+
+        self::assertSame('legacy-token', $token->getStorageTokenValue());
+    }
+
+    public function testGetStorageTokenValueFailsLoudlyForBearerToken(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            'kbc_at_secret',
+            AuthType::BEARER,
+            123,
+        );
+
+        try {
+            $token->getStorageTokenValue();
+            self::fail('Expected LogicException was not thrown.');
+        } catch (LogicException $e) {
+            self::assertStringContainsString('X-StorageApi-Token', $e->getMessage());
+            self::assertStringContainsString('createRequestAuthenticator', $e->getMessage());
+            // The bearer value must not leak into the error message.
+            self::assertStringNotContainsString('kbc_at_secret', $e->getMessage());
+        }
     }
 }

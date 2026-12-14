@@ -119,6 +119,80 @@ class StorageApiTokenAuthenticatorTest extends TestCase
         self::assertSame($expectedToken, $result);
     }
 
+    public function testAuthenticateTokenPassesOnProgrammaticCredentialWhenRouteOptsIn(): void
+    {
+        $expectedToken = $this->createMock(StorageApiToken::class);
+        $request = Request::create('https://keboola.com');
+
+        $tokenFactory = $this->createMock(StorageApiTokenFactory::class);
+        $tokenFactory
+            ->expects(self::once())
+            ->method('verifyPassOnBearer')
+            ->with($request, self::SUBJECT_TOKEN)
+            ->willReturn($expectedToken);
+        $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
+        $tokenFactory->expects(self::never())->method('createFromValue');
+
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+
+        $result = $authenticator->authenticateToken(
+            new StorageApiTokenAuth(passOnBearer: true),
+            new RequestToken(self::SUBJECT_TOKEN, RequestTokenType::Programmatic),
+            $request,
+        );
+
+        self::assertSame($expectedToken, $result);
+    }
+
+    public function testAuthenticateTokenExchangesProgrammaticCredentialWhenPassOnExplicitlyDisabled(): void
+    {
+        $expectedToken = $this->createMock(StorageApiToken::class);
+        $request = Request::create('https://keboola.com');
+
+        $tokenFactory = $this->createMock(StorageApiTokenFactory::class);
+        $tokenFactory
+            ->expects(self::once())
+            ->method('exchangeFromProgrammaticToken')
+            ->with($request, self::SUBJECT_TOKEN)
+            ->willReturn($expectedToken);
+        $tokenFactory->expects(self::never())->method('verifyPassOnBearer');
+
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+
+        $result = $authenticator->authenticateToken(
+            new StorageApiTokenAuth(passOnBearer: false),
+            new RequestToken(self::SUBJECT_TOKEN, RequestTokenType::Programmatic),
+            $request,
+        );
+
+        self::assertSame($expectedToken, $result);
+    }
+
+    public function testPassOnOptInDoesNotChangeOAuthCredentialHandling(): void
+    {
+        $expectedToken = $this->createMock(StorageApiToken::class);
+        $request = Request::create('https://keboola.com');
+
+        $tokenFactory = $this->createMock(StorageApiTokenFactory::class);
+        $tokenFactory
+            ->expects(self::once())
+            ->method('createFromValue')
+            ->with($request, 'oauth-access-token', AuthType::BEARER)
+            ->willReturn($expectedToken);
+        $tokenFactory->expects(self::never())->method('verifyPassOnBearer');
+        $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
+
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+
+        $result = $authenticator->authenticateToken(
+            new StorageApiTokenAuth(passOnBearer: true),
+            new RequestToken('oauth-access-token', RequestTokenType::OAuthToken),
+            $request,
+        );
+
+        self::assertSame($expectedToken, $result);
+    }
+
     // ---------------------------------------------------------------------------
     // authorizeToken
     // ---------------------------------------------------------------------------

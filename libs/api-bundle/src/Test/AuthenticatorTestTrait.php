@@ -205,6 +205,40 @@ trait AuthenticatorTestTrait
     }
 
     /**
+     * Stubs the bearer pass-on path ({@see StorageApiTokenFactory::verifyPassOnBearer()}) used by
+     * `#[StorageApiTokenAuth(passOnBearer: true)]` routes, so guarded controllers can be exercised with
+     * a programmatic `kbc_at_`/`kbc_pat_` bearer without reaching Storage/Connection. The resolved
+     * {@see StorageApiToken} keeps the bearer as its value with {@see AuthType::BEARER} and records
+     * the verified project id, exactly as the pass-on path produces. The request the test issues
+     * must carry `Authorization: Bearer <kbc_at_…/kbc_pat_…>` plus `X-KBC-ProjectId: <projectId>`.
+     *
+     * @param list<string> $features
+     */
+    private function setupFakePassOnBearerToken(
+        string $projectId = '123',
+        array $features = [],
+        ?string $tokenString = null,
+        ?string $adminId = null,
+    ): StorageApiToken {
+        $tokenString ??= 'kbc_at_' . uniqid('fakePassOn-', true);
+        $tokenData = $this->buildFakeStorageTokenData($projectId, $features, $adminId);
+        $tokenData['callingCredential'] = ['tokenType' => 'BEARER'];
+
+        $storageApiClient = $this->createMock(StorageApiClient::class);
+        $storageApiClient->method('apiGet')->willReturn($tokenData);
+
+        $clientWrapper = $this->createMock(ClientWrapper::class);
+        $clientWrapper->method('getBasicClient')->willReturn($storageApiClient);
+
+        $clientFactory = $this->createMock(StorageClientRequestFactory::class);
+        $clientFactory->method('createClientWrapper')->willReturn($clientWrapper);
+
+        self::getContainer()->set(StorageClientRequestFactory::class, $clientFactory);
+
+        return new StorageApiToken($tokenData, $tokenString, AuthType::BEARER, (int) $projectId);
+    }
+
+    /**
      * Stubs the Manage API token verification used by #[ApplicationTokenAuth]. Works
      * whether the request carries the X-KBC-ManageApiToken header or the Kubernetes
      * ServiceAccount JWT (X-Kubernetes-Authorization) — both verify paths return the same token.

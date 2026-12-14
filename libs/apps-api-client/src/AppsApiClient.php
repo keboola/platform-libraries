@@ -9,6 +9,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use Keboola\ApiClientBase\ApiClient;
 use Keboola\ApiClientBase\ApiClientOptions;
+use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator;
 use Keboola\ApiClientBase\Json;
 use Keboola\AppsApiClient\Exception\AppsClientException;
@@ -26,12 +27,13 @@ class AppsApiClient
 
     /**
      * @param non-empty-string $baseUrl Apps API URL, e.g. https://apps.keboola.com
-     * @param non-empty-string $storageToken
+     * @param non-empty-string|RequestAuthenticatorInterface $storageToken Storage API token string (sent as
+     *     `X-StorageApi-Token`) or any authenticator, e.g. `BearerTokenAuthenticator`
      * @param int<0, max> $backoffMaxTries
      */
     public function __construct(
         string $baseUrl,
-        string $storageToken,
+        string|RequestAuthenticatorInterface $storageToken,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = ApiClientOptions::DEFAULT_BACKOFF_MAX_TRIES,
         int $connectTimeout = ApiClientOptions::DEFAULT_CONNECT_TIMEOUT,
@@ -39,9 +41,13 @@ class AppsApiClient
         string $userAgent = self::FALLBACK_USER_AGENT,
         null|Closure|HandlerStack $requestHandler = null,
     ) {
+        $authenticator = $storageToken instanceof RequestAuthenticatorInterface
+            ? $storageToken
+            : new StorageApiTokenAuthenticator($storageToken);
+
         $this->apiClient = new ApiClient(
             $baseUrl,
-            new StorageApiTokenAuthenticator($storageToken),
+            $authenticator,
             new ApiClientOptions(
                 userAgent: $userAgent,
                 backoffMaxTries: $backoffMaxTries,

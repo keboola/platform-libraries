@@ -7,6 +7,7 @@ namespace Keboola\AppsApiClient\Tests;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\AppsApiClient\AppsApiClient;
 use Keboola\AppsApiClient\Exception\AppsClientException;
 use Keboola\AppsApiClient\Model\App;
@@ -49,6 +50,26 @@ class AppsApiClientTest extends TestCase
         $request = self::lastRequest($mock);
         self::assertSame('GET', $request->getMethod());
         self::assertSame('https://apps.keboola.com/apps/123', (string) $request->getUri());
+    }
+
+    public function testBearerAuthenticatorSendsBearerAndProjectIdHeaders(): void
+    {
+        $mock = new MockHandler([new Response(200, [], (string) json_encode(AppTestData::app()))]);
+
+        $client = new AppsApiClient(
+            'https://apps.keboola.com',
+            new BearerTokenAuthenticator('bearer-token', '123'),
+            backoffMaxTries: 0,
+            requestHandler: HandlerStack::create($mock),
+        );
+        $app = $client->getApp('123');
+
+        self::assertSame('123', $app->id);
+        $request = $mock->getLastRequest();
+        self::assertNotNull($request);
+        self::assertSame('Bearer bearer-token', $request->getHeaderLine('Authorization'));
+        self::assertSame('123', $request->getHeaderLine('X-KBC-ProjectId'));
+        self::assertFalse($request->hasHeader('X-StorageApi-Token'));
     }
 
     public function testResumeApp(): void

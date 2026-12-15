@@ -10,6 +10,7 @@ use GuzzleHttp\Psr7\Request;
 use JsonException;
 use Keboola\ApiClientBase\ApiClient;
 use Keboola\ApiClientBase\ApiClientOptions;
+use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator;
 use Keboola\ApiClientBase\Json;
 use Keboola\SyncActionsClient\Exception\SyncActionsClientException;
@@ -28,12 +29,13 @@ class SyncActionsApiClient
 
     /**
      * @param non-empty-string $baseUrl
-     * @param non-empty-string $token
+     * @param non-empty-string|RequestAuthenticatorInterface $token Storage API token string (sent as
+     *     `X-StorageApi-Token`) or any authenticator, e.g. `BearerTokenAuthenticator`
      * @param int<0, max> $backoffMaxTries
      */
     public function __construct(
         string $baseUrl,
-        string $token,
+        string|RequestAuthenticatorInterface $token,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = self::DEFAULT_BACKOFF_MAX_TRIES,
         int $connectTimeout = ApiClientOptions::DEFAULT_CONNECT_TIMEOUT,
@@ -48,9 +50,13 @@ class SyncActionsApiClient
             $fullUserAgent .= ' - ' . $userAgent;
         }
 
+        $authenticator = $token instanceof RequestAuthenticatorInterface
+            ? $token
+            : new StorageApiTokenAuthenticator($token);
+
         $this->apiClient = new ApiClient(
             $baseUrl,
-            new StorageApiTokenAuthenticator($token),
+            $authenticator,
             new ApiClientOptions(
                 userAgent: $fullUserAgent,
                 backoffMaxTries: $backoffMaxTries,

@@ -9,6 +9,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
 use Keboola\ApiClientBase\ApiClient;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Json;
 use Keboola\SandboxesServiceApiClient\Exception\SandboxesServiceClientException;
 use Keboola\SandboxesServiceApiClient\Sandboxes\Legacy\Project;
@@ -70,6 +71,45 @@ class SandboxesApiClientTest extends TestCase
             '',
             $store->requests[0],
         );
+    }
+
+    public function testBearerAuthenticatorSendsBearerAndProjectIdHeaders(): void
+    {
+        $responseBody = [
+            'id' => 'sandbox-id',
+            'projectId' => 'project-id',
+            'tokenId' => 'token-id',
+            'componentId' => 'component-id-2',
+            'configurationId' => '124',
+            'configurationVersion' => '5',
+            'type' => 'sandbox-type',
+            'branchId' => null,
+            'active' => false,
+            'shared' => false,
+            'persistentStorage' => [
+                'pvcName' => null,
+                'k8sManifest' => null,
+            ],
+            'createdTimestamp' => '2024-02-01T08:00:00+01:00',
+        ];
+
+        $mock = new MockHandler([
+            new Response(200, ['Content-Type' => 'application/json'], Json::encodeArray($responseBody)),
+        ]);
+        [$requestHandler, $store] = self::createCapturingHandler($mock);
+
+        $client = new SandboxesApiClient(
+            'https://data-science.keboola.com',
+            new BearerTokenAuthenticator('bearer-token', '123'),
+            backoffMaxTries: 0,
+            requestHandler: $requestHandler,
+        );
+        $client->getSandbox('sandbox-id');
+
+        self::assertCount(1, $store->requests);
+        self::assertSame('Bearer bearer-token', $store->requests[0]->getHeaderLine('Authorization'));
+        self::assertSame('123', $store->requests[0]->getHeaderLine('X-KBC-ProjectId'));
+        self::assertFalse($store->requests[0]->hasHeader('X-StorageApi-Token'));
     }
 
     public function testCreateSandbox(): void

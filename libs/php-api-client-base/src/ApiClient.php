@@ -13,6 +13,9 @@ use GuzzleHttp\MessageFormatter;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriComparator;
+use GuzzleHttp\Psr7\UriResolver;
 use JsonException;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ApiClientBase\Exception\ClientException;
@@ -81,19 +84,34 @@ class ApiClient
         // authenticator failure — e.g. a projected SA token momentarily unreadable during
         // rotation — flows through the retry middleware above and the normal error handling
         // below (surfacing as ClientException), instead of bypassing both.
+        //
+        // The authenticator runs INSIDE Guzzle's redirect middleware, so on a 3xx it would be
+        // re-invoked for the redirect target and re-attach the credential header even when
+        // Guzzle stripped it as cross-origin. Attach credentials only when the request is
+        // same-origin with the configured base URI, so a redirect to another host/scheme/port
+        // never receives the token.
+        $baseUri = $baseUrl === null ? null : new Uri(rtrim($baseUrl, '/') . '/');
         $stack->push(
             /**
              * @param callable(RequestInterface, array<string, mixed>): PromiseInterface $handler
              * @return callable(RequestInterface, array<string, mixed>): PromiseInterface
              */
-            static function (callable $handler) use ($authenticator): callable {
+            static function (callable $handler) use ($authenticator, $baseUri): callable {
                 return static function (
                     RequestInterface $request,
                     array $options,
                 ) use (
                     $handler,
                     $authenticator,
+                    $baseUri,
                 ): PromiseInterface {
+                    if ($baseUri !== null
+                        && UriComparator::isCrossOrigin(UriResolver::resolve($baseUri, $request->getUri()), $baseUri)
+                    ) {
+                        // Cross-origin request (e.g. a redirect target): never attach credentials.
+                        return $handler($request, $options);
+                    }
+
                     try {
                         $request = $authenticator($request);
                     } catch (Throwable $e) {

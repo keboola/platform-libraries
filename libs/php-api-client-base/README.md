@@ -48,8 +48,9 @@ composer require keboola/php-api-client-base
   auth schemes: `StorageApiTokenAuthenticator` (`X-StorageApi-Token`),
   `ManageApiTokenAuthenticator` (`X-KBC-ManageApiToken`),
   `KeboolaServiceAccountAuthenticator` (projected SA token →
-  `X-Kubernetes-Authorization`), `NoAuthAuthenticator` (explicit no-op for
-  unauthenticated calls).
+  `X-Kubernetes-Authorization`), `BearerTokenAuthenticator`
+  (`Authorization: Bearer` + optional `X-KBC-ProjectId`),
+  `NoAuthAuthenticator` (explicit no-op for unauthenticated calls).
 - `ErrorMessageResolverInterface`, `DefaultErrorMessageResolver`, `RetryDecider`,
   `Json`, `ResponseModelInterface`, `Exception\ClientException`.
 

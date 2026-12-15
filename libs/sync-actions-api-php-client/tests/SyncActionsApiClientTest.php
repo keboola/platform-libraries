@@ -6,6 +6,7 @@ namespace Keboola\SyncActionsClient\Tests;
 
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\SyncActionsClient\ActionData;
 use Keboola\SyncActionsClient\Exception\SyncActionsClientException;
 use Keboola\SyncActionsClient\SyncActionsApiClient;
@@ -62,6 +63,27 @@ class SyncActionsApiClientTest extends TestCase
             '{"componentId":"keboola.runner-config-test","action":"someAction","configData":[]}',
             $requestsHistory[0]['request'],
         );
+    }
+
+    public function testBearerAuthenticatorSendsBearerAndProjectIdHeaders(): void
+    {
+        $requestHandler = self::createRequestHandler($requestsHistory, [
+            new Response(201, ['Content-Type' => 'application/json'], '{"foo": "bar"}'),
+        ]);
+
+        $client = new SyncActionsApiClient(
+            self::BASE_URL,
+            new BearerTokenAuthenticator('bearer-token', '123'),
+            requestHandler: $requestHandler(...),
+        );
+
+        $response = $client->callAction(new ActionData(self::COMPONENT_ID, 'someAction'));
+
+        self::assertSame('bar', $response->data->foo);
+        self::assertCount(1, $requestsHistory);
+        self::assertSame('Bearer bearer-token', $requestsHistory[0]['request']->getHeaderLine('Authorization'));
+        self::assertSame('123', $requestsHistory[0]['request']->getHeaderLine('X-KBC-ProjectId'));
+        self::assertFalse($requestsHistory[0]['request']->hasHeader('X-StorageApi-Token'));
     }
 
     public function testCallActionPreservesObjectFidelity(): void

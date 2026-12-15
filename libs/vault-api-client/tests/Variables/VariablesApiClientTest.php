@@ -6,6 +6,7 @@ namespace Keboola\VaultApiClient\Tests\Variables;
 
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Json;
 use Keboola\VaultApiClient\Exception\VaultClientException;
 use Keboola\VaultApiClient\Tests\ApiClientTestTrait;
@@ -316,6 +317,26 @@ class VariablesApiClientTest extends TestCase
 
         self::assertCount(1, $requestsHistory);
         self::assertSame($customToken, $requestsHistory[0]['request']->getHeaderLine('X-StorageApi-Token'));
+    }
+
+    public function testBearerAuthenticatorSendsBearerAndProjectIdHeaders(): void
+    {
+        $requestHandler = self::createRequestHandler($requestsHistory, [
+            new Response(200),
+        ]);
+
+        $client = new VariablesApiClient(
+            self::BASE_URL,
+            new BearerTokenAuthenticator('bearer-token', '123'),
+            requestHandler: $requestHandler(...),
+        );
+
+        $client->deleteVariable('hash');
+
+        self::assertCount(1, $requestsHistory);
+        self::assertSame('Bearer bearer-token', $requestsHistory[0]['request']->getHeaderLine('Authorization'));
+        self::assertSame('123', $requestsHistory[0]['request']->getHeaderLine('X-KBC-ProjectId'));
+        self::assertFalse($requestsHistory[0]['request']->hasHeader('X-StorageApi-Token'));
     }
 
     public function testClientErrorMessageTrimsWhitespace(): void

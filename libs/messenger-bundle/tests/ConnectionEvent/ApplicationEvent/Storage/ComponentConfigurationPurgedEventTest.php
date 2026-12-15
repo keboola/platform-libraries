@@ -32,6 +32,36 @@ class ComponentConfigurationPurgedEventTest extends TestCase
         ],
     ];
 
+    private const EVENT_MESSAGE_DATA_ACTOR_NO_TOKEN = [
+        'data' => [
+            'name' => 'storage.componentConfigurationPurged',
+            'uuid' => 'uuid-123',
+            'idProject' => 123,
+            'objectId' => 'object-id-123',
+            'objectType' => 'configuration',
+            'objectName' => 'My Kafka Data Destination',
+            'message' => 'Component configuration purged',
+            'params' => [
+                'component' => 'keboola.wr-kafka',
+                'configurationId' => '01k0vea53rhcw3anmg57w2k2aj',
+                'name' => 'My Kafka Data Destination',
+                'version' => 6,
+            ],
+            'idBranch' => 789,
+            'actor' => [
+                'type' => 'system',
+                'id' => 'internal',
+                'tokenId' => 0,
+                'adminId' => null,
+                'name' => 'internal',
+                'projectId' => 123,
+                'credentialName' => null,
+                'rootSessionId' => null,
+                'manageToken' => null,
+            ],
+        ],
+    ];
+
     public function testDecodeFromEvent(): void
     {
         $eventFactory = new ApplicationEventFactory();
@@ -39,6 +69,18 @@ class ComponentConfigurationPurgedEventTest extends TestCase
 
         self::assertInstanceOf(ComponentConfigurationPurgedEvent::class, $event);
         self::assertSame('uuid-123', $event->getId());
+    }
+
+    public function testDecodeFromEventWithoutTokenIdWithActor(): void
+    {
+        $eventFactory = new ApplicationEventFactory();
+        $event = $eventFactory->createEventFromArray(self::EVENT_MESSAGE_DATA_ACTOR_NO_TOKEN);
+
+        self::assertInstanceOf(ComponentConfigurationPurgedEvent::class, $event);
+        self::assertNull($event->accessTokenId);
+        self::assertNull($event->accessTokenName);
+        self::assertNotNull($event->actor);
+        self::assertSame('system', $event->actor['type']);
     }
 
     public function testCreateFromArray(): void
@@ -62,6 +104,30 @@ class ComponentConfigurationPurgedEventTest extends TestCase
         self::assertSame(789, $event->idBranch);
         self::assertSame('keboola.wr-kafka', $event->component);
         self::assertSame('01k0vea53rhcw3anmg57w2k2aj', $event->configurationId);
+        self::assertNull($event->actor);
+    }
+
+    public function testCreateFromArrayWithoutTokenIdWithActor(): void
+    {
+        $event = ComponentConfigurationPurgedEvent::fromArray(self::EVENT_MESSAGE_DATA_ACTOR_NO_TOKEN['data']);
+
+        self::assertSame('uuid-123', $event->uuid);
+        self::assertSame(123, $event->projectId);
+        self::assertNull($event->accessTokenId);
+        self::assertNull($event->accessTokenName);
+        self::assertSame('object-id-123', $event->objectId);
+        self::assertSame('configuration', $event->objectType);
+        self::assertSame('My Kafka Data Destination', $event->objectName);
+        self::assertSame('Component configuration purged', $event->message);
+        self::assertSame(789, $event->idBranch);
+        self::assertSame('keboola.wr-kafka', $event->component);
+        self::assertSame('01k0vea53rhcw3anmg57w2k2aj', $event->configurationId);
+        self::assertSame(self::EVENT_MESSAGE_DATA_ACTOR_NO_TOKEN['data']['actor'], $event->actor);
+
+        $array = $event->toArray();
+        self::assertNull($array['idAccessToken']);
+        self::assertNull($array['accessTokenName']);
+        self::assertSame(self::EVENT_MESSAGE_DATA_ACTOR_NO_TOKEN['data']['actor'], $array['actor']);
     }
 
     public function testCreateFromArrayWithInvalidName(): void
@@ -98,6 +164,7 @@ class ComponentConfigurationPurgedEventTest extends TestCase
                 'version' => 6,
             ],
             'idBranch' => 789,
+            'actor' => null,
         ], $event->toArray());
     }
 }

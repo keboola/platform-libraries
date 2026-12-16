@@ -25,7 +25,8 @@ This replaces the rule of record 0040, which dropped only the successful ones, a
 Two parts do it:
 
 - **At the start.** The package sets `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` to `kbc_spankind`. It is the strategy
-  `spankind` of the SDK (record [0028](0028-package-owns-its-otel-defaults.md)) with one more rule: for a `CLIENT`
+  `spankind` of the SDK (record [0028](0028-package-owns-its-otel-defaults.md)), minus its rule for `CLIENT` spans
+  (record [0051](0051-nested-client-spans-are-exported.md)), with one more rule: for a `CLIENT`
   span, the span is suppressed when the parent context holds no valid span. A suppressed span is the invalid span of
   its parent, so nothing is exported and the propagator sends no `traceparent`. A span inside it that is not a client
   span starts a trace of its own, with no missing parent. The classes are in `src/Sdk/Suppression/` and use only the
@@ -81,7 +82,7 @@ dependencies run these tests.
 Tested: the real SDK in a process, for a root client span that gets no span and no `traceparent`, for Guzzle (sync and
 async) and Symfony HttpClient calls without a parent, whose requests a server records without a `traceparent` (with the
 `console` exporter, so the filter plays no part), for Messenger headers inside a root client span, for a local and a
-remote parent (kept and propagated), for a client span inside a client span (still one span), for `INTERNAL` and
+remote parent (kept and propagated), for a client span inside a client span (both made, record [0051](0051-nested-client-spans-are-exported.md)), for `INTERNAL` and
 `PRODUCER` spans inside a suppressed one (new trace), for another strategy in the environment (warning, span made,
 dropped at the export), and by removing the rule. The filter for a root client span that succeeded and that failed, for
 one with a local and a remote parent, and for root spans of every other kind; a simulated web request, with a hand-made

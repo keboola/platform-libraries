@@ -88,6 +88,23 @@ switch (getenv('TEST_CASE')) {
         $unit->end();
         break;
 
+    case 'nested-same-kind':
+        /** @var SpanKind::KIND_* $kind */
+        $kind = (int) getenv('TEST_KIND');
+        $unit = Spans::start('unit', SpanKind::KIND_INTERNAL);
+        $unitScope = $unit->activate();
+        $outer = Spans::start('outer', $kind);
+        $outerScope = $outer->activate();
+        $inner = Spans::start('inner', $kind);
+        $result['outerRecording'] = $outer->isRecording();
+        $result['innerRecording'] = $inner->isRecording();
+        $inner->end();
+        $outerScope->detach();
+        $outer->end();
+        $unitScope->detach();
+        $unit->end();
+        break;
+
     case 'producer-in-root-client':
         $span = Spans::start('root client', SpanKind::KIND_CLIENT);
         $scope = $span->activate();

@@ -75,7 +75,7 @@ class InstalledPackageTest extends TestCase
                 'propagators' => ['traceparent', 'tracestate'],
                 'recordsUnsampledCaller' => true,
                 'recordsRootClient' => false,
-                'recordsNestedClient' => false,
+                'recordsNestedClient' => true,
                 'requestsDuringWork' => 0,
             ],
             $process->result(),

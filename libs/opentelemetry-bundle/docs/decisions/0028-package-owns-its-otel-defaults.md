@@ -15,7 +15,7 @@ each, as a way out for one service.
 |---|---|---|
 | `OTEL_PROPAGATORS` | `tracecontext` | record [0004](0004-w3c-tracecontext-only.md) |
 | `OTEL_TRACES_SAMPLER` | `always_on` | sampling is decided after the export, where the whole trace is known, so every span has to leave the service. With the SDK default, `parentbased_always_on`, a caller that did not sample a trace would hide the work of the service |
-| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `kbc_spankind` | two instrumentations of one call give one client span, and no client span without a parent (record [0043](0043-root-client-spans-not-exported.md)); `spankind` when the package cannot register its strategy |
+| `OTEL_EXPERIMENTAL_SPAN_SUPPRESSION_STRATEGY` | `kbc_spankind` | no server, producer or consumer span inside one of the same kind (record [0051](0051-nested-client-spans-are-exported.md)), and no client span without a parent (record [0043](0043-root-client-spans-not-exported.md)); `spankind` when the package cannot register its strategy |
 | `OTEL_BSP_SCHEDULE_DELAY` | `600000` | export at the end of a unit of work, record [0012](0012-export-at-unit-end-with-circuit-breaker.md) |
 | `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` | `2048` | the same |
 | `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | 3 s in the command line, 200 ms elsewhere, for traces | record [0047](0047-pause-after-two-failed-exports.md) |

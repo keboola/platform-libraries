@@ -128,13 +128,30 @@ class StorageApiTokenFactory
             ]),
         );
 
+        // Fail closed: the project from the header must match the project the bearer was actually
+        // verified in (owner.id of the token detail). A mismatch (or a missing owner.id) means
+        // Connection resolved the bearer in another project — an older deploy without
+        // keboola/connection#10101, a bug, or a token type that ignores the header — and authorizing
+        // in the header's project with another project's detail would be a cross-project mix-up.
+        $owner = $tokenInfo['owner'] ?? null;
+        $verifiedOwnerId = is_array($owner) ? ($owner['id'] ?? null) : null;
+        if (!is_scalar($verifiedOwnerId) || (string) $verifiedOwnerId !== (string) $projectId) {
+            throw new CustomUserMessageAuthenticationException(
+                'Authentication token is not allowed to access the project.',
+                [],
+                Response::HTTP_FORBIDDEN,
+            );
+        }
+
         return new StorageApiToken($tokenInfo, $bearerToken, AuthType::BEARER, $projectId);
     }
 
     /**
      * Runs one token-verification call through the 503 retry proxy and maps Storage errors to
      * authentication exceptions, shared by {@see self::createFromValue()} and
-     * {@see self::verifyPassOnBearer()}.
+     * {@see self::verifyPassOnBearer()}. 401/403 get fixed messages (the same texts as the exchange
+     * path in {@see self::mapResolverError()}) so no upstream verify text is echoed to the client;
+     * other 4xx keep Storage's message.
      *
      * @param callable(): mixed $verifyCall
      * @return array<mixed>
@@ -167,7 +184,12 @@ class StorageApiTokenFactory
                 );
             }
             if ($e->getCode() >= 400 && $e->getCode() < 500) {
-                throw new CustomUserMessageAuthenticationException($e->getMessage(), [], $e->getCode(), $e);
+                $message = match ($e->getCode()) {
+                    Response::HTTP_UNAUTHORIZED => 'Invalid authentication token.',
+                    Response::HTTP_FORBIDDEN => 'Authentication token is not allowed to access the project.',
+                    default => $e->getMessage(),
+                };
+                throw new CustomUserMessageAuthenticationException($message, [], $e->getCode(), $e);
             }
             throw $e;
         }

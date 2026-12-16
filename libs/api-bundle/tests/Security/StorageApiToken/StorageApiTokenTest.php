@@ -11,6 +11,7 @@ use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator as RawStorageTokenAu
 use Keboola\StorageApiBranch\Factory\AuthType;
 use LogicException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 class StorageApiTokenTest extends TestCase
 {
@@ -181,10 +182,12 @@ class StorageApiTokenTest extends TestCase
     // Verified project id (bearer pass-on)
     // ---------------------------------------------------------------------------
 
-    public function testVerifiedProjectIdFromHeaderWinsOverTokenDetailOwner(): void
+    public function testVerifiedProjectIdIsExposedAndUsedAsProjectId(): void
     {
+        // The factory cross-checks the header against the token detail's owner.id, so a token built
+        // on the pass-on path always carries a matching pair.
         $token = new StorageApiToken(
-            ['id' => '123', 'owner' => ['id' => '456', 'features' => []]],
+            ['id' => '123', 'owner' => ['id' => '123', 'features' => []]],
             'kbc_at_secret',
             AuthType::BEARER,
             123,
@@ -315,5 +318,40 @@ class StorageApiTokenTest extends TestCase
             // The bearer value must not leak into the error message.
             self::assertStringNotContainsString('kbc_at_secret', $e->getMessage());
         }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Secret masking in dumps / serialization
+    // ---------------------------------------------------------------------------
+
+    public function testDebugInfoMasksTheTokenValue(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '123', 'features' => []]],
+            'kbc_at_secret',
+            AuthType::BEARER,
+            123,
+        );
+
+        $debugInfo = $token->__debugInfo();
+
+        self::assertSame('***', $debugInfo['tokenValue']);
+        self::assertStringNotContainsString('kbc_at_secret', (string) var_export($debugInfo, true));
+        self::assertSame(AuthType::BEARER, $debugInfo['tokenType']);
+        self::assertSame(123, $debugInfo['verifiedProjectId']);
+    }
+
+    public function testSerializeRefusesToExposeTheTokenValue(): void
+    {
+        $token = new StorageApiToken(
+            ['id' => '123', 'owner' => ['id' => '123', 'features' => []]],
+            'kbc_at_secret',
+            AuthType::BEARER,
+            123,
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('cannot be serialized');
+        serialize($token);
     }
 }

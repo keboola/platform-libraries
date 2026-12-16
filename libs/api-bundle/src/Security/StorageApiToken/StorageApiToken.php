@@ -11,6 +11,7 @@ use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator as RawStorageTokenAu
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\StorageApiToken as BaseStorageApiToken;
 use LogicException;
+use RuntimeException;
 use SensitiveParameter;
 
 class StorageApiToken extends BaseStorageApiToken implements TokenInterface
@@ -98,13 +99,37 @@ class StorageApiToken extends BaseStorageApiToken implements TokenInterface
     public function getStorageTokenValue(): string
     {
         if ($this->getTokenType() === AuthType::BEARER) {
-            throw new LogicException(sprintf(
+            throw new LogicException(
                 'This token was authenticated as a bearer (AuthType::BEARER) and must not be sent as a raw'
                 . ' Storage API token (X-StorageApi-Token). Use createRequestAuthenticator() to build an'
                 . ' outgoing authenticator with the bearer scheme instead.',
-            ));
+            );
         }
 
         return $this->getTokenValue();
+    }
+
+    /**
+     * Never expose the raw token value (a `kbc_at_*`/`kbc_pat_*` bearer or a legacy Storage token)
+     * through var_dump()/print_r() — profiler dumps and logs included.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'tokenInfo' => $this->getTokenInfo(),
+            'tokenValue' => '***',
+            'tokenType' => $this->getTokenType(),
+            'verifiedProjectId' => $this->verifiedProjectId,
+        ];
+    }
+
+    /**
+     * The token value must not end up in a serialized payload (cache, queue message, session dump).
+     */
+    public function __serialize(): array
+    {
+        throw new RuntimeException('StorageApiToken cannot be serialized: it holds a secret token value');
     }
 }

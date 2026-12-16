@@ -40,6 +40,9 @@
         "symfony/dotenv": "^6.2|^7.0",
         "symfony/filesystem": "^6.1|^7.0"
     },
+    "conflict": {
+        "keboola/storage-api-php-client-branch-wrapper": "<7.3"
+    },
     "config": {
         "sort-packages": true,
         "lock": false,

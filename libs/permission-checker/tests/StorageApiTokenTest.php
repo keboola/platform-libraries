@@ -166,6 +166,24 @@ class StorageApiTokenTest extends TestCase
             false,
             Role::NONE,
         ];
+        yield 'payload without the isCustomRoleToken key' => [
+            ['id' => '4', 'canManageBuckets' => true, 'owner' => $owner],
+            false,
+            false,
+            Role::NONE,
+        ];
+        yield 'non-bool string isCustomRoleToken' => [
+            ['id' => '5', 'isCustomRoleToken' => 'true', 'canManageBuckets' => true, 'owner' => $owner],
+            false,
+            false,
+            Role::NONE,
+        ];
+        yield 'non-bool int isCustomRoleToken' => [
+            ['id' => '6', 'isCustomRoleToken' => 1, 'canManageBuckets' => true, 'owner' => $owner],
+            false,
+            false,
+            Role::NONE,
+        ];
     }
 
     /**

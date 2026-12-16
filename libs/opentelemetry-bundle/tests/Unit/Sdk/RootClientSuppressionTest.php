@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Sdk;
 
-use Generator;
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
 use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -103,7 +102,10 @@ class RootClientSuppressionTest extends TestCase
         self::assertEqualsCanonicalizing(['unit', 'outer client', 'inner client'], $collector->spanNames());
     }
 
-    public static function suppressedNestedKindProvider(): Generator
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function suppressedNestedKindProvider(): iterable
     {
         yield 'server' => [SpanKind::KIND_SERVER];
         yield 'producer' => [SpanKind::KIND_PRODUCER];

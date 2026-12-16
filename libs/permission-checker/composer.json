@@ -32,7 +32,7 @@
     "require-dev": {
         "infection/infection": "^0.27.0",
         "keboola/coding-standard": "^15.0",
-        "keboola/storage-api-php-client-branch-wrapper": "^7.0",
+        "keboola/storage-api-php-client-branch-wrapper": "^7.3",
         "phpstan/phpstan": "^1.9",
         "phpstan/phpstan-phpunit": "^1.1",
         "phpunit/phpunit": "^9.5",
@@ -40,12 +40,20 @@
         "symfony/dotenv": "^6.2|^7.0",
         "symfony/filesystem": "^6.1|^7.0"
     },
+    "conflict": {
+        "keboola/storage-api-php-client-branch-wrapper": "<7.3"
+    },
     "config": {
         "sort-packages": true,
         "lock": false,
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true,
             "infection/extension-installer": true
+        },
+        "audit": {
+            "ignore": {
+                "GHSA-3xg7-cw94-2qmp": "Dev-only: colinodell/json5 <=3.0.0 is pulled in by infection/infection (^2.2, no fixed release within that constraint) and only parses Infection's own config in CI — low-severity DoS on untrusted JSON5 input that never occurs. Runtime dependencies remain audited and blocking."
+            }
         }
     },
     "scripts": {

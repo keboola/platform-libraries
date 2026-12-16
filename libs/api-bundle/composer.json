@@ -10,7 +10,7 @@
         "keboola/permission-checker": "^2.0|^3.0",
         "keboola/retry": "^0.5.1",
         "keboola/service-client": "^1.0",
-        "keboola/storage-api-php-client-branch-wrapper": "^7.0",
+        "keboola/storage-api-php-client-branch-wrapper": "^7.3",
         "monolog/monolog": "^2.0|^3.0",
         "psr/log": "^1.1|^2.0|^3.0",
         "symfony/dependency-injection": "^6.0|^7.0",

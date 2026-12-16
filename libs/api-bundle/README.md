@@ -135,6 +135,23 @@ This requires the service's ServiceAccount to be mapped to the
 [docs/storage-token-exchange.md](docs/storage-token-exchange.md) for the full design, the resolver
 contract, error mapping, and infrastructure prerequisites.
 
+**Custom-role tokens — two distinct 403 codes.** An identity that acts through custom roles only can be
+refused on two different paths, and each path has its own stable code:
+
+- **Programmatic exchange** (a `kbc_at_*`/`kbc_pat_*` token resolved through the auth bridge): when the
+  calling service does not hold the scope for the token of the role, Connection refuses the resolve and
+  the bundle forwards that refusal as `403` with `context.errorCode` =
+  `manage.authBridge.roleTokenScopeRequired` (fixed message — the Connection response body is never echoed).
+- **Verify path and service-level checks** (legacy `X-StorageApi-Token`, OAuth bearer, or any route where
+  the service runs `Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken` from
+  `keboola/permission-checker`): the check throws
+  `PermissionDeniedException::customRoleTokenNotSupported()`, whose `getReason()` is
+  `customRoleTokenNotSupported`; the service maps that reason to its own `403` response.
+
+Both codes mean "this token acts through custom roles and is not accepted here" — the first because the
+service lacks the auth-bridge scope for the role's Storage token, the second because the service
+explicitly refuses the token. Service PRs should map both codes.
+
 To use individual authentication attributes, you need to install appropriate client package:
 * to use `StorageApiTokenAuth`, install `keboola/storage-api-client`
 

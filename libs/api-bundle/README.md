@@ -142,6 +142,8 @@ refused on two different paths, and each path has its own stable code:
   calling service does not hold the scope for the token of the role, Connection refuses the resolve and
   the bundle forwards that refusal as `403` with `context.errorCode` =
   `manage.authBridge.roleTokenScopeRequired` (fixed message — the Connection response body is never echoed).
+  The same code is mapped on the direct verify path (`callVerify()`), so a pass-on bearer
+  (`passOnBearer: true`) refused with it gets the same `403` + `context.errorCode`.
 - **Verify path and service-level checks** (legacy `X-StorageApi-Token`, OAuth bearer, or any route where
   the service runs `Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken` from
   `keboola/permission-checker`): the check throws
@@ -151,6 +153,34 @@ refused on two different paths, and each path has its own stable code:
 Both codes mean "this token acts through custom roles and is not accepted here" — the first because the
 service lacks the auth-bridge scope for the role's Storage token, the second because the service
 explicitly refuses the token. Service PRs should map both codes.
+
+#### Bearer pass-on (opt-in second auth way)
+
+A route can instead opt in to **passing the bearer on** — no auth-bridge exchange — with
+`passOnBearer: true`:
+
+```php
+#[StorageApiTokenAuth(passOnBearer: true)]
+class MyController {
+  public function __invoke(#[CurrentUser] StorageApiToken $token) {
+    // Authorization: Bearer kbc_at_…/kbc_pat_… (+ X-KBC-ProjectId) is verified directly via
+    // GET /v2/storage/tokens/verify; the token keeps the bearer value with AuthType::BEARER
+    // and the verified project id (getVerifiedProjectId()), plus the Connection-verified
+    // callingCredential (getCallingCredential()).
+  }
+}
+```
+
+The default (`passOnBearer: false`) keeps the exchange path, so existing routes are unchanged
+until they opt in per route. Pass-on routes do not need the
+`internal:auth-bridge:resolve-storage-token` ServiceAccount scope.
+
+Two helpers on the authenticated `StorageApiToken` support outgoing calls and guard against
+misuse: `createRequestAuthenticator()` builds the
+`Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface` matching the token's scheme
+(`BearerTokenAuthenticator` with `X-KBC-ProjectId` for a bearer, raw `X-StorageApi-Token`
+authenticator for a legacy Storage token), and `getStorageTokenValue()` throws a `LogicException`
+when called on a `BEARER` token, so a bearer is never silently sent as `X-StorageApi-Token`.
 
 To use individual authentication attributes, you need to install appropriate client package:
 * to use `StorageApiTokenAuth`, install `keboola/storage-api-client`
@@ -412,6 +442,7 @@ Storage/Manage APIs. It provides five helpers:
 | `setupFakeStorageApiToken(tokenString?, projectId, features, adminId?)` | `#[StorageApiTokenAuth]` via legacy `X-StorageApi-Token` (resolves to an `AuthType::STORAGE_TOKEN` token) | `StorageApiToken` |
 | `setupFakeOAuthToken(tokenString?, projectId, features, adminId?)` | `#[StorageApiTokenAuth]` via an OAuth `Authorization: Bearer` token (resolves to an `AuthType::BEARER` token) | `StorageApiToken` |
 | `setupFakeConnectionToken(projectId, features, tokenString?, adminId?)` | `#[StorageApiTokenAuth]` via a `kbc_at_`/`kbc_pat_` programmatic token (stubs the exchange resolver client) | `StorageApiToken` |
+| `setupFakePassOnBearerToken(projectId, features, tokenString?, adminId?)` | `#[StorageApiTokenAuth(passOnBearer: true)]` via a `kbc_at_`/`kbc_pat_` bearer (stubs the Storage verify call; send `Authorization: Bearer …` + `X-KBC-ProjectId`) | `StorageApiToken` |
 | `setupFakeManageApiToken(tokenString, scopes, features)` | `#[ApplicationTokenAuth]` (both the `X-KBC-ManageApiToken` header and the Kubernetes ServiceAccount JWT) | `void` |
 | `bootCleanClient()` | — boots a fresh, reboot-disabled `KernelBrowser` on a clean container | `KernelBrowser` |
 

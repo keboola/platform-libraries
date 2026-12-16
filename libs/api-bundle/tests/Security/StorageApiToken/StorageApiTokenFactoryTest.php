@@ -151,7 +151,8 @@ class StorageApiTokenFactoryTest extends TestCase
         yield 'user exception' => [
             'clientException' => new ClientException('Invalid access token', 401),
             'expectedExceptionClass' => CustomUserMessageAuthenticationException::class,
-            'expectedExceptionMessage' => 'Invalid access token',
+            // 401 is mapped to a fixed message; Storage's raw text is never echoed.
+            'expectedExceptionMessage' => 'Invalid authentication token.',
             'expectedExceptionCode' => 401,
         ];
         yield 'maintenance exception without params' => [
@@ -722,6 +723,283 @@ class StorageApiTokenFactoryTest extends TestCase
         );
 
         self::assertSame(401, $exception->getCode());
+    }
+
+    // ---------------------------------------------------------------------------
+    // verifyPassOnBearer – bearer pass-on (per-route opt-in), no auth-bridge exchange
+    // ---------------------------------------------------------------------------
+
+    public function testVerifyPassOnBearerVerifiesBearerAgainstStorageWithProjectHeader(): void
+    {
+        $tokenDetail = [
+            'id' => '42',
+            'description' => 'programmatic bearer',
+            'owner' => [
+                'id' => 123,
+                'features' => ['feat-a'],
+            ],
+            // Verified calling credential from Connection (keboola/connection#10101).
+            'callingCredential' => [
+                'tokenType' => 'BEARER',
+                'projectId' => 123,
+            ],
+        ];
+
+        $handler = new MockHandler([
+            new GuzzleResponse(
+                200,
+                ['Content-Type' => 'application/json'],
+                (string) json_encode($tokenDetail),
+            ),
+        ]);
+
+        $request = $this->createProgrammaticTokenRequest();
+        $factoryMock = $this->mockClientFactoryReturningBearerStorageClient(self::SUBJECT_TOKEN, $handler, $request);
+
+        // The resolver (auth-bridge exchange) must not be involved at all on the pass-on path.
+        $resolverClient = $this->createMock(ManageApiClient::class);
+        $resolverClient->expects(self::never())->method('resolveStorageToken');
+
+        $token = $this->createFactory(clientFactory: $factoryMock, resolverClient: $resolverClient)
+            ->verifyPassOnBearer($request, self::SUBJECT_TOKEN);
+
+        // The token keeps the bearer itself as its value, typed BEARER (never re-sent as
+        // X-StorageApi-Token), and records the verified project id from the header.
+        self::assertSame(self::SUBJECT_TOKEN, $token->getTokenValue());
+        self::assertSame(AuthType::BEARER, $token->getTokenType());
+        self::assertSame(123, $token->getVerifiedProjectId());
+        self::assertSame('123', $token->getProjectId());
+        self::assertSame($tokenDetail, $token->getTokenInfo());
+        self::assertSame(['tokenType' => 'BEARER', 'projectId' => 123], $token->getCallingCredential());
+        self::assertSame(['feat-a'], $token->getFeatures());
+
+        // The verification call went to tokens/verify with the bearer scheme + project header.
+        $lastRequest = $handler->getLastRequest();
+        self::assertNotNull($lastRequest);
+        self::assertSame('GET', $lastRequest->getMethod());
+        self::assertSame('/v2/storage/tokens/verify', $lastRequest->getUri()->getPath());
+        self::assertSame('Bearer ' . self::SUBJECT_TOKEN, $lastRequest->getHeaderLine('Authorization'));
+        self::assertSame('123', $lastRequest->getHeaderLine(self::PROJECT_ID_HEADER));
+        self::assertSame('', $lastRequest->getHeaderLine('X-StorageApi-Token'));
+    }
+
+    public function testVerifyPassOnBearerRefusesWhenTokenDetailOwnerDiffersFromProjectHeader(): void
+    {
+        // Fail closed: the bearer was verified in project 456 while the header says 123.
+        $clientMock = $this->createMock(Client::class);
+        $clientMock
+            ->expects(self::once())
+            ->method('apiGet')
+            ->willReturn(['id' => '42', 'owner' => ['id' => 456, 'features' => []]]);
+
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->method('getBasicClient')->willReturn($clientMock);
+
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock->method('createClientWrapper')->willReturn($wrapperMock);
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(clientFactory: $factoryMock)
+                ->verifyPassOnBearer($this->createProgrammaticTokenRequest(), self::SUBJECT_TOKEN),
+        );
+
+        self::assertSame(403, $exception->getCode());
+        self::assertSame('Authentication token is not allowed to access the project.', $exception->getMessageKey());
+    }
+
+    public function testVerifyPassOnBearerRefusesWhenTokenDetailHasNoOwnerId(): void
+    {
+        $clientMock = $this->createMock(Client::class);
+        $clientMock
+            ->expects(self::once())
+            ->method('apiGet')
+            ->willReturn(['id' => '42']);
+
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->method('getBasicClient')->willReturn($clientMock);
+
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock->method('createClientWrapper')->willReturn($wrapperMock);
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(clientFactory: $factoryMock)
+                ->verifyPassOnBearer($this->createProgrammaticTokenRequest(), self::SUBJECT_TOKEN),
+        );
+
+        self::assertSame(403, $exception->getCode());
+        self::assertSame('Authentication token is not allowed to access the project.', $exception->getMessageKey());
+    }
+
+    /**
+     * Builds a StorageClientRequestFactory mock backed by a real Storage Client authenticated as a
+     * bearer, asserting the wrapper is built for the bearer token with AuthType::BEARER.
+     */
+    private function mockClientFactoryReturningBearerStorageClient(
+        string $expectedToken,
+        MockHandler $handler,
+        Request $expectedRequest,
+    ): StorageClientRequestFactory {
+        $storageClient = new Client([
+            'url' => 'https://connection.keboola.test',
+            'token' => $expectedToken,
+            'authType' => Client::AUTH_TYPE_BEARER,
+            'backoffMaxTries' => 3,
+            'retryOnMaintenance' => false,
+            'handler' => $handler,
+        ]);
+
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->expects(self::once())->method('getBasicClient')->willReturn($storageClient);
+
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock
+            ->expects(self::once())
+            ->method('createClientWrapper')
+            ->with($expectedToken, AuthType::BEARER, $expectedRequest)
+            ->willReturn($wrapperMock);
+
+        return $factoryMock;
+    }
+
+    #[DataProvider('provideInvalidProjectIdHeaders')]
+    public function testVerifyPassOnBearerThrowsWith400ForInvalidProjectIdHeader(?string $headerValue): void
+    {
+        $clientFactory = $this->createMock(StorageClientRequestFactory::class);
+        $clientFactory
+            ->expects(self::never())
+            ->method('createClientWrapper');
+
+        $request = Request::create('https://keboola.com');
+        $request->headers->set('Authorization', 'Bearer ' . self::SUBJECT_TOKEN);
+        if ($headerValue !== null) {
+            $request->headers->set(self::PROJECT_ID_HEADER, $headerValue);
+        }
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(clientFactory: $clientFactory)
+                ->verifyPassOnBearer($request, self::SUBJECT_TOKEN),
+        );
+
+        self::assertSame(400, $exception->getCode());
+        self::assertStringContainsString(self::PROJECT_ID_HEADER, $exception->getMessageKey());
+    }
+
+    public function testVerifyPassOnBearerMapsStorageClientErrorToAuthException(): void
+    {
+        $clientMock = $this->createMock(Client::class);
+        $clientMock
+            ->expects(self::once())
+            ->method('apiGet')
+            ->willThrowException(new ClientException('Invalid access token', 401));
+
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->method('getBasicClient')->willReturn($clientMock);
+
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock->method('createClientWrapper')->willReturn($wrapperMock);
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(clientFactory: $factoryMock)
+                ->verifyPassOnBearer($this->createProgrammaticTokenRequest(), self::SUBJECT_TOKEN),
+        );
+
+        self::assertSame(401, $exception->getCode());
+        // Fixed message, not Storage's raw "Invalid access token".
+        self::assertSame('Invalid authentication token.', $exception->getMessageKey());
+    }
+
+    public function testVerifyPassOnBearerPassesRoleTokenScopeRefusalThrough(): void
+    {
+        $clientMock = $this->createMock(Client::class);
+        $clientMock
+            ->expects(self::once())
+            ->method('apiGet')
+            ->willThrowException(new ClientException(
+                'raw storage refusal message',
+                403,
+                null,
+                'manage.authBridge.roleTokenScopeRequired',
+            ));
+
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->method('getBasicClient')->willReturn($clientMock);
+
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock->method('createClientWrapper')->willReturn($wrapperMock);
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(clientFactory: $factoryMock)
+                ->verifyPassOnBearer($this->createProgrammaticTokenRequest(), self::SUBJECT_TOKEN),
+        );
+
+        self::assertInstanceOf(ContextualAuthenticationException::class, $exception);
+        self::assertSame(403, $exception->getCode());
+        self::assertSame(['errorCode' => 'manage.authBridge.roleTokenScopeRequired'], $exception->getContext());
+        self::assertStringNotContainsString('raw storage refusal message', $exception->getMessageKey());
+        self::assertStringNotContainsString(self::SUBJECT_TOKEN, $exception->getMessageKey());
+    }
+
+    public function testVerifyPassOnBearerMapsForbiddenToFixedMessage(): void
+    {
+        // A bearer that is not allowed in the project: 403 with a fixed message, Storage's raw
+        // text ("Access denied.") is never echoed, and no errorCode context is attached.
+        $clientMock = $this->createMock(Client::class);
+        $clientMock
+            ->expects(self::once())
+            ->method('apiGet')
+            ->willThrowException(new ClientException('Access denied.', 403, null, 'storage.accessDenied'));
+
+        $wrapperMock = $this->createMock(ClientWrapper::class);
+        $wrapperMock->method('getBasicClient')->willReturn($clientMock);
+
+        $factoryMock = $this->createMock(StorageClientRequestFactory::class);
+        $factoryMock->method('createClientWrapper')->willReturn($wrapperMock);
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(clientFactory: $factoryMock)
+                ->verifyPassOnBearer($this->createProgrammaticTokenRequest(), self::SUBJECT_TOKEN),
+        );
+
+        self::assertNotInstanceOf(ContextualAuthenticationException::class, $exception);
+        self::assertSame(403, $exception->getCode());
+        self::assertSame('Authentication token is not allowed to access the project.', $exception->getMessageKey());
+        self::assertStringNotContainsString('Access denied.', $exception->getMessageKey());
+    }
+
+    public function testVerifyPassOnBearerMapsDisabledProjectToMaintenanceException(): void
+    {
+        $storageResponseBody = [
+            'error' => 'Project "Acme" (673) is disabled. - delayed payment',
+            'exceptionId' => 'exception-123',
+            'reason' => 'delayed payment',
+            'code' => 'manage.project.disabled',
+        ];
+        $handler = new MockHandler([
+            new GuzzleResponse(
+                503,
+                ['Content-Type' => 'application/json', 'Retry-After' => '120'],
+                (string) json_encode($storageResponseBody),
+            ),
+        ]);
+
+        $request = $this->createProgrammaticTokenRequest();
+        $factoryMock = $this->mockClientFactoryReturningBearerStorageClient(self::SUBJECT_TOKEN, $handler, $request);
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('warning');
+
+        $exception = $this->captureAuthException(
+            fn() => $this->createFactory(
+                clientFactory: $factoryMock,
+                logger: $logger,
+                authClientOptions: new ClientOptions(backoffMaxTries: 3),
+            )->verifyPassOnBearer($request, self::SUBJECT_TOKEN),
+        );
+
+        self::assertInstanceOf(StorageMaintenanceAuthenticationException::class, $exception);
+        self::assertSame('Project "Acme" (673) is disabled. - delayed payment', $exception->getMessage());
+        self::assertSame(503, $exception->getCode());
+        self::assertSame(120, $exception->getRetryAfter());
     }
 
     private function captureAuthException(callable $fn): CustomUserMessageAuthenticationException

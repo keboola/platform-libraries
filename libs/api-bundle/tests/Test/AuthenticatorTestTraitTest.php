@@ -138,6 +138,30 @@ class AuthenticatorTestTraitTest extends WebTestCase
         self::assertSame($token->getTokenInfo(), $resolved['tokenDetail']);
     }
 
+    public function testSetupFakePassOnBearerToken(): void
+    {
+        $token = $this->setupFakePassOnBearerToken(
+            projectId: '789',
+            features: ['feat-x'],
+            tokenString: 'kbc_at_fake',
+            adminId: '7',
+        );
+
+        // The pass-on fake resolves to a bearer-typed token carrying the bearer value and the
+        // verified project id from the X-KBC-ProjectId header.
+        self::assertSame('kbc_at_fake', $token->getTokenValue());
+        self::assertSame(AuthType::BEARER, $token->getTokenType());
+        self::assertSame(789, $token->getVerifiedProjectId());
+        self::assertSame('789', $token->getProjectId());
+        self::assertSame(['feat-x'], $token->getFeatures());
+        self::assertSame(['tokenType' => 'BEARER'], $token->getCallingCredential());
+
+        self::assertInstanceOf(
+            StorageClientRequestFactory::class,
+            self::getContainer()->get(StorageClientRequestFactory::class),
+        );
+    }
+
     public function testStubbingInitializedManageFactoryFailsWithoutCleanClient(): void
     {
         // A #[StorageApiTokenAuth] request initializes ManageApiClientFactory (it backs the token

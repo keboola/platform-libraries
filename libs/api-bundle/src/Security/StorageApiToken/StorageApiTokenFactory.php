@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Security\StorageApiToken;
 
+use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
@@ -32,7 +33,10 @@ use Throwable;
  * exchanged through Manage API's auth-bridge resolver ({@see ManageApiClient::resolveStorageToken()}),
  * which returns the legacy Storage token together with its full token detail (the same payload as
  * GET /v2/storage/tokens/verify), so no follow-up Storage verification call is needed
- * ({@see self::exchangeFromProgrammaticToken()}).
+ * ({@see self::exchangeFromProgrammaticToken()}). On routes that opt in via
+ * {@see StorageApiTokenAuth::$passOnBearer}, programmatic bearers are instead verified directly
+ * against Storage's tokens/verify with the bearer scheme and the project header
+ * ({@see self::verifyPassOnBearer()}).
  *
  * The resolver client authenticates with the service's projected Kubernetes ServiceAccount JWT
  * (read per request, so kubelet-rotated tokens are picked up).
@@ -43,9 +47,10 @@ class StorageApiTokenFactory
     private const STORAGE_MAINTENANCE_CODES = ['manage.project.disabled'];
 
     /**
-     * Connection's refusal of a resolve for an identity that acts through custom roles only, when the calling
-     * service does not hold the scope for the token of the role. The code is passed on as the error code of the
-     * response; the message is fixed here so the Connection response body is never echoed.
+     * Connection's refusal — on the auth-bridge resolve as well as on a pass-on bearer verify — of an
+     * identity that acts through custom roles only, when the calling service does not hold the scope for
+     * the token of the role. The code is passed on as the error code of the response; the message is fixed
+     * here so the upstream response body is never echoed.
      */
     private const ROLE_TOKEN_SCOPE_REQUIRED_CODE = 'manage.authBridge.roleTokenScopeRequired';
     private const ROLE_TOKEN_SCOPE_REQUIRED_MESSAGE
@@ -88,21 +93,103 @@ class StorageApiTokenFactory
             ->createClientWrapper($token, $authType, $request, $this->authClientOptions)
             ->getBasicClient();
 
+        /** @var array<mixed> $tokenInfo */
+        $tokenInfo = $this->callVerify(static fn() => $storageApiClient->verifyToken());
+
+        return new StorageApiToken($tokenInfo, $storageApiClient->getTokenString(), $authType);
+    }
+
+    /**
+     * The bearer pass-on auth way (per-route opt-in via {@see StorageApiTokenAuth::$passOnBearer}):
+     * verifies a Connection programmatic bearer token (`kbc_at_*` / `kbc_pat_*`) directly against
+     * Storage's `GET /v2/storage/tokens/verify` — no auth-bridge exchange — sending the bearer as
+     * `Authorization: Bearer …` plus the request's `X-KBC-ProjectId` header, so Connection can
+     * verify the calling credential and authorize it in that project's context
+     * (keboola/connection#10101). The resolved {@see StorageApiToken} keeps the bearer itself as
+     * its value with {@see AuthType::BEARER} (never re-sent as `X-StorageApi-Token`), records the
+     * verified project id, and carries the full verified token detail (incl. `callingCredential`).
+     * Error mapping is identical to {@see self::createFromValue()}.
+     */
+    public function verifyPassOnBearer(
+        Request $request,
+        #[SensitiveParameter]
+        string $bearerToken,
+    ): StorageApiToken {
+        $projectId = $this->extractProjectId($request);
+
+        $storageApiClient = $this->clientFactory
+            ->createClientWrapper($bearerToken, AuthType::BEARER, $request, $this->authClientOptions)
+            ->getBasicClient();
+
+        /** @var array<mixed> $tokenInfo */
+        $tokenInfo = $this->callVerify(
+            static fn() => (array) $storageApiClient->apiGet('tokens/verify', null, [
+                'headers' => [self::PROJECT_ID_HEADER => (string) $projectId],
+            ]),
+        );
+
+        // Fail closed: the project from the header must match the project the bearer was actually
+        // verified in (owner.id of the token detail). A mismatch (or a missing owner.id) means
+        // Connection resolved the bearer in another project — an older deploy without
+        // keboola/connection#10101, a bug, or a token type that ignores the header — and authorizing
+        // in the header's project with another project's detail would be a cross-project mix-up.
+        $owner = $tokenInfo['owner'] ?? null;
+        $verifiedOwnerId = is_array($owner) ? ($owner['id'] ?? null) : null;
+        if (!is_scalar($verifiedOwnerId) || (string) $verifiedOwnerId !== (string) $projectId) {
+            throw new CustomUserMessageAuthenticationException(
+                'Authentication token is not allowed to access the project.',
+                [],
+                Response::HTTP_FORBIDDEN,
+            );
+        }
+
+        return new StorageApiToken($tokenInfo, $bearerToken, AuthType::BEARER, $projectId);
+    }
+
+    /**
+     * Runs one token-verification call through the 503 retry proxy and maps Storage errors to
+     * authentication exceptions, shared by {@see self::createFromValue()} and
+     * {@see self::verifyPassOnBearer()}. 401/403 get fixed messages (the same texts as the exchange
+     * path in {@see self::mapResolverError()}) so no upstream verify text is echoed to the client;
+     * other 4xx keep Storage's message.
+     *
+     * @param callable(): mixed $verifyCall
+     * @return array<mixed>
+     */
+    private function callVerify(callable $verifyCall): array
+    {
         try {
             /** @var array<mixed> $tokenInfo */
-            $tokenInfo = $this->createServiceUnavailableRetryProxy()->call(
-                static fn() => $storageApiClient->verifyToken(),
-            );
+            $tokenInfo = $this->createServiceUnavailableRetryProxy()->call($verifyCall);
 
-            return new StorageApiToken($tokenInfo, $storageApiClient->getTokenString(), $authType);
+            return $tokenInfo;
         } catch (StorageApiMaintenanceException $e) {
             if (self::isStorageMaintenance($e)) {
                 throw $this->createStorageMaintenanceException($e);
             }
             throw $e;
         } catch (ClientException $e) {
+            if ($e->getCode() === Response::HTTP_FORBIDDEN
+                && $e->getStringCode() === self::ROLE_TOKEN_SCOPE_REQUIRED_CODE
+            ) {
+                // Same refusal as on the exchange path ({@see self::mapResolverError()}): the identity
+                // acts through custom roles only and the service does not hold the scope for the role's
+                // Storage token. Forwarded with a fixed message and a stable errorCode - Storage's raw
+                // response body is never echoed.
+                throw new ContextualAuthenticationException(
+                    self::ROLE_TOKEN_SCOPE_REQUIRED_MESSAGE,
+                    Response::HTTP_FORBIDDEN,
+                    ['errorCode' => self::ROLE_TOKEN_SCOPE_REQUIRED_CODE],
+                    $e,
+                );
+            }
             if ($e->getCode() >= 400 && $e->getCode() < 500) {
-                throw new CustomUserMessageAuthenticationException($e->getMessage(), [], $e->getCode(), $e);
+                $message = match ($e->getCode()) {
+                    Response::HTTP_UNAUTHORIZED => 'Invalid authentication token.',
+                    Response::HTTP_FORBIDDEN => 'Authentication token is not allowed to access the project.',
+                    default => $e->getMessage(),
+                };
+                throw new CustomUserMessageAuthenticationException($message, [], $e->getCode(), $e);
             }
             throw $e;
         }

@@ -15,10 +15,12 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 /**
  * Authenticates a Storage API token. Legacy tokens (X-StorageApi-Token / Bearer) are verified
  * directly against Storage API. Connection programmatic tokens (kbc_at_* / kbc_pat_*) are
- * exchanged through Manage API's auth-bridge resolver, which returns the legacy Storage token
- * together with its full detail, so no Storage verification call follows. Both paths are
- * implemented by {@see StorageApiTokenFactory} and yield a {@see StorageApiToken}; this
- * authenticator only classifies the token, picks the path and checks the required features.
+ * exchanged through Manage API's auth-bridge resolver by default, which returns the legacy
+ * Storage token together with its full detail, so no Storage verification call follows; on
+ * routes opting in via {@see StorageApiTokenAuth::$passOnBearer} they are instead verified
+ * directly as a bearer with the project header (pass-on). All paths are implemented by
+ * {@see StorageApiTokenFactory} and yield a {@see StorageApiToken}; this authenticator only
+ * classifies the token, picks the path and checks the required features.
  *
  * @implements TokenAuthenticatorInterface<RequestToken, StorageApiToken>
  */
@@ -36,7 +38,9 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
 
     /**
      * Routes the already-classified credential to the matching {@see StorageApiTokenFactory} method:
-     * a programmatic token is exchanged, an OAuth bearer / legacy Storage token is verified. The
+     * a programmatic token is exchanged for a legacy Storage token by default, or — when the route
+     * opts in via {@see StorageApiTokenAuth::$passOnBearer} — passed on and verified directly as a
+     * bearer with the project header; an OAuth bearer / legacy Storage token is verified. The
      * credential comes straight from {@see self::extractCredential()} — the request is not parsed
      * again here.
      *
@@ -50,8 +54,9 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         assert($authAttribute instanceof StorageApiTokenAuth);
 
         return match ($credential->type) {
-            RequestTokenType::Programmatic => $this->tokenFactory
-                ->exchangeFromProgrammaticToken($request, $credential->token),
+            RequestTokenType::Programmatic => $authAttribute->passOnBearer
+                ? $this->tokenFactory->verifyPassOnBearer($request, $credential->token)
+                : $this->tokenFactory->exchangeFromProgrammaticToken($request, $credential->token),
             RequestTokenType::OAuthToken => $this->tokenFactory
                 ->createFromValue($request, $credential->token, AuthType::BEARER),
             RequestTokenType::StorageToken => $this->tokenFactory

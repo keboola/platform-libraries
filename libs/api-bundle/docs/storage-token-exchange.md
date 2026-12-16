@@ -16,10 +16,11 @@ with its full token detail** (the same payload as `GET /v2/storage/tokens/verify
 so existing controllers (`#[StorageApiTokenAuth]`, `#[CurrentUser] StorageApiToken`) keep
 working unchanged.
 
-The exchange is **transparent and always on**: `#[StorageApiTokenAuth]` accepts both legacy
-`X-StorageApi-Token` and programmatic `Authorization: Bearer kbc_at_/kbc_pat_` tokens. There is no
-opt-in attribute and no configuration switch — a legacy token never triggers an exchange (only the
-`kbc_at_` / `kbc_pat_` prefixes do), so existing legacy traffic is unaffected.
+The exchange is **transparent and on by default**: `#[StorageApiTokenAuth]` accepts both legacy
+`X-StorageApi-Token` and programmatic `Authorization: Bearer kbc_at_/kbc_pat_` tokens. A legacy
+token never triggers an exchange (only the `kbc_at_` / `kbc_pat_` prefixes do), so existing legacy
+traffic is unaffected. Routes that prefer the **bearer pass-on** way opt in per route with
+`#[StorageApiTokenAuth(passOnBearer: true)]` — see [Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way).
 
 > **Resolver location.** The resolver HTTP call lives in the Manage API client
 > (`keboola/kbc-manage-api-php-client` `^v10.2`) as `Client::resolveStorageToken()`, because the
@@ -123,7 +124,60 @@ class MyController
 The new programmatic tokens are not project-scoped on their own, so the request must say which
 project to resolve. It is taken from the `X-KBC-ProjectId` header (matching Connection's
 `BearerTokenAuthenticator::PROJECT_ID_HEADER`). A programmatic token without a valid project id is
-rejected with `400`.
+rejected with `400`. Both auth ways use the same header.
+
+## Bearer pass-on (opt-in second auth way)
+
+As an alternative to the exchange, a route can opt in per route to **pass the bearer on** instead
+of exchanging it:
+
+```php
+#[StorageApiTokenAuth(passOnBearer: true)]
+class MyController
+{
+    public function __invoke(#[CurrentUser] StorageApiToken $token): Response
+    {
+        // Authorization: Bearer kbc_at_/kbc_pat_ (+ X-KBC-ProjectId) is verified directly
+        // against Storage — no auth-bridge exchange, no resolver scope needed.
+    }
+}
+```
+
+The default stays the exchange (`passOnBearer: false`), so services change behavior only on the
+routes that explicitly opt in.
+
+On a pass-on route, `StorageApiTokenFactory::verifyPassOnBearer()` calls Storage's
+`GET /v2/storage/tokens/verify` with the request's own credential — `Authorization: Bearer …` plus
+the `X-KBC-ProjectId` header — so Connection verifies the calling credential and authorizes it in
+that project's context ([keboola/connection#10101](https://github.com/keboola/connection/pull/10101)).
+No auth-bridge resolver call is made, so the `internal:auth-bridge:resolve-storage-token`
+ServiceAccount scope is **not** required on pass-on routes.
+
+The resulting `StorageApiToken` differs from the exchange result in one deliberate way: it **keeps
+the bearer itself as its value**, typed `AuthType::BEARER` (the exchange yields a legacy Storage token
+typed `AuthType::STORAGE_TOKEN`), so a bearer is never re-sent as `X-StorageApi-Token`. It also
+records the verified project id (`getVerifiedProjectId()`, also returned by `getProjectId()` on this
+path) and carries the full verified token detail from Connection, including `callingCredential`
+(`getCallingCredential()` / `getTokenInfo()`). Error mapping (401 → 401, disabled project → 503
+`storage.maintenance`, other 503 retried, other 5xx → surfaced) is identical to the legacy
+verification path.
+
+### Outgoing clients from an authenticated token
+
+`StorageApiToken::createRequestAuthenticator()` builds the
+`Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface` matching how the request was
+authenticated — a `BearerTokenAuthenticator` (`Authorization: Bearer …` + `X-KBC-ProjectId`) for a
+bearer token, a raw `X-StorageApi-Token` authenticator for a legacy Storage token — so service
+clients built from the token send the right scheme:
+
+```php
+$authenticator = $token->createRequestAuthenticator(); // for keboola/php-api-client-base clients
+```
+
+Conversely, `StorageApiToken::getStorageTokenValue()` is the **loud guard** for call sites that need
+a raw legacy Storage token string: it returns the value for a `STORAGE_TOKEN` token and throws a
+`LogicException` for a `BEARER` token, so a bearer can never be silently sent as
+`X-StorageApi-Token`.
 
 ## Configuration
 
@@ -188,8 +242,9 @@ could be added later, per the RFC guidance.
 | Class | Responsibility |
 | --- | --- |
 | `RequestToken` | Classifies the token an incoming request carries (`RequestTokenType`: legacy Storage / OAuth / programmatic) via `tryFromRequest()`, incl. `kbc_at_` / `kbc_pat_` prefix detection. |
-| `StorageApiTokenFactory` | Builds `StorageApiToken`: verifies legacy tokens against Storage API; for programmatic tokens, calls `Client::resolveStorageToken()`, maps resolver errors and builds the token directly from the returned `tokenDetail` + `storageToken`. |
-| `StorageApiTokenAuthenticator` | Extracts the token, routes `Authorization: Bearer kbc_at_/kbc_pat_` to the exchange and everything else to legacy verification, checks required features. |
+| `StorageApiTokenFactory` | Builds `StorageApiToken`: verifies legacy tokens against Storage API; for programmatic tokens, calls `Client::resolveStorageToken()` (exchange, default) or verifies the bearer directly with the project header (`verifyPassOnBearer()`, per-route opt-in), maps errors and builds the token from the returned detail. |
+| `StorageApiTokenAuthenticator` | Extracts the token, routes `Authorization: Bearer kbc_at_/kbc_pat_` to the exchange (or the pass-on verify when the route opts in) and everything else to legacy verification, checks required features. |
+| `StorageApiToken` | The authenticated token; on the pass-on path it keeps the bearer value with `AuthType::BEARER` and the verified project id, exposes `getCallingCredential()`, builds outgoing authenticators via `createRequestAuthenticator()` and guards bearer-as-storage-token misuse via `getStorageTokenValue()`. |
 
 The resolver client is a `Keboola\ManageApi\Client` registered under
 `KeboolaApiExtension::STORAGE_TOKEN_RESOLVER_CLIENT_ID`, built via
@@ -219,3 +274,6 @@ These live outside `api-bundle` but are required for the exchange to work:
 client (returning the legacy token together with its full `tokenDetail`, like the real resolver)
 so controllers guarded by `#[StorageApiTokenAuth]` can be exercised with a programmatic token in
 `KernelTestCase` tests without reaching Connection or Storage API.
+`setupFakePassOnBearerToken()` stubs the Storage verification call for pass-on routes
+(`#[StorageApiTokenAuth(passOnBearer: true)]`) instead; the test request must then carry
+`Authorization: Bearer kbc_at_…` plus `X-KBC-ProjectId`.

@@ -43,7 +43,7 @@ $rootClient = $tracer->spanBuilder('root client')->setSpanKind(SpanKind::KIND_CL
 $result['recordsRootClient'] = $rootClient->isRecording();
 $rootClient->end();
 
-// a client span inside a client span inside a job, as from two instrumentations of one call
+// a client span inside a client span inside a job
 $job = $tracer->spanBuilder('job')->startSpan();
 $jobScope = $job->storeInContext(Context::getCurrent())->activate();
 $outer = $tracer->spanBuilder('outer client')->setSpanKind(SpanKind::KIND_CLIENT)->startSpan();

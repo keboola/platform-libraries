@@ -6,6 +6,8 @@ namespace Keboola\OpenTelemetryBundle\Tests\Unit\Sdk;
 
 use Keboola\OpenTelemetryBundle\Tests\Support\Collector;
 use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
+use OpenTelemetry\API\Trace\SpanKind;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -89,15 +91,37 @@ class RootClientSuppressionTest extends TestCase
         self::assertSame(['client'], $collector->spanNames());
     }
 
-    public function testAClientSpanInsideAClientSpanUnderAJobStaysSuppressedByTheSpanKindRule(): void
+    public function testAClientSpanInsideAClientSpanUnderAJobIsExported(): void
     {
         $collector = new Collector();
 
         $result = $this->trace('nested-client', $collector);
 
         self::assertTrue($result['outerRecording']);
+        self::assertTrue($result['innerRecording']);
+        self::assertEqualsCanonicalizing(['unit', 'outer client', 'inner client'], $collector->spanNames());
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function suppressedNestedKindProvider(): iterable
+    {
+        yield 'server' => [SpanKind::KIND_SERVER];
+        yield 'producer' => [SpanKind::KIND_PRODUCER];
+        yield 'consumer' => [SpanKind::KIND_CONSUMER];
+    }
+
+    #[DataProvider('suppressedNestedKindProvider')]
+    public function testASpanInsideASpanOfTheSameNonClientKindStaysSuppressed(int $kind): void
+    {
+        $collector = new Collector();
+
+        $result = $this->trace('nested-same-kind', $collector, ['TEST_KIND' => (string) $kind]);
+
+        self::assertTrue($result['outerRecording']);
         self::assertFalse($result['innerRecording']);
-        self::assertEqualsCanonicalizing(['unit', 'outer client'], $collector->spanNames());
+        self::assertEqualsCanonicalizing(['unit', 'outer'], $collector->spanNames());
     }
 
     public function testAnotherStrategyFromTheEnvironmentWarnsAndTheExportDropsTheSpan(): void

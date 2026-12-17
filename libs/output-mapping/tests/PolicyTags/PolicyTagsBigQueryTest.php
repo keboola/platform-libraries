@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Keboola\OutputMapping\Tests\PolicyTags;
 
+use Generator;
 use Keboola\Datatype\Definition\BaseType;
 use Keboola\Datatype\Definition\Bigquery;
 use Keboola\OutputMapping\Exception\InvalidOutputException;
 use Keboola\OutputMapping\OutputMappingSettings;
+use Keboola\OutputMapping\Storage\TableInfo;
+use Keboola\OutputMapping\Storage\TablePolicyTagModifier;
 use Keboola\OutputMapping\SystemMetadata;
 use Keboola\OutputMapping\Tests\AbstractTestCase;
 use Keboola\OutputMapping\Tests\Needs\NeedsEmptyBigqueryOutputBucket;
@@ -126,6 +129,80 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
         ]);
 
         self::assertTrue($this->hasTag('email', $this->tagB), 'The tag of the column "email" was not replaced.');
+        self::assertTrue($this->hasReplacedTagWarning($this->tagA), 'The log does not name the replaced tag.');
+    }
+
+    /**
+     * The table detail holds the state Storage last recorded, which can differ from the table. The modifier gets
+     * such a detail here, while the table itself carries tag B.
+     *
+     * @dataProvider provideRecordedStates
+     */
+    #[NeedsEmptyBigqueryOutputBucket]
+    public function testConfiguredTagIsAppliedWhateverTheRecordedState(bool $recordedAsConfigured): void
+    {
+        $this->createTableTaggedWithA();
+        $client = $this->clientWrapper->getTableAndFileStorageClient();
+        $client->updateTableDefinition(
+            $this->getTableId(),
+            ['columns' => [['name' => 'email', 'policyTag' => $this->tagB]]],
+        );
+        self::assertTrue($this->hasTag('email', $this->tagB), 'The table was not prepared with tag B.');
+
+        $table = $client->getTable($this->getTableId());
+        foreach ($table['definition']['columns'] as $index => $column) {
+            if ($column['name'] !== 'email') {
+                continue;
+            }
+            unset($table['definition']['columns'][$index]['definition']['policyTag']);
+            if ($recordedAsConfigured) {
+                $table['definition']['columns'][$index]['definition']['policyTag'] = $this->tagA;
+            }
+        }
+
+        (new TablePolicyTagModifier($this->clientWrapper, $this->testLogger))
+            ->updatePolicyTags(new TableInfo($table), ['email' => $this->tagA]);
+
+        self::assertTrue($this->hasTag('email', $this->tagA), 'The configured tag was not applied.');
+        self::assertTrue($this->hasReplacedTagWarning($this->tagB), 'The log does not name the replaced tag.');
+    }
+
+    public function provideRecordedStates(): Generator
+    {
+        yield 'recorded tag equals the configured one' => [true];
+        yield 'no recorded tag' => [false];
+    }
+
+    #[NeedsEmptyBigqueryOutputBucket]
+    public function testUnchangedTagIsNotReportedAsAChange(): void
+    {
+        $this->createTableTaggedWithA();
+
+        // the answer output mapping relies on: a column whose tag does not change is not marked as changed
+        $client = $this->clientWrapper->getTableAndFileStorageClient();
+        $job = $client->apiPutJson(
+            sprintf('tables/%s/definition', $this->getTableId()),
+            ['columns' => [['name' => 'email', 'policyTag' => $this->tagA]]],
+            false,
+        );
+        self::assertIsArray($job);
+        self::assertIsArray($job['operationParams']['columns'] ?? null);
+        self::assertSame([], array_filter(array_column($job['operationParams']['columns'], 'policyTagSet')));
+        $client->waitForJob($job['id']);
+
+        $this->testHandler->clear();
+        $this->writeCsv(withEmail: true);
+        $this->runOutputMapping([
+            'source' => self::SOURCE,
+            'destination' => $this->getTableId(),
+            'schema' => $this->getSchema(withEmail: true),
+            'policy_tags' => ['email' => $this->tagA],
+        ]);
+
+        self::assertTrue($this->hasTag('email', $this->tagA), 'The tag of the column "email" did not stay.');
+        self::assertFalse($this->testHandler->hasInfoThatContains('Policy tags of column(s)'));
+        self::assertFalse($this->testHandler->hasWarningThatContains('policy tag'));
+        self::assertSame(2, $this->getRowsCount());
     }
 
     #[NeedsEmptyBigqueryOutputBucket]
@@ -406,6 +483,18 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
     private function hasTag(string $columnName, string $expectedTag): bool
     {
         return $this->getTag($columnName) === $expectedTag;
+    }
+
+    /**
+     * Compares without printing the tag, see hasTag().
+     */
+    private function hasReplacedTagWarning(string $replacedTag): bool
+    {
+        return $this->testHandler->hasWarningThatContains(sprintf(
+            'Replaced the policy tag of column "email" of table "%s": "%s" is now',
+            $this->getTableId(),
+            $replacedTag,
+        ));
     }
 
     private function getColumnDefinition(string $tableId, string $columnName): array

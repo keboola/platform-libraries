@@ -16,6 +16,7 @@ use Keboola\OutputMapping\Staging\StrategyFactory;
 use Keboola\OutputMapping\Storage\StoragePreparer;
 use Keboola\OutputMapping\Storage\TableChangesStore;
 use Keboola\OutputMapping\Storage\TableDescription;
+use Keboola\OutputMapping\Storage\TablePolicyTagModifier;
 use Keboola\OutputMapping\Storage\TableStructureValidatorFactory;
 use Keboola\OutputMapping\Writer\Helper\Path;
 use Keboola\OutputMapping\Writer\Table\BranchResolver;
@@ -100,6 +101,9 @@ class TableLoader
             $configuration->hasConnectionWebalizeFeature(),
         );
 
+        // one for the whole run, so its Storage client is created at most once
+        $policyTagModifier = new TablePolicyTagModifier($this->clientWrapper, $this->logger);
+
         foreach ($combinedSources as $combinedSource) {
             $this->logger->info(sprintf('Loading table "%s"', $combinedSource->getSourceName()));
 
@@ -164,6 +168,7 @@ class TableLoader
                     $this->logger,
                     $configuration->hasNewNativeTypesFeature(),
                     $configuration->hasBigqueryNativeTypesFeature(),
+                    $policyTagModifier,
                 );
                 $storageSources = $storagePreparer->prepareStorageBucketAndTable(
                     $processedSource,

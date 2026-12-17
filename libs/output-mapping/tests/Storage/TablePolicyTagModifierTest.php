@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Keboola\OutputMapping\Tests\Storage;
 
 use Generator;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\Psr7\Request;
 use Keboola\OutputMapping\Exception\InvalidOutputException;
 use Keboola\OutputMapping\Storage\LimitedRetryClientProvider;
 use Keboola\OutputMapping\Storage\TableInfo;
@@ -132,9 +135,16 @@ class TablePolicyTagModifierTest extends TestCase
         $this->createModifier(
             $this->createUpdateClient($job),
             $this->createWaitingClient(['status' => 'success']),
-        )->updatePolicyTags($this->createTableInfo(['email' => self::TAG_B]), ['email' => self::TAG_A]);
+        )->updatePolicyTags(
+            $this->createTableInfo(['email' => self::TAG_B, 'phone' => self::TAG_A]),
+            ['email' => self::TAG_A, 'phone' => self::TAG_A],
+        );
 
         self::assertTrue($this->logs->hasWarning(self::REPLACED_WARNING));
+        // "phone" has the configured tag already
+        self::assertTrue($this->logs->hasInfo(
+            'Policy tags of column(s) "email" of table "out.c-main.customers" were set.',
+        ));
     }
 
     public function provideUnexpectedJobs(): Generator
@@ -197,8 +207,9 @@ class TablePolicyTagModifierTest extends TestCase
     /**
      * @dataProvider provideServerFailures
      */
-    public function testServerFailureDoesNotStopALoadWhoseRecordedTagsMatch(ClientException $failure): void
-    {
+    public function testServerFailureDoesNotStopALoadWhoseRecordedTagsMatch(
+        ClientException|ConnectException $failure,
+    ): void {
         $updateClient = $this->createMock(Client::class);
         $updateClient->expects(self::once())->method('apiPutJson')->willThrowException($failure);
 
@@ -217,8 +228,9 @@ class TablePolicyTagModifierTest extends TestCase
     /**
      * @dataProvider provideServerFailures
      */
-    public function testServerFailureStopsALoadWhoseRecordedTagsDoNotMatch(ClientException $failure): void
-    {
+    public function testServerFailureStopsALoadWhoseRecordedTagsDoNotMatch(
+        ClientException|ConnectException $failure,
+    ): void {
         $updateClient = $this->createMock(Client::class);
         $updateClient->expects(self::once())->method('apiPutJson')->willThrowException($failure);
 
@@ -238,7 +250,39 @@ class TablePolicyTagModifierTest extends TestCase
         ];
         yield 'server error' => [new ClientException('No answer.', 500)];
         yield 'maintenance' => [new ClientException('No answer', 503)];
-        yield 'connection error' => [new ClientException('No answer.', 0)];
+        // thrown by the Storage client as it is, see testConnectionErrorComesFromTheStorageClientAsItIs()
+        yield 'no connection or timeout' => [new ConnectException('No answer.', new Request('PUT', '/'))];
+        yield 'connection broken during the answer' => [new ClientException('No answer.', 0)];
+    }
+
+    /**
+     * The other tests mock the Storage client. This one pins which exception the real client throws.
+     */
+    public function testConnectionErrorComesFromTheStorageClientAsItIs(): void
+    {
+        $request = new Request('PUT', '/');
+        $handler = new MockHandler([
+            new ConnectException('No answer.', $request),
+            new ConnectException('No answer.', $request),
+        ]);
+        $client = new Client([
+            'url' => 'https://storage.example.com',
+            'token' => 'dummy-token',
+            'backoffMaxTries' => 1,
+            'handler' => $handler,
+        ]);
+
+        $provider = $this->createMock(LimitedRetryClientProvider::class);
+        $provider->expects(self::once())->method('getClient')->willReturn($client);
+        $clientWrapper = $this->createMock(ClientWrapper::class);
+        $clientWrapper->expects(self::never())->method('getTableAndFileStorageClient');
+
+        (new TablePolicyTagModifier($clientWrapper, new Logger('test', [$this->logs]), $provider))
+            ->updatePolicyTags($this->createTableInfo(['email' => self::TAG_A]), ['email' => self::TAG_A]);
+
+        self::assertTrue($this->logs->hasWarningThatContains('could not be checked: No answer.'));
+        // the client retries it like a server error
+        self::assertCount(0, $handler);
     }
 
     public function testTagWhichCouldNotBeVerifiedStopsTheLoad(): void

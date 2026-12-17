@@ -16,7 +16,10 @@ use Keboola\StorageApiBranch\ClientWrapper;
  */
 class LimitedRetryClientProvider
 {
-    /** Retries after 1, 2, 4, 8 and 16 seconds: long enough to outlive a short restart of Storage. */
+    /**
+     * Retries after 1, 2, 4, 8 and 16 seconds: long enough to outlive a short restart of Storage. Each attempt has the
+     * request timeout of the client on top (120 seconds), which matters only when Storage does not answer at all.
+     */
     public const MAX_TRIES = 5;
 
     private Client|BranchAwareClient|null $client = null;

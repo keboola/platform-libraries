@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Keboola\OutputMapping\Storage;
 
+use GuzzleHttp\Exception\ConnectException;
 use Keboola\OutputMapping\Exception\InvalidOutputException;
 use Keboola\StorageApi\ClientException;
 use Keboola\StorageApiBranch\ClientWrapper;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * Applies the policy tags of the mapping to a table which already exists, before the table is loaded.
@@ -53,7 +55,7 @@ class TablePolicyTagModifier
         for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
             try {
                 $job = $this->requestUpdate($tableInfo->getId(), $requestedTags);
-            } catch (ClientException $e) {
+            } catch (ClientException | ConnectException $e) {
                 if ($this->canLoadWithoutCheck($e, $requestedTags, $recordedTags)) {
                     $this->logger->warning(sprintf(
                         'The current policy tags of table "%s" could not be checked: %s The load continues with ' .
@@ -154,9 +156,15 @@ class TablePolicyTagModifier
      * @param array<string, string> $requestedTags
      * @param array<string, string> $recordedTags keyed by lower-cased column name
      */
-    private function canLoadWithoutCheck(ClientException $e, array $requestedTags, array $recordedTags): bool
-    {
-        if (!self::isServerFailure($e) || $e->getStringCode() === self::ERROR_TAG_NOT_VERIFIED) {
+    private function canLoadWithoutCheck(
+        ClientException|ConnectException $e,
+        array $requestedTags,
+        array $recordedTags,
+    ): bool {
+        if (!self::isServerFailure($e)) {
+            return false;
+        }
+        if ($e instanceof ClientException && $e->getStringCode() === self::ERROR_TAG_NOT_VERIFIED) {
             return false;
         }
         foreach ($requestedTags as $columnName => $policyTag) {
@@ -169,12 +177,13 @@ class TablePolicyTagModifier
     }
 
     /**
-     * A 5xx, or no answer at all (a connection error has no HTTP status). The request does not wait for its job,
-     * so a failed job cannot get here.
+     * A 5xx, or no answer at all. The Storage client passes on the exception of Guzzle when it gets no connection
+     * or the request times out. When the connection breaks later, it throws its own exception without an HTTP status.
+     * The request does not wait for its job, so a failed job, which has no status either, cannot get here.
      */
-    private static function isServerFailure(ClientException $e): bool
+    private static function isServerFailure(ClientException|ConnectException $e): bool
     {
-        return $e->getCode() >= 500 || $e->getCode() === 0;
+        return $e instanceof ConnectException || $e->getCode() >= 500 || $e->getCode() === 0;
     }
 
     /**
@@ -242,8 +251,12 @@ class TablePolicyTagModifier
         if ($replacedTags === null) {
             // fall back to the table detail
             $replacedTags = [];
-            foreach (array_keys($requestedTags) as $columnName) {
-                $replacedTags[$columnName] = $recordedTags[strtolower((string) $columnName)] ?? null;
+            foreach ($requestedTags as $columnName => $policyTag) {
+                $recordedTag = $recordedTags[strtolower((string) $columnName)] ?? null;
+                if ($recordedTag !== null && PolicyTagKey::of($recordedTag) === PolicyTagKey::of($policyTag)) {
+                    continue;
+                }
+                $replacedTags[$columnName] = $recordedTag;
             }
         }
 
@@ -282,7 +295,7 @@ class TablePolicyTagModifier
         TableInfo $tableInfo,
         string $message,
         int $code = 0,
-        ?ClientException $previous = null,
+        ?Throwable $previous = null,
     ): InvalidOutputException {
         return new InvalidOutputException(
             sprintf('Cannot set policy tags of table "%s": %s', $tableInfo->getId(), $message),

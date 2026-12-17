@@ -160,7 +160,7 @@ class TablePolicyTagModifierTest extends TestCase
         $this->expectException(ClientException::class);
         $this->expectExceptionMessage('Storage did not return a job for the update of policy tags.');
 
-        $this->createModifier($this->createUpdateClient(['id' => self::TABLE_ID]), $client)->updatePolicyTags(
+        $this->createModifier($this->createUpdateClient(['id' => self::TABLE_ID]), $client, waits: 0)->updatePolicyTags(
             $this->createTableInfo(['email' => null]),
             ['email' => self::TAG_A],
         );
@@ -177,7 +177,7 @@ class TablePolicyTagModifierTest extends TestCase
             'in "schema" or "columns" to add them with their policy tag.',
         );
 
-        $this->createModifier($client, $client)->updatePolicyTags(
+        $this->createModifier($client, $client, requests: 0, waits: 0)->updatePolicyTags(
             $this->createTableInfo(['email' => null]),
             ['emial' => self::TAG_A, 'email' => self::TAG_A],
         );
@@ -200,9 +200,9 @@ class TablePolicyTagModifierTest extends TestCase
     public function testServerFailureDoesNotStopALoadWhoseRecordedTagsMatch(ClientException $failure): void
     {
         $updateClient = $this->createMock(Client::class);
-        $updateClient->method('apiPutJson')->willThrowException($failure);
+        $updateClient->expects(self::once())->method('apiPutJson')->willThrowException($failure);
 
-        $this->createModifier($updateClient, $this->createMock(Client::class))->updatePolicyTags(
+        $this->createModifier($updateClient, $this->createMock(Client::class), waits: 0)->updatePolicyTags(
             // the same tag, recorded in the other project form
             $this->createTableInfo(['email' => 'projects/1234/locations/eu/taxonomies/1/policyTags/11']),
             ['email' => self::TAG_A],
@@ -220,12 +220,12 @@ class TablePolicyTagModifierTest extends TestCase
     public function testServerFailureStopsALoadWhoseRecordedTagsDoNotMatch(ClientException $failure): void
     {
         $updateClient = $this->createMock(Client::class);
-        $updateClient->method('apiPutJson')->willThrowException($failure);
+        $updateClient->expects(self::once())->method('apiPutJson')->willThrowException($failure);
 
         $this->expectExceptionObject($failure);
 
         // "email" matches, "phone" has no recorded tag
-        $this->createModifier($updateClient, $this->createMock(Client::class))->updatePolicyTags(
+        $this->createModifier($updateClient, $this->createMock(Client::class), waits: 0)->updatePolicyTags(
             $this->createTableInfo(['email' => self::TAG_A, 'phone' => null]),
             ['email' => self::TAG_A, 'phone' => self::TAG_A],
         );
@@ -245,14 +245,14 @@ class TablePolicyTagModifierTest extends TestCase
     {
         $updateClient = $this->createMock(Client::class);
         // Storage verifies a tag only when it differs from the current one
-        $updateClient->method('apiPutJson')->willThrowException(
+        $updateClient->expects(self::once())->method('apiPutJson')->willThrowException(
             new ClientException('No answer.', 502, null, 'storage.policyTags.existenceNotVerified'),
         );
 
         $this->expectException(ClientException::class);
         $this->expectExceptionCode(502);
 
-        $this->createModifier($updateClient, $this->createMock(Client::class))->updatePolicyTags(
+        $this->createModifier($updateClient, $this->createMock(Client::class), waits: 0)->updatePolicyTags(
             $this->createTableInfo(['email' => self::TAG_A]),
             ['email' => self::TAG_A],
         );
@@ -264,12 +264,12 @@ class TablePolicyTagModifierTest extends TestCase
     public function testStorageRefusalIsUserError(?string $recordedTag): void
     {
         $updateClient = $this->createMock(Client::class);
-        $updateClient->method('apiPutJson')->willThrowException(
+        $updateClient->expects(self::once())->method('apiPutJson')->willThrowException(
             new ClientException('The project cannot read data protected by the policy tag.', 400),
         );
 
         try {
-            $this->createModifier($updateClient, $this->createMock(Client::class))->updatePolicyTags(
+            $this->createModifier($updateClient, $this->createMock(Client::class), waits: 0)->updatePolicyTags(
                 $this->createTableInfo(['email' => $recordedTag]),
                 ['email' => self::TAG_A],
             );
@@ -316,7 +316,7 @@ class TablePolicyTagModifierTest extends TestCase
             ['status' => 'success'],
         );
 
-        $this->createModifier($updateClient, $client)
+        $this->createModifier($updateClient, $client, requests: 2, waits: 2)
             ->updatePolicyTags($this->createTableInfo(['email' => null]), ['email' => self::TAG_A]);
 
         // named by the second answer
@@ -329,21 +329,25 @@ class TablePolicyTagModifierTest extends TestCase
         $updateClient->expects(self::exactly(2))->method('apiPutJson')
             ->willReturn($this->createJob([$this->createChangedColumn(self::TAG_B)]));
         $client = $this->createMock(Client::class);
-        $client->method('waitForJob')->willReturn(self::TAG_CHANGED_JOB);
+        $client->expects(self::exactly(2))->method('waitForJob')->willReturn(self::TAG_CHANGED_JOB);
 
         $this->expectException(InvalidOutputException::class);
         $this->expectExceptionMessage('The policy tag changed.');
 
-        $this->createModifier($updateClient, $client)
+        $this->createModifier($updateClient, $client, requests: 2, waits: 2)
             ->updatePolicyTags($this->createTableInfo(['email' => null]), ['email' => self::TAG_A]);
     }
 
-    private function createModifier(Client&MockObject $updateClient, Client&MockObject $client): TablePolicyTagModifier
-    {
+    private function createModifier(
+        Client&MockObject $updateClient,
+        Client&MockObject $client,
+        int $requests = 1,
+        int $waits = 1,
+    ): TablePolicyTagModifier {
         $provider = $this->createMock(LimitedRetryClientProvider::class);
-        $provider->method('getClient')->willReturn($updateClient);
+        $provider->expects(self::exactly($requests))->method('getClient')->willReturn($updateClient);
         $clientWrapper = $this->createMock(ClientWrapper::class);
-        $clientWrapper->method('getTableAndFileStorageClient')->willReturn($client);
+        $clientWrapper->expects(self::exactly($waits))->method('getTableAndFileStorageClient')->willReturn($client);
 
         return new TablePolicyTagModifier($clientWrapper, new Logger('test', [$this->logs]), $provider);
     }

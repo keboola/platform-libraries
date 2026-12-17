@@ -48,7 +48,7 @@ class TablePolicyTagModifierTest extends TestCase
                 'tables/out.c-main.customers/definition',
                 [
                     'columns' => [
-                        // matches the recorded tag, but only Storage knows the current one
+                        // sent although the table detail has the same tag: Storage does the comparison
                         ['name' => 'email', 'policyTag' => self::TAG_A],
                         // sent with the name of the table column, matched case-insensitively
                         ['name' => 'Phone', 'policyTag' => self::TAG_A],
@@ -78,7 +78,7 @@ class TablePolicyTagModifierTest extends TestCase
     /**
      * @dataProvider provideRecordedTags
      */
-    public function testReplacedTagIsNamedByTheJobNotByTheRecordedState(?string $recordedTag): void
+    public function testReplacedTagIsNamedByTheJob(?string $recordedTag): void
     {
         $this->createModifier(
             $this->createUpdateClient($this->createJob([$this->createChangedColumn(self::TAG_B)])),
@@ -123,7 +123,7 @@ class TablePolicyTagModifierTest extends TestCase
     }
 
     /**
-     * The job is waited for and the recorded state is all there is to log from.
+     * The job is waited for and the log falls back to the table detail.
      *
      * @dataProvider provideUnexpectedJobs
      */
@@ -244,7 +244,7 @@ class TablePolicyTagModifierTest extends TestCase
     public function testTagWhichCouldNotBeVerifiedStopsTheLoad(): void
     {
         $updateClient = $this->createMock(Client::class);
-        // Storage verifies a tag only when it differs from the current one, so the recorded state is wrong
+        // Storage verifies a tag only when it differs from the current one
         $updateClient->method('apiPutJson')->willThrowException(
             new ClientException('No answer.', 502, null, 'storage.policyTags.existenceNotVerified'),
         );

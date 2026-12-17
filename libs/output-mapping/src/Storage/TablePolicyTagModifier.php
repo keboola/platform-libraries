@@ -16,9 +16,8 @@ use Psr\Log\LoggerInterface;
  * different tag gets it replaced. A tag is never removed - a column which is not in the mapping keeps the tag it
  * has.
  *
- * All configured tags are sent on every load, because only Storage can compare them with the current state of the
- * table; the table detail holds the state Storage last recorded. Storage answers with a job whose parameters list
- * only the columns whose tag really changes, each with the tag it replaces.
+ * All configured tags are sent on every load: Storage compares them with the current state of the table. It answers
+ * with a job whose parameters list only the columns whose tag changes, each with the tag it replaces.
  *
  * The job is waited for even when it changes nothing: it locks the table, and a load which meets the lock starts
  * much later than one which waited.
@@ -150,7 +149,7 @@ class TablePolicyTagModifier
     /**
      * A failed check does not stop a load whose tags are in place as far as Storage knows: the load makes its own
      * requests and reports an outage itself. The exception is a tag whose existence could not be verified. Storage
-     * asks that only for a tag which differs from the current one, so the table is known not to match.
+     * asks that only for a tag which differs from the current one.
      *
      * @param array<string, string> $requestedTags
      * @param array<string, string> $recordedTags keyed by lower-cased column name
@@ -241,7 +240,7 @@ class TablePolicyTagModifier
         array $recordedTags,
     ): void {
         if ($replacedTags === null) {
-            // the recorded tags are the best information left
+            // fall back to the table detail
             $replacedTags = [];
             foreach (array_keys($requestedTags) as $columnName) {
                 $replacedTags[$columnName] = $recordedTags[strtolower((string) $columnName)] ?? null;

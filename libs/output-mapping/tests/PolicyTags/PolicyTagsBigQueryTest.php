@@ -133,13 +133,13 @@ class PolicyTagsBigQueryTest extends AbstractTestCase
     }
 
     /**
-     * The table detail holds the state Storage last recorded, which can differ from the table. The modifier gets
-     * such a detail here, while the table itself carries tag B.
+     * Storage compares the tags with the current state of the table. The table carries tag B here, while the
+     * modifier gets a detail which says something else.
      *
      * @dataProvider provideRecordedStates
      */
     #[NeedsEmptyBigqueryOutputBucket]
-    public function testConfiguredTagIsAppliedWhateverTheRecordedState(bool $recordedAsConfigured): void
+    public function testTagsAreComparedWithTheCurrentStateOfTheTable(bool $recordedAsConfigured): void
     {
         $this->createTableTaggedWithA();
         $client = $this->clientWrapper->getTableAndFileStorageClient();

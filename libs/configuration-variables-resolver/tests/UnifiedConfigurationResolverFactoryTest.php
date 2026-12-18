@@ -231,6 +231,58 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
         );
     }
 
+    /**
+     * @return iterable<string, array{AuthType, array<string, string>}>
+     */
+    public static function vaultAuthProvider(): iterable
+    {
+        yield 'storage token' => [
+            AuthType::STORAGE_TOKEN,
+            ['X-StorageApi-Token' => 'token'],
+        ];
+        yield 'bearer' => [
+            AuthType::BEARER,
+            ['Authorization' => 'Bearer token', 'X-KBC-ProjectId' => '123'],
+        ];
+    }
+
+    /**
+     * @dataProvider vaultAuthProvider
+     * @param array<string, string> $expectedHeaders
+     */
+    public function testVaultRequestUsesCallerCredential(AuthType $authType, array $expectedHeaders): void
+    {
+        $this->variablesApiMock->expect([
+            'httpRequest' => [
+                'method' => 'GET',
+                'path' => '/variables/scoped/branch/branch-id',
+                'headers' => $expectedHeaders,
+            ],
+            'httpResponse' => [
+                'statusCode' => 200,
+                'body' => json_encode([
+                    ['key' => 'vaultVariable', 'value' => 'vaultVariableValue', 'hash' => 'abcdef'],
+                ], JSON_THROW_ON_ERROR),
+            ],
+        ]);
+
+        $branchAwareClientMock = $this->createMock(BranchAwareClient::class);
+        $branchAwareClientMock->method('apiGet')->willReturn(['configuration' => []]);
+
+        $clientWrapperMock = $this->createMock(ClientWrapper::class);
+        $clientWrapperMock->method('getBranchId')->willReturn('branch-id');
+        $clientWrapperMock->method('getBranchClient')->willReturn($branchAwareClientMock);
+        $clientWrapperMock->method('getToken')->willReturn(
+            new StorageApiToken(['owner' => ['id' => 123]], 'token', $authType),
+        );
+
+        $results = $this->getFactory()->createResolver($clientWrapperMock)->resolveConfiguration(
+            ['parameters' => ['p' => '{{ vault.vaultVariable }}']],
+        );
+
+        self::assertSame('vaultVariableValue', $results->configuration['parameters']['p']);
+    }
+
     private function getFactory(): UnifiedConfigurationResolverFactory
     {
         $serviceClient = $this->createMock(ServiceClient::class);

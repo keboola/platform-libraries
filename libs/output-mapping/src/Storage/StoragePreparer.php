@@ -13,12 +13,16 @@ use Psr\Log\LoggerInterface;
 
 class StoragePreparer
 {
+    private readonly TablePolicyTagModifier $policyTagModifier;
+
     public function __construct(
         readonly private ClientWrapper $clientWrapper,
         readonly private LoggerInterface $logger,
         readonly private bool $hasNewNativeTypeFeature,
         readonly private bool $hasBigQueryNativeTypesFeature,
+        ?TablePolicyTagModifier $policyTagModifier = null,
     ) {
+        $this->policyTagModifier = $policyTagModifier ?? new TablePolicyTagModifier($clientWrapper, $logger);
     }
 
     public function prepareStorageBucketAndTable(
@@ -67,8 +71,7 @@ class StoragePreparer
                     $processedSource->getDestination()->getTableId(),
                 );
                 if ($tableWithNewColumns !== null) {
-                    (new TablePolicyTagModifier($this->clientWrapper, $this->logger))
-                        ->updatePolicyTags($tableWithNewColumns, $policyTags);
+                    $this->policyTagModifier->updatePolicyTags($tableWithNewColumns, $policyTags);
                 }
             }
 

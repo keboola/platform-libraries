@@ -33,6 +33,7 @@
     "require": {
         "php": ">=8.2",
         "ext-json": "*",
+        "guzzlehttp/guzzle": "^7.0",
         "keboola/input-mapping": "*@dev",
         "keboola/key-generator": "*@dev",
         "keboola/php-datatypes": "^8.2",

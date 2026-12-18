@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\ConfigurationVariablesResolver\Tests;
 
+use Generator;
 use Keboola\ConfigurationVariablesResolver\UnifiedConfigurationResolverFactory;
 use Keboola\ConfigurationVariablesResolver\VaultVariablesApiClientConfiguration;
 use Keboola\ServiceClient\ServiceClient;
@@ -47,7 +48,7 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
         ]);
 
         $branchAwareClientMock = $this->createMock(BranchAwareClient::class);
-        $branchAwareClientMock->method('apiGet')
+        $branchAwareClientMock->expects(self::atLeastOnce())->method('apiGet')
             ->willReturnCallback(static fn($url) => match ($url) {
                 'components/keboola.variables/configs/variablesId' => ['configuration' => [
                     'variables' => [
@@ -75,11 +76,11 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
         ;
 
         $clientWrapperMock = $this->createMock(ClientWrapper::class);
-        $clientWrapperMock->method('getBranchId')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchId')
             ->willReturn('branch-id');
-        $clientWrapperMock->method('getBranchClient')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchClient')
             ->willReturn($branchAwareClientMock);
-        $clientWrapperMock->method('getToken')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getToken')
             ->willReturn(new StorageApiToken([], 'token', AuthType::STORAGE_TOKEN));
 
         $unifiedVariablesResolver = $this->getFactory()->createResolver($clientWrapperMock);
@@ -119,7 +120,7 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
     public function testResolveConfigurationVariableIdOverride(): void
     {
         $branchAwareClientMock = $this->createMock(BranchAwareClient::class);
-        $branchAwareClientMock->method('apiGet')
+        $branchAwareClientMock->expects(self::atLeastOnce())->method('apiGet')
             ->willReturnCallback(static fn($url) => match ($url) {
                 'components/keboola.variables/configs/variablesId' => ['configuration' => [
                     'variables' => [
@@ -150,11 +151,11 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
         ;
 
         $clientWrapperMock = $this->createMock(ClientWrapper::class);
-        $clientWrapperMock->method('getBranchId')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchId')
             ->willReturn('branch-id');
-        $clientWrapperMock->method('getBranchClient')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchClient')
             ->willReturn($branchAwareClientMock);
-        $clientWrapperMock->method('getToken')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getToken')
             ->willReturn(new StorageApiToken([], 'token', AuthType::STORAGE_TOKEN));
 
         $unifiedVariablesResolver = $this->getFactory()->createResolver(
@@ -187,15 +188,15 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
     public function testResolveConfigurationVariableDataOverride(): void
     {
         $branchAwareClientMock = $this->createMock(BranchAwareClient::class);
-        $branchAwareClientMock->method('apiGet')
+        $branchAwareClientMock->expects(self::atLeastOnce())->method('apiGet')
             ->willReturn(['configuration' => []]);
 
         $clientWrapperMock = $this->createMock(ClientWrapper::class);
-        $clientWrapperMock->method('getBranchId')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchId')
             ->willReturn('branch-id');
-        $clientWrapperMock->method('getBranchClient')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchClient')
             ->willReturn($branchAwareClientMock);
-        $clientWrapperMock->method('getToken')
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getToken')
             ->willReturn(new StorageApiToken([], 'token', AuthType::STORAGE_TOKEN));
 
         $unifiedVariablesResolver = $this->getFactory()->createResolver(
@@ -232,9 +233,9 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{AuthType, array<string, string>}>
+     * @return Generator<string, array{AuthType, array<string, string>}>
      */
-    public static function vaultAuthProvider(): iterable
+    public static function vaultAuthProvider(): Generator
     {
         yield 'storage token' => [
             AuthType::STORAGE_TOKEN,
@@ -267,12 +268,13 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
         ]);
 
         $branchAwareClientMock = $this->createMock(BranchAwareClient::class);
-        $branchAwareClientMock->method('apiGet')->willReturn(['configuration' => []]);
+        $branchAwareClientMock->expects(self::never())->method('apiGet');
 
         $clientWrapperMock = $this->createMock(ClientWrapper::class);
-        $clientWrapperMock->method('getBranchId')->willReturn('branch-id');
-        $clientWrapperMock->method('getBranchClient')->willReturn($branchAwareClientMock);
-        $clientWrapperMock->method('getToken')->willReturn(
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchId')->willReturn('branch-id');
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchClient')
+            ->willReturn($branchAwareClientMock);
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getToken')->willReturn(
             new StorageApiToken(['owner' => ['id' => 123]], 'token', $authType),
         );
 
@@ -286,7 +288,8 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
     private function getFactory(): UnifiedConfigurationResolverFactory
     {
         $serviceClient = $this->createMock(ServiceClient::class);
-        $serviceClient->method('getVaultUrl')->willReturn($this->variablesApiMock->getServerUrl());
+        $serviceClient->expects(self::atLeastOnce())->method('getVaultUrl')
+            ->willReturn($this->variablesApiMock->getServerUrl());
 
         return new UnifiedConfigurationResolverFactory(
             $serviceClient,

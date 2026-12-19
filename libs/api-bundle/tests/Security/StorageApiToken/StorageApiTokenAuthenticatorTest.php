@@ -31,6 +31,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
     {
         $authenticator = new StorageApiTokenAuthenticator(
             $this->createMock(StorageApiTokenFactory::class),
+            passOnBearerEnabled: false,
         );
 
         $request = Request::create('https://keboola.com');
@@ -60,7 +61,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
             ->willReturn($expectedToken);
         $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
 
-        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: true);
 
         $result = $authenticator->authenticateToken(
             new StorageApiTokenAuth(),
@@ -84,7 +85,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
             ->willReturn($expectedToken);
         $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
 
-        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: true);
 
         $result = $authenticator->authenticateToken(
             new StorageApiTokenAuth(),
@@ -108,7 +109,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
             ->willReturn($expectedToken);
         $tokenFactory->expects(self::never())->method('createFromValue');
 
-        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: true);
 
         $result = $authenticator->authenticateToken(
             new StorageApiTokenAuth(),
@@ -133,7 +134,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
         $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
         $tokenFactory->expects(self::never())->method('createFromValue');
 
-        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: true);
 
         $result = $authenticator->authenticateToken(
             new StorageApiTokenAuth(passOnBearer: true),
@@ -157,10 +158,34 @@ class StorageApiTokenAuthenticatorTest extends TestCase
             ->willReturn($expectedToken);
         $tokenFactory->expects(self::never())->method('verifyPassOnBearer');
 
-        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: true);
 
         $result = $authenticator->authenticateToken(
             new StorageApiTokenAuth(passOnBearer: false),
+            new RequestToken(self::SUBJECT_TOKEN, RequestTokenType::Programmatic),
+            $request,
+        );
+
+        self::assertSame($expectedToken, $result);
+    }
+
+    public function testAuthenticateTokenExchangesOptedInRouteWhenSwitchIsOff(): void
+    {
+        $expectedToken = $this->createMock(StorageApiToken::class);
+        $request = Request::create('https://keboola.com');
+
+        $tokenFactory = $this->createMock(StorageApiTokenFactory::class);
+        $tokenFactory
+            ->expects(self::once())
+            ->method('exchangeFromProgrammaticToken')
+            ->with($request, self::SUBJECT_TOKEN)
+            ->willReturn($expectedToken);
+        $tokenFactory->expects(self::never())->method('verifyPassOnBearer');
+
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: false);
+
+        $result = $authenticator->authenticateToken(
+            new StorageApiTokenAuth(passOnBearer: true),
             new RequestToken(self::SUBJECT_TOKEN, RequestTokenType::Programmatic),
             $request,
         );
@@ -182,7 +207,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
         $tokenFactory->expects(self::never())->method('verifyPassOnBearer');
         $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
 
-        $authenticator = new StorageApiTokenAuthenticator($tokenFactory);
+        $authenticator = new StorageApiTokenAuthenticator($tokenFactory, passOnBearerEnabled: true);
 
         $result = $authenticator->authenticateToken(
             new StorageApiTokenAuth(passOnBearer: true),
@@ -208,6 +233,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
 
         $authenticator = new StorageApiTokenAuthenticator(
             $this->createMock(StorageApiTokenFactory::class),
+            passOnBearerEnabled: false,
         );
 
         $authenticator->authorizeToken(new StorageApiTokenAuth(features: ['feature-a']), $storageApiToken);
@@ -226,6 +252,7 @@ class StorageApiTokenAuthenticatorTest extends TestCase
 
         $authenticator = new StorageApiTokenAuthenticator(
             $this->createMock(StorageApiTokenFactory::class),
+            passOnBearerEnabled: false,
         );
 
         self::expectException(AccessDeniedException::class);

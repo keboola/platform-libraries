@@ -18,7 +18,8 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
  * exchanged through Manage API's auth-bridge resolver by default, which returns the legacy
  * Storage token together with its full detail, so no Storage verification call follows; on
  * routes opting in via {@see StorageApiTokenAuth::$passOnBearer} they are instead verified
- * directly as a bearer with the project header (pass-on). All paths are implemented by
+ * directly as a bearer with the project header (pass-on), while the service-wide
+ * `keboola_api.pass_on_bearer_enabled` switch is on. All paths are implemented by
  * {@see StorageApiTokenFactory} and yield a {@see StorageApiToken}; this authenticator only
  * classifies the token, picks the path and checks the required features.
  *
@@ -28,6 +29,7 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
 {
     public function __construct(
         private readonly StorageApiTokenFactory $tokenFactory,
+        private readonly bool $passOnBearerEnabled,
     ) {
     }
 
@@ -54,7 +56,7 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         assert($authAttribute instanceof StorageApiTokenAuth);
 
         return match ($credential->type) {
-            RequestTokenType::Programmatic => $authAttribute->passOnBearer
+            RequestTokenType::Programmatic => $this->passOnBearerEnabled && $authAttribute->passOnBearer
                 ? $this->tokenFactory->verifyPassOnBearer($request, $credential->token)
                 : $this->tokenFactory->exchangeFromProgrammaticToken($request, $credential->token),
             RequestTokenType::OAuthToken => $this->tokenFactory

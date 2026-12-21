@@ -28,6 +28,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 /**
  * @phpstan-type ProcessedConfig array{
  *     app_name: mixed,
+ *     pass_on_bearer_enabled: bool,
  *     default_service_dns_type: string,
  *     storage_client_options?: array<string, mixed>,
  *     auth: array{client_options: array{backoff_max_tries: int}},
@@ -189,6 +190,7 @@ class KeboolaApiExtension extends Extension
 
         $container->register(StorageApiTokenAuthenticator::class)
             ->setArgument('$tokenFactory', new Reference(StorageApiTokenFactory::class))
+            ->setArgument('$passOnBearerEnabled', $config['pass_on_bearer_enabled'])
         ;
         $authenticators[StorageApiTokenAuth::class] = new Reference(StorageApiTokenAuthenticator::class);
 

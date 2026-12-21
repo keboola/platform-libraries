@@ -15,7 +15,13 @@ The bundle expects having `%app_name%` parameter defined in your Symfony configu
 keboola_api:
   app_name: '%app_name%'           # application name to use in user agent
   default_service_dns_type: public # default service DNS type to use in ServiceClient, can be 'public' or 'private'
+  pass_on_bearer_enabled: '%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%' # REQUIRED, no default
 ```
+
+`pass_on_bearer_enabled` is the service-wide switch of the bearer pass-on auth way (see
+[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). The bundle has no default for it: a missing
+value fails the container build, and an env variable that is not set fails when the authenticator is first
+created. Set it explicitly in every service (`false` keeps every route on the token exchange).
 
 ## Features
 ### Preconfigured ServiceClient
@@ -172,7 +178,9 @@ class MyController {
 ```
 
 The default (`passOnBearer: false`) keeps the exchange path, so existing routes are unchanged
-until they opt in per route. Pass-on routes do not need the
+until they opt in per route. A route that opts in passes the bearer on only while
+`keboola_api.pass_on_bearer_enabled` is `true`; with `false` every opted-in route exchanges the token
+exactly like a route without the flag. Pass-on routes do not need the
 `internal:auth-bridge:resolve-storage-token` ServiceAccount scope.
 
 Two helpers on the authenticated `StorageApiToken` support outgoing calls and guard against

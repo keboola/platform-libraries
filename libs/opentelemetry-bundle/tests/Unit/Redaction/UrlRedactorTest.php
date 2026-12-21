@@ -194,7 +194,20 @@ class UrlRedactorTest extends TestCase
         ];
         yield 'space inside a nested absolute URL, encoded' => [
             '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%2520folder%3Ftoken%3DSECRET-CANARY',
-            '/cb?rd=/app?next=https://a.test folder?token=[redacted]',
+            '/cb?rd=/app?next=https://a.test',
+        ];
+        yield 'JSON state in a URL of a relative URL' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fidp.test%2Fauth%3Fstate%3D'
+                . '%257B%2522csrf%2522%253A%2522TAIL%2522%257D',
+            '/cb?rd=/app?next=https://idp.test',
+        ];
+        yield 'space in a password in a URL of a relative URL' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fcb%3Fpassword%3Dmy%2520TAIL',
+            '/cb?rd=/app?next=https://a.test',
+        ];
+        yield 'space in the user info in a URL of a relative URL' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fu%3Amy%2520TAIL%40a.test%2Fcb',
+            '/cb?rd=/app?next=https://a.test',
         ];
         yield 'space inside a nested absolute URL, decoded' => [
             '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%20folder%3Ftoken%3DSECRET-CANARY',

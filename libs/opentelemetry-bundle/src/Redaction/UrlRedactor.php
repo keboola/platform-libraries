@@ -97,10 +97,15 @@ class UrlRedactor
 
     /**
      * A value with `?`, `#` or `&` is a query string, with or without a path before it; a value with `://` is a text.
-     * A value that starts with a scheme is a text.
+     * A value that starts with a scheme is a text, and is cut to its host before it is decoded: after the decoding, a
+     * space or a quote in a secret would end the cut and leave the rest of the secret.
      */
     private static function redactValue(string $value, int $depth): string
     {
+        if (preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $value) === 1) {
+            $value = self::redactInText($value);
+        }
+
         $decoded = rawurldecode($value);
         $hasScheme = str_contains($decoded, '://');
         $startsWithScheme = preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $decoded) === 1;

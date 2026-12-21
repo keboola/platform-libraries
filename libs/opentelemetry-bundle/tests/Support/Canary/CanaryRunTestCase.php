@@ -421,7 +421,7 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         self::assertStringContainsString('/canary/' . $this->planted('in.path'), $url);
         self::assertStringContainsString('token=[redacted]', $url);
         self::assertStringContainsString('rd=/app?token=[redacted]', $url);
-        self::assertStringContainsString('next=/app?next=https://a.test folder?token=[redacted]', $url);
+        self::assertStringContainsString('next=/app?next=https://a.test&', $url);
         self::assertStringContainsString('access_token%3Ftype=[redacted]', $url);
         self::assertStringContainsString('redirect=http://files.example.com', $url);
         self::assertSame($this->exportedTraceState(), $server['traceState']);

@@ -218,6 +218,49 @@ class RedactingSpanExporterTest extends TestCase
         );
     }
 
+    /**
+     * @param SpanKind::KIND_* $kind
+     */
+    #[DataProvider('ownRequestKindProvider')]
+    public function testOwnRequestUrlHidesTheValueOfAKeyWithAQuestionMark(int $kind): void
+    {
+        $this->recorder->span('GET jobs')
+            ->setSpanKind($kind)
+            ->setAttributes([
+                'url.query' => 'access_token?type=SECRET-CANARY-q&page=2',
+                'http.target' => '/jobs?password?=SECRET-CANARY-p',
+            ])
+            ->startSpan()
+            ->end();
+
+        self::assertSame(
+            [
+                'url.query' => 'access_token?type=[redacted]&page=2',
+                'http.target' => '/jobs?password?=[redacted]',
+            ],
+            $this->redact()[0]->getAttributes()->toArray(),
+        );
+    }
+
+    /**
+     * @param SpanKind::KIND_* $kind
+     */
+    #[DataProvider('ownRequestKindProvider')]
+    public function testOwnRequestUrlCutsAUrlInAValueWithASpaceInItsSecret(int $kind): void
+    {
+        $rd = '%2Fapp%3Fnext%3Dhttps%3A%2F%2Fidp.test%2Fauth%3Fstate%3D%257B%2522csrf%2522%253A%2522TAIL%2522%257D';
+        $this->recorder->span('GET jobs')
+            ->setSpanKind($kind)
+            ->setAttributes(['url.query' => 'rd=' . $rd, 'http.target' => '/cb?rd=' . $rd])
+            ->startSpan()
+            ->end();
+
+        self::assertSame(
+            ['url.query' => 'rd=/app?next=https://idp.test', 'http.target' => '/cb?rd=/app?next=https://idp.test'],
+            $this->redact()[0]->getAttributes()->toArray(),
+        );
+    }
+
     public function testEveryOtherTextLosesUrlsAndTokens(): void
     {
         $linked = SpanContext::create('0af7651916cd43dd8448eb211c80319c', 'b7ad6b7169203331');

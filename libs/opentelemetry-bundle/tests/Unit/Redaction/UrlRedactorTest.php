@@ -105,6 +105,46 @@ class UrlRedactorTest extends TestCase
         ];
         yield 'value with a harmless query is kept as it is' => ['/cb?rd=%2Fapp%3Fa%3D1', '/cb?rd=%2Fapp%3Fa%3D1'];
         yield 'ticketid is no secret' => ['/cb?ticketid=1', '/cb?ticketid=1'];
+        yield 'relative URL whose query holds an absolute URL' => [
+            '/cb?rd=%2Fapp%3Ftoken%3DSECRET-CANARY%26next%3Dhttps%3A%2F%2Fa.test',
+            '/cb?rd=/app?token=[redacted]&next=https://a.test',
+        ];
+        yield 'relative URL with an absolute URL in its path' => [
+            '/cb?rd=%2Fgo%2Fhttps%3A%2F%2Fu%3ASECRET-CANARY%40h.test%2Fx%3Fa%3D1',
+            '/cb?rd=/go/https://h.test',
+        ];
+        yield 'ampersand in the path' => ['/a&b?code=SECRET-CANARY', '/a&b?code=[redacted]'];
+        yield 'query string in a value' => [
+            '/cb?q=a%3D1%26state%3Dopen',
+            '/cb?q=a=1&state=[redacted]',
+        ];
+        yield 'three levels' => [
+            '/cb?a=/w?b=/x?c=/y?token=SECRET-CANARY',
+            '/cb?a=/w?b=/x?c=/y?token=[redacted]',
+        ];
+        yield 'four levels stay as they are' => [
+            '/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET-CANARY',
+            '/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET-CANARY',
+        ];
+        yield 'four encoded levels stay as they are' => [
+            '/cb?a=%2Fw%3Fb%3D%2Fx%3Fc%3D%2Fy%3Fd%3D%2Fz%3Ftoken%3DSECRET-CANARY',
+            '/cb?a=%2Fw%3Fb%3D%2Fx%3Fc%3D%2Fy%3Fd%3D%2Fz%3Ftoken%3DSECRET-CANARY',
+        ];
+    }
+
+    #[DataProvider('deepUrlProvider')]
+    public function testDeepNestingIsCheap(string $url): void
+    {
+        $start = hrtime(true);
+        UrlRedactor::redactRequestUrl($url);
+
+        self::assertLessThan(1.0, (hrtime(true) - $start) / 1e9);
+    }
+
+    public static function deepUrlProvider(): Generator
+    {
+        yield 'raw' => ['/cb' . str_repeat('?a=', 11000)];
+        yield 'encoded' => ['/cb?r=' . str_repeat('%3Fa%3D', 5000)];
     }
 
     #[DataProvider('requestUrlProvider')]

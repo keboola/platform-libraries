@@ -21,6 +21,9 @@ class UrlRedactor
 
     private const TRAILING_PUNCTUATION_PATTERN = '~[\'")\\]},.;:!]*+$~D';
 
+    /** Levels of relative URLs inside values that are looked into; each level costs one more pass over the URL. */
+    private const MAX_NESTED_URL_DEPTH = 3;
+
     private const SECRET_KEY_FRAGMENTS = [
         'passw', 'secret', 'token', 'authorization', 'signature', 'verifier', 'credential', 'apikey',
         'assertion', 'samlresponse',
@@ -65,33 +68,56 @@ class UrlRedactor
      */
     public static function redactRequestUrl(string $url): string
     {
+        return self::redactNestedRequestUrl($url, self::MAX_NESTED_URL_DEPTH);
+    }
+
+    private static function redactNestedRequestUrl(string $url, int $depth): string
+    {
         $url = preg_replace('~^([A-Za-z][A-Za-z0-9+.-]*+://)[^/?#]*@~', '$1', $url);
         if ($url === null) {
             return Placeholder::VALUE;
         }
+        $start = strcspn($url, '?#');
+        if ($start === strlen($url)) {
+            return $url;
+        }
 
-        return preg_replace_callback(
+        $redacted = preg_replace_callback(
             '~([?&#])([^=&#]*+)=([^&#]*+)~',
-            static function (array $match): string {
-                $value = $match[3];
-                if (self::isSecretKey($match[2])) {
-                    $value = Placeholder::VALUE;
-                } elseif (str_contains(rawurldecode($value), '://')) {
-                    $value = self::redactInText(rawurldecode($value));
-                } else {
-                    $decoded = rawurldecode($value);
-                    if (strpbrk($decoded, '?#&') !== false) {
-                        $nested = self::redactRequestUrl($decoded);
-                        if ($nested !== $decoded) {
-                            $value = $nested;
-                        }
-                    }
-                }
+            static function (array $match) use ($depth): string {
+                $value = self::isSecretKey($match[2])
+                    ? Placeholder::VALUE
+                    : self::redactValue($match[3], $depth);
 
                 return $match[1] . $match[2] . '=' . $value;
             },
-            $url,
-        ) ?? Placeholder::VALUE;
+            substr($url, $start),
+        );
+
+        return $redacted === null ? Placeholder::VALUE : substr($url, 0, $start) . $redacted;
+    }
+
+    /**
+     * A value with `?` or `#` is a relative URL, a value with only `&` is a query string, a value with `://` is a text.
+     * A value that starts with a scheme is a text.
+     */
+    private static function redactValue(string $value, int $depth): string
+    {
+        $decoded = rawurldecode($value);
+        $hasScheme = str_contains($decoded, '://');
+        $startsWithScheme = preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $decoded) === 1;
+        if ($depth > 0 && strpbrk($decoded, '?#&') !== false && !$startsWithScheme) {
+            $nested = strpbrk($decoded, '?#') !== false
+                ? self::redactNestedRequestUrl($decoded, $depth - 1)
+                : substr(self::redactNestedRequestUrl('?' . $decoded, $depth - 1), 1);
+            if ($hasScheme) {
+                return self::redactInText($nested);
+            }
+
+            return $nested !== $decoded ? $nested : $value;
+        }
+
+        return $hasScheme ? self::redactInText($decoded) : $value;
     }
 
     public static function redactQuery(string $query): string

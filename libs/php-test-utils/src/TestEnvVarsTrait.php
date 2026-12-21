@@ -27,7 +27,7 @@ trait TestEnvVarsTrait
     {
         $value = getenv($name);
         self::assertNotEmpty($value, sprintf('Environment variable "%s" is not set.', $name));
-        /** @var non-empty-string $value */
+        /** @var non-falsy-string $value */
         return $value;
     }
 

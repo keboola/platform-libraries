@@ -67,9 +67,10 @@ changes. What the process sends on stays as it came. When a changed member is no
 whole exported trace state.
 
 A secret query key contains `passw`, `secret`, `token`, `authorization`, `signature`, `verifier`, `credential` or
-`apikey`, or is one of `auth`, `code`, `devicecode`, `jwt`, `otp`, `pass`, `pwd`, `sig`, `state`, `usercode`, or
-names a key or a session. A name of a key or a session ends in `key`, `keyid`, `session`, `sessionid` or `sessid`,
-or is `sid`. Case, `-` and `_` are ignored.
+`apikey`, `assertion` or `samlresponse`, or is one of `auth`, `authcode`, `code`, `devicecode`, `jwt`, `otp`, `pass`,
+`pwd`, `sig`, `state`, `ticket`, `usercode`, or names a key or a session. A name of a key or a session ends in `key`, `keyid`, `session`, `sessionid` or `sessid`,
+or is `sid`. Case, `-` and `_` are ignored. A query value that holds `?`, `#` or `&` after one decoding is
+treated as a nested relative URL: it is redacted the same way and replaces the value only if it changed.
 
 ### SQL and database errors
 

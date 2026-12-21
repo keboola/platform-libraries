@@ -87,6 +87,24 @@ class UrlRedactorTest extends TestCase
             '/cb?next=https%3A%2F%2Fu%3ASECRET-CANARY%40other.test%2FSECRET-CANARY&a=1',
             '/cb?next=https://other.test&a=1',
         ];
+        yield 'relative URL in an encoded value' => [
+            '/cb?rd=%2Fapp%3Ftoken%3DSECRET-CANARY&a=1',
+            '/cb?rd=/app?token=[redacted]&a=1',
+        ];
+        yield 'relative URL in a raw value' => [
+            '/cb?next=/x?token=SECRET-CANARY',
+            '/cb?next=/x?token=[redacted]',
+        ];
+        yield 'relative URL with a code' => [
+            '/cb?rd=%2Fapp%3Fcode%3DSECRET-CANARY',
+            '/cb?rd=/app?code=[redacted]',
+        ];
+        yield 'relative URL with a fragment' => [
+            '/cb?rd=%2Fapp%23access_token%3DSECRET-CANARY',
+            '/cb?rd=/app#access_token=[redacted]',
+        ];
+        yield 'value with a harmless query is kept as it is' => ['/cb?rd=%2Fapp%3Fa%3D1', '/cb?rd=%2Fapp%3Fa%3D1'];
+        yield 'ticketid is no secret' => ['/cb?ticketid=1', '/cb?ticketid=1'];
     }
 
     #[DataProvider('requestUrlProvider')]
@@ -103,7 +121,8 @@ class UrlRedactorTest extends TestCase
             'code_verifier', 'state', 'key', 'apikey', 'api_key', 'api-key', 'x-api-key', 'otp', 'jwt', 'auth',
             'Authorization', 'userCode', 'device_code', 'filter%5Btoken%5D', '%74oken', 'access_key', 'accessKey',
             'private-key', 'encryption_key', 'AWSAccessKeyId', 'session', 'sessionid', 'session_id', 'sid',
-            'PHPSESSID', 'filter[session]',
+            'PHPSESSID', 'filter[session]', 'authcode', 'auth_code', 'ticket', 'assertion', 'client_assertion',
+            'samlresponse', 'SAMLResponse',
         ];
         foreach ($keys as $key) {
             yield $key => [$key];

@@ -23,11 +23,12 @@ class UrlRedactor
 
     private const SECRET_KEY_FRAGMENTS = [
         'passw', 'secret', 'token', 'authorization', 'signature', 'verifier', 'credential', 'apikey',
+        'assertion', 'samlresponse',
     ];
 
     /** Compared after lower casing and removing `-` and `_`. */
     private const SECRET_KEYS = [
-        'auth', 'code', 'devicecode', 'jwt', 'otp', 'pass', 'pwd', 'sig', 'state', 'usercode',
+        'auth', 'authcode', 'code', 'devicecode', 'jwt', 'otp', 'pass', 'pwd', 'sig', 'state', 'ticket', 'usercode',
     ];
 
     /**
@@ -77,6 +78,14 @@ class UrlRedactor
                     $value = Placeholder::VALUE;
                 } elseif (str_contains(rawurldecode($value), '://')) {
                     $value = self::redactInText(rawurldecode($value));
+                } else {
+                    $decoded = rawurldecode($value);
+                    if (strpbrk($decoded, '?#&') !== false) {
+                        $nested = self::redactRequestUrl($decoded);
+                        if ($nested !== $decoded) {
+                            $value = $nested;
+                        }
+                    }
                 }
 
                 return $match[1] . $match[2] . '=' . $value;

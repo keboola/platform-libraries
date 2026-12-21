@@ -68,9 +68,12 @@ whole exported trace state.
 
 A secret query key contains `passw`, `secret`, `token`, `authorization`, `signature`, `verifier`, `credential` or
 `apikey`, `assertion` or `samlresponse`, or is one of `auth`, `authcode`, `code`, `devicecode`, `jwt`, `otp`, `pass`,
-`pwd`, `sig`, `state`, `ticket`, `usercode`, or names a key or a session. A name of a key or a session ends in `key`, `keyid`, `session`, `sessionid` or `sessid`,
-or is `sid`. Case, `-` and `_` are ignored. A query value that holds `?`, `#` or `&` after one decoding is
-treated as a nested relative URL: it is redacted the same way and replaces the value only if it changed.
+`pwd`, `sig`, `state`, `ticket`, `usercode`, or names a key or a session. A name of a key or a session ends in
+`key`, `keyid`, `session`, `sessionid` or `sessid`, or is `sid`. Case, `-` and `_` are ignored. A query value that
+holds `?`, `#` or `&` after one decoding is treated as a nested relative URL: it is redacted the same way and
+replaces the value only if it changed. Only three levels of nesting are looked into: a nested URL on the fourth level
+stays as it is. A value is decoded once, so a value that is encoded twice stays as it is. The pairs of a URL start at
+its first `?` or `#`: a pair in a path, such as `/a&token=x/b`, is not a query.
 
 ### SQL and database errors
 
@@ -161,6 +164,7 @@ Costs:
   quoted names are replaced, which loses detail but no secret.
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.
 - Secrets in the path of a request that the service received, and under query keys not listed above.
+- Secrets in a relative URL that is nested in query values more than three levels deep, or encoded more than once.
 - Attribute keys, instrumentation scope attributes, and secrets other than tokens in other resource attributes.
 - Classic and Manage tokens in the resource keys that hold the name of a build or of a place, which record
   [0042](0042-image-tags-in-resource-attributes-are-no-tokens.md) lists: a build tag has their shape.

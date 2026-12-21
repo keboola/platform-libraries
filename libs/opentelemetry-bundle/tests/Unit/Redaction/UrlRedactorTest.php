@@ -114,6 +114,44 @@ class UrlRedactorTest extends TestCase
             '/cb?rd=/go/https://h.test',
         ];
         yield 'ampersand in the path' => ['/a&b?code=SECRET-CANARY', '/a&b?code=[redacted]'];
+        yield 'ampersand in the path, more pairs' => [
+            '/a&b=1?code=SECRET-CANARY&page=2',
+            '/a&b=1?code=[redacted]&page=2',
+        ];
+        yield 'ampersand in the path, fragment' => [
+            '/a&b#access_token=SECRET-CANARY',
+            '/a&b#access_token=[redacted]',
+        ];
+        yield 'ampersand in the path of an absolute URL' => [
+            'https://u:SECRET-CANARY@h.test/a&b?code=SECRET-CANARY',
+            'https://h.test/a&b?code=[redacted]',
+        ];
+        yield 'the path is not a query' => ['/a&token=SECRET-CANARY/x', '/a&token=SECRET-CANARY/x'];
+        yield 'only the secret pair of a relative URL changes' => [
+            '/cb?rd=%2Fapp%3Fpage%3D2%26token%3DSECRET-CANARY&a=1',
+            '/cb?rd=/app?page=2&token=[redacted]&a=1',
+        ];
+        yield 'question mark in a value stays as it is' => ['/cb?q=what%3F&a=1', '/cb?q=what%3F&a=1'];
+        yield 'query string in a value, a harmless pair stays' => [
+            '/cb?next=a%26page%3D2',
+            '/cb?next=a%26page%3D2',
+        ];
+        yield 'query string in a value, a secret pair goes' => [
+            '/cb?next=a%26token%3DSECRET-CANARY&page=2',
+            '/cb?next=a&token=[redacted]&page=2',
+        ];
+        yield 'scheme in a later pair, raw' => [
+            '/cb?rd=/app?token=SECRET-CANARY;next=https://a.test',
+            '/cb?rd=/app?token=[redacted]',
+        ];
+        yield 'value that starts with a scheme is cut to the host' => [
+            '/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET-CANARY',
+            '/cb?rd=https://a.test',
+        ];
+        yield 'double encoded relative URL stays as it is' => [
+            '/cb?rd=%252Fapp%253Ftoken%253DSECRET-CANARY',
+            '/cb?rd=%252Fapp%253Ftoken%253DSECRET-CANARY',
+        ];
         yield 'query string in a value' => [
             '/cb?q=a%3D1%26state%3Dopen',
             '/cb?q=a=1&state=[redacted]',

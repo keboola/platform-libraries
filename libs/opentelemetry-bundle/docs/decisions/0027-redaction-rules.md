@@ -76,7 +76,8 @@ the `b=c=d` in `a=b=c=d`, is one level: a pair on the fourth level stays as it i
 of the three levels and decodes the rest of the value once more, so a value is decoded once only if it has no chain. A
 value that is encoded more times than that stays as it is. The pairs of a URL start at its first `?` or `#`: a pair in
 a path, such as `/a&token=x/b`, is not a query. A key is split at `?`, and a word before a `?` counts as a key, unless
-the value starts with `/`.
+the value starts with `/`. The text rule stops at a space or a quote, so the end of a secret that holds one can stay
+when the inner URL is not encoded on its own level.
 
 ### SQL and database errors
 

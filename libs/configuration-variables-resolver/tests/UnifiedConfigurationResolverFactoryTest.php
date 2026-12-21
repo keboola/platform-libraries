@@ -239,11 +239,11 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
     {
         yield 'storage token' => [
             AuthType::STORAGE_TOKEN,
-            ['X-StorageApi-Token' => 'token'],
+            ['X-StorageApi-Token' => 'token', '!Authorization' => '', '!X-KBC-ProjectId' => ''],
         ];
         yield 'bearer' => [
             AuthType::BEARER,
-            ['Authorization' => 'Bearer token', 'X-KBC-ProjectId' => '123'],
+            ['Authorization' => 'Bearer token', 'X-KBC-ProjectId' => '123', '!X-StorageApi-Token' => ''],
         ];
     }
 

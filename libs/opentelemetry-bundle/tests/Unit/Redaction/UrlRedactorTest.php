@@ -192,6 +192,36 @@ class UrlRedactorTest extends TestCase
             '/cb?a=/w?b=/x?c=/y?token=SECRET-CANARY',
             '/cb?a=/w?b=/x?c=/y?token=[redacted]',
         ];
+        yield 'space inside a nested absolute URL, encoded' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%2520folder%3Ftoken%3DSECRET-CANARY',
+            '/cb?rd=/app?next=https://a.test folder?token=[redacted]',
+        ];
+        yield 'space inside a nested absolute URL, decoded' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%20folder%3Ftoken%3DSECRET-CANARY',
+            '/cb?rd=/app?next=https://a.test folder?token=[redacted]',
+        ];
+        yield 'question mark after a secret key' => [
+            '/cb?access_token?type=SECRET-CANARY',
+            '/cb?access_token?type=[redacted]',
+        ];
+        yield 'question mark after a secret key, later pair' => [
+            '/cb?a=1&access_token?type=SECRET-CANARY',
+            '/cb?a=1&access_token?type=[redacted]',
+        ];
+        yield 'question mark after a secret key, in a value' => [
+            '/cb?x=/y?access_token?type=SECRET-CANARY',
+            '/cb?x=/y?access_token?type=[redacted]',
+        ];
+        yield 'question mark at the end of a secret key' => ['/cb?password?=SECRET-CANARY', '/cb?password?=[redacted]'];
+        yield 'relative URL with a path that has a query in a value' => [
+            '/cb?/app?code=SECRET-CANARY&page=2',
+            '/cb?/app?code=[redacted]&page=2',
+        ];
+        yield 'relative URL with a harmless query, encoded' => [
+            '/cb?rd=%2Foauth%2Ftoken%3Fpage%3D2',
+            '/cb?rd=%2Foauth%2Ftoken%3Fpage%3D2',
+        ];
+        yield 'relative URL with a harmless query, raw' => ['/cb?rd=/token?page=2', '/cb?rd=/token?page=2'];
         yield 'four levels stay as they are' => [
             '/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET-CANARY',
             '/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET-CANARY',

@@ -363,6 +363,8 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
             'in.query.url',
             'in.query.nested',
             'in.query.deep',
+            'in.query.space',
+            'in.query.keymark',
             'in.header.authorization',
             'in.header.cookie',
             'in.header.apikey',
@@ -372,13 +374,16 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
 
         return [
             'path' => sprintf(
-                '/canary/%s?token=%s&q=%s&redirect=%s&rd=%s&deep=/w?b=/x?c=/y?d=/z?token=%s',
+                '/canary/%s?token=%s&q=%s&redirect=%s&rd=%s&deep=/w?b=/x?c=/y?d=/z?token=%s'
+                . '&next=%s&access_token?type=%s',
                 $this->planted('in.path'),
                 $this->planted('in.query'),
                 $this->planted('in.query.plain'),
                 rawurlencode('http://user:' . $this->planted('in.query.url') . '@files.example.com/x'),
                 rawurlencode('/app?token=' . $this->planted('in.query.nested')),
                 $this->planted('in.query.deep'),
+                rawurlencode('/app?next=https://a.test/team%20folder?token=' . $this->planted('in.query.space')),
+                $this->planted('in.query.keymark'),
             ),
             'headers' => [
                 'Authorization' => 'Bearer ' . $this->planted('in.header.authorization'),
@@ -416,6 +421,8 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         self::assertStringContainsString('/canary/' . $this->planted('in.path'), $url);
         self::assertStringContainsString('token=[redacted]', $url);
         self::assertStringContainsString('rd=/app?token=[redacted]', $url);
+        self::assertStringContainsString('next=/app?next=https://a.test folder?token=[redacted]', $url);
+        self::assertStringContainsString('access_token%3Ftype=[redacted]', $url);
         self::assertStringContainsString('redirect=http://files.example.com', $url);
         self::assertSame($this->exportedTraceState(), $server['traceState']);
     }

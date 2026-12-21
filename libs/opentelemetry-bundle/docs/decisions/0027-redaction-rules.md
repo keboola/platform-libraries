@@ -74,9 +74,8 @@ holds `?`, `#` or `&` after one decoding is treated as a nested relative URL: it
 replaces the value only if it changed. Only three levels of nesting are looked into, and every pair of a chain, such as
 the `b=c=d` in `a=b=c=d`, is one level: a pair on the fourth level stays as it is. Each extra `=` in a chain uses one
 of the three levels and decodes the rest of the value once more, so a value is decoded once only if it has no chain. A
-value that is encoded more times than that stays as it is. A `?` inside a key hides the name before it: `password?=S`
-stays as it is. The pairs of a URL start at its first `?` or `#`: a pair in a path, such as `/a&token=x/b`, is not a
-query.
+value that is encoded more times than that stays as it is. The pairs of a URL start at its first `?` or `#`: a pair in
+a path, such as `/a&token=x/b`, is not a query.
 
 ### SQL and database errors
 

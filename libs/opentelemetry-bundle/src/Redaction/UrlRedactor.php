@@ -80,13 +80,10 @@ class UrlRedactor
         return substr($url, 0, $start) . self::redactPairs(substr($url, $start), self::MAX_NESTED_URL_DEPTH);
     }
 
-    /**
-     * A key holds no `?`, so a pair that follows the `?` of a value is found.
-     */
     private static function redactPairs(string $text, int $depth): string
     {
         return preg_replace_callback(
-            '~([?&#])([^=&#?]*+)=([^&#]*+)~',
+            '~([?&#])([^=&#]*+)=([^&#]*+)~',
             static function (array $match) use ($depth): string {
                 $value = self::isSecretKey($match[2])
                     ? Placeholder::VALUE
@@ -108,15 +105,20 @@ class UrlRedactor
         $hasScheme = str_contains($decoded, '://');
         $startsWithScheme = preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $decoded) === 1;
         if ($depth > 0 && strpbrk($decoded, '?#&') !== false && !$startsWithScheme) {
-            $nested = substr(self::redactPairs('?' . $decoded, $depth - 1), 1);
+            $prefix = str_starts_with($decoded, '/') ? '' : '?';
+            $nested = substr(self::redactPairs($prefix . $decoded, $depth - 1), strlen($prefix));
             if ($hasScheme) {
                 return self::redactInText($nested);
             }
 
             return $nested !== $decoded ? $nested : $value;
         }
+        if (!$hasScheme) {
+            return $value;
+        }
+        $text = self::redactInText($decoded);
 
-        return $hasScheme ? self::redactInText($decoded) : $value;
+        return $depth > 0 ? self::redactPairs($text, $depth - 1) : $text;
     }
 
     public static function redactQuery(string $query): string
@@ -171,7 +173,7 @@ class UrlRedactor
     {
         $key = str_replace(['-', '_'], '', strtolower(rawurldecode($key)));
         // PHP array syntax: filter[token]
-        $segments = preg_split('~[\\[\\]]~', $key, -1, PREG_SPLIT_NO_EMPTY);
+        $segments = preg_split('~[\\[\\]?]+~', $key, -1, PREG_SPLIT_NO_EMPTY);
         if ($segments === false) {
             return true;
         }

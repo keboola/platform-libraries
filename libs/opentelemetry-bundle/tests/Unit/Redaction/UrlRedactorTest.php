@@ -136,6 +136,38 @@ class UrlRedactorTest extends TestCase
             '/cb?next=a%26page%3D2',
             '/cb?next=a%26page%3D2',
         ];
+        yield 'query string in a value, with a later question mark' => [
+            '/cb?filter=a%26token%3DSECRET-CANARY%26next%3D%2Fx%3Fy%3D1',
+            '/cb?filter=a&token=[redacted]&next=/x?y=1',
+        ];
+        yield 'query string in a value, with a later fragment' => [
+            '/cb?f=x%26token%3DSECRET-CANARY%23frag',
+            '/cb?f=x&token=[redacted]#frag',
+        ];
+        yield 'query string in a value, ending with a question mark' => [
+            'https://h.test/a?b=c%26token%3DSECRET-CANARY%3Fz',
+            'https://h.test/a?b=c&token=[redacted]',
+        ];
+        yield 'relative URL with a query string in its path, in a value' => [
+            '/cb?state=ok&rd=%2Fapp%26token%3DSECRET-CANARY%3Fpage%3D2',
+            '/cb?state=[redacted]&rd=/app&token=[redacted]',
+        ];
+        yield 'first pair of a query string in a value' => [
+            '/cb?q=state%3Dopen%26page%3D2',
+            '/cb?q=state=[redacted]&page=2',
+        ];
+        yield 'first pair of a query string in a value, with a later question mark' => [
+            '/cb?q=token%3DSECRET-CANARY%3Fx%3D1',
+            '/cb?q=token=[redacted]',
+        ];
+        yield 'URL with a query in a text value is cut to the host' => [
+            '/cb?msg=see%20https%3A%2F%2Fh.test%2Fdoc%3Fpage%3D2%20please',
+            '/cb?msg=see https://h.test please',
+        ];
+        yield 'every equals sign of a chain uses one level' => [
+            '/cb?a=b=c=d=e?token=SECRET-CANARY',
+            '/cb?a=b=c=d=e?token=SECRET-CANARY',
+        ];
         yield 'query string in a value, a secret pair goes' => [
             '/cb?next=a%26token%3DSECRET-CANARY&page=2',
             '/cb?next=a&token=[redacted]&page=2',
@@ -168,6 +200,14 @@ class UrlRedactorTest extends TestCase
             '/cb?a=%2Fw%3Fb%3D%2Fx%3Fc%3D%2Fy%3Fd%3D%2Fz%3Ftoken%3DSECRET-CANARY',
             '/cb?a=%2Fw%3Fb%3D%2Fx%3Fc%3D%2Fy%3Fd%3D%2Fz%3Ftoken%3DSECRET-CANARY',
         ];
+    }
+
+    public function testRedactsAQueryStringInAValueWithALaterQuestionMark(): void
+    {
+        self::assertSame(
+            'filter=a&token=[redacted]&next=/x?y=1',
+            UrlRedactor::redactQuery('filter=a%26token%3DSECRET-CANARY%26next%3D%2Fx%3Fy%3D1'),
+        );
     }
 
     #[DataProvider('deepUrlProvider')]

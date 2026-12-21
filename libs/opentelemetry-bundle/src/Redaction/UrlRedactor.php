@@ -68,11 +68,6 @@ class UrlRedactor
      */
     public static function redactRequestUrl(string $url): string
     {
-        return self::redactNestedRequestUrl($url, self::MAX_NESTED_URL_DEPTH);
-    }
-
-    private static function redactNestedRequestUrl(string $url, int $depth): string
-    {
         $url = preg_replace('~^([A-Za-z][A-Za-z0-9+.-]*+://)[^/?#]*@~', '$1', $url);
         if ($url === null) {
             return Placeholder::VALUE;
@@ -82,8 +77,16 @@ class UrlRedactor
             return $url;
         }
 
-        $redacted = preg_replace_callback(
-            '~([?&#])([^=&#]*+)=([^&#]*+)~',
+        return substr($url, 0, $start) . self::redactPairs(substr($url, $start), self::MAX_NESTED_URL_DEPTH);
+    }
+
+    /**
+     * A key holds no `?`, so a pair that follows the `?` of a value is found.
+     */
+    private static function redactPairs(string $text, int $depth): string
+    {
+        return preg_replace_callback(
+            '~([?&#])([^=&#?]*+)=([^&#]*+)~',
             static function (array $match) use ($depth): string {
                 $value = self::isSecretKey($match[2])
                     ? Placeholder::VALUE
@@ -91,14 +94,12 @@ class UrlRedactor
 
                 return $match[1] . $match[2] . '=' . $value;
             },
-            substr($url, $start),
-        );
-
-        return $redacted === null ? Placeholder::VALUE : substr($url, 0, $start) . $redacted;
+            $text,
+        ) ?? Placeholder::VALUE;
     }
 
     /**
-     * A value with `?` or `#` is a relative URL, a value with only `&` is a query string, a value with `://` is a text.
+     * A value with `?`, `#` or `&` is a query string, with or without a path before it; a value with `://` is a text.
      * A value that starts with a scheme is a text.
      */
     private static function redactValue(string $value, int $depth): string
@@ -107,9 +108,7 @@ class UrlRedactor
         $hasScheme = str_contains($decoded, '://');
         $startsWithScheme = preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $decoded) === 1;
         if ($depth > 0 && strpbrk($decoded, '?#&') !== false && !$startsWithScheme) {
-            $nested = strpbrk($decoded, '?#') !== false
-                ? self::redactNestedRequestUrl($decoded, $depth - 1)
-                : substr(self::redactNestedRequestUrl('?' . $decoded, $depth - 1), 1);
+            $nested = substr(self::redactPairs('?' . $decoded, $depth - 1), 1);
             if ($hasScheme) {
                 return self::redactInText($nested);
             }

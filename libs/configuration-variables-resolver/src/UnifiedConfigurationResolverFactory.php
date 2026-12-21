@@ -6,6 +6,7 @@ namespace Keboola\ConfigurationVariablesResolver;
 
 use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
+use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\StorageApiBranch\ClientWrapper;
 use Keboola\StorageApiBranch\Factory\AuthType;
@@ -61,21 +62,26 @@ class UnifiedConfigurationResolverFactory
     /**
      * Vault must see the credential the caller authenticated with: a bearer token is sent as
      * `Authorization: Bearer` together with the project id, a Storage token as `X-StorageApi-Token`.
-     *
-     * @return non-empty-string|RequestAuthenticatorInterface
      */
-    private function createVaultAuthenticator(StorageApiToken $token): string|RequestAuthenticatorInterface
+    private function createVaultAuthenticator(StorageApiToken $token): RequestAuthenticatorInterface
     {
         $tokenValue = $token->getTokenValue();
         assert($tokenValue !== '');
 
-        if ($token->getTokenType() === AuthType::BEARER) {
-            $projectId = $token->getProjectId();
-            assert($projectId !== '');
+        return match ($token->getTokenType()) {
+            AuthType::BEARER => new BearerTokenAuthenticator($tokenValue, $this->getProjectId($token)),
+            AuthType::STORAGE_TOKEN => new StorageApiTokenAuthenticator($tokenValue),
+        };
+    }
 
-            return new BearerTokenAuthenticator($tokenValue, $projectId);
-        }
+    /**
+     * @return non-empty-string
+     */
+    private function getProjectId(StorageApiToken $token): string
+    {
+        $projectId = $token->getProjectId();
+        assert($projectId !== '');
 
-        return $tokenValue;
+        return $projectId;
     }
 }

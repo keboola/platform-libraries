@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tracing;
 
+use Closure;
 use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Trace\SpanInterface;
 use Symfony\Component\Config\ConfigCache;
@@ -29,8 +30,12 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
     /** @var array<array<string>>|null the paths by the name of the route and by locale, '' for a route without one */
     private ?array $paths = null;
 
+    /**
+     * @param Closure(): ?object $router gives the router of the application, or null where it has none. A closure, so
+     *     that a router that cannot be built fails where the failure is caught
+     */
     public function __construct(
-        private readonly ?RouterInterface $router,
+        private readonly Closure $router,
         private readonly string $buildDir,
         private readonly bool $debug,
     ) {
@@ -80,9 +85,7 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
     {
         // the warmer is not optional, so it runs at the first boot of any command: it must not stop one
         try {
-            if ($this->router !== null) {
-                $this->write($this->router, $this->cache());
-            }
+            $this->write($this->cache());
         } catch (Throwable $e) {
             self::logWarning('The paths of the routes cannot be written', ['exception' => $e]);
         }
@@ -99,8 +102,8 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
     private function read(): ?array
     {
         $cache = $this->cache();
-        if ($this->debug && $this->router !== null && !$cache->isFresh()) {
-            $this->write($this->router, $cache);
+        if ($this->debug && !$cache->isFresh()) {
+            $this->write($cache);
         }
         if (!is_file($cache->getPath())) {
             return null;
@@ -115,8 +118,12 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
         return new ConfigCache($this->buildDir . '/' . self::FILE, $this->debug);
     }
 
-    private function write(RouterInterface $router, ConfigCache $cache): void
+    private function write(ConfigCache $cache): void
     {
+        $router = ($this->router)();
+        if (!$router instanceof RouterInterface) {
+            return;
+        }
         $routes = $router->getRouteCollection();
         $paths = [];
         foreach ($routes as $name => $route) {

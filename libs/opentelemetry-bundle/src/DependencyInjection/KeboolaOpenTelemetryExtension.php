@@ -20,6 +20,7 @@ use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\DependencyInjection\Argument\ServiceClosureArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
@@ -83,7 +84,7 @@ class KeboolaOpenTelemetryExtension extends Extension
     {
         $container->register('keboola_open_telemetry.route_path_listener', RoutePathListener::class)
             ->setArguments([
-                new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                new ServiceClosureArgument(new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE)),
                 '%kernel.build_dir%',
                 '%kernel.debug%',
             ])

@@ -46,10 +46,10 @@ class RoutePathListenerTest extends TestCase
     public function testDoesNotLoadTheRoutesAgainOnceThePathsAreWritten(): void
     {
         $router = $this->router('/apps/{appId}');
-        (new RoutePathListener($router, $this->workDir, false))->warmUp($this->workDir);
+        (new RoutePathListener(fn() => $router, $this->workDir, false))->warmUp($this->workDir);
         $event = $this->terminateEvent('app_show');
 
-        (new RoutePathListener($router, $this->workDir, false))->onTerminate($event);
+        (new RoutePathListener(fn() => $router, $this->workDir, false))->onTerminate($event);
 
         self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
     }
@@ -60,7 +60,7 @@ class RoutePathListenerTest extends TestCase
         $router->expects(self::never())->method('getRouteCollection');
         $event = $this->terminateEvent('app_show');
 
-        (new RoutePathListener($router, $this->workDir, false))->onTerminate($event);
+        (new RoutePathListener(fn() => $router, $this->workDir, false))->onTerminate($event);
 
         self::assertSame('app_show', $event->getRequest()->attributes->get('_route'));
     }
@@ -69,7 +69,7 @@ class RoutePathListenerTest extends TestCase
     {
         $event = $this->terminateEvent('app_show');
 
-        (new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, true))->onTerminate($event);
+        (new RoutePathListener(fn() => $this->router('/apps/{appId}'), $this->workDir, true))->onTerminate($event);
 
         self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
         self::assertFileExists($this->workDir . '/keboola_open_telemetry_route_paths.php');
@@ -80,20 +80,20 @@ class RoutePathListenerTest extends TestCase
         $definition = $this->workDir . '/routes';
         file_put_contents($definition, '');
         $resource = new FileResource($definition);
-        (new RoutePathListener($this->router('/old/{appId}', $resource), $this->workDir, true))
+        (new RoutePathListener(fn() => $this->router('/old/{appId}', $resource), $this->workDir, true))
             ->warmUp($this->workDir);
         touch($definition, time() + 10);
         $event = $this->terminateEvent('app_show');
 
         $router = $this->router('/apps/{appId}', $resource);
-        (new RoutePathListener($router, $this->workDir, true))->onTerminate($event);
+        (new RoutePathListener(fn() => $router, $this->workDir, true))->onTerminate($event);
 
         self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
     }
 
     public function testReadsThePathsOnceInAProcess(): void
     {
-        $listener = new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, false);
+        $listener = new RoutePathListener(fn() => $this->router('/apps/{appId}'), $this->workDir, false);
         $listener->warmUp($this->workDir);
         $listener->onTerminate($this->terminateEvent('app_show'));
         (new Filesystem())->remove($this->workDir . '/keboola_open_telemetry_route_paths.php');
@@ -107,9 +107,9 @@ class RoutePathListenerTest extends TestCase
     // a long-running worker can serve a request while the cache is being warmed
     public function testReadsThePathsThatAreWrittenAfterARequest(): void
     {
-        $listener = new RoutePathListener($this->router('/never/read'), $this->workDir, false);
+        $listener = new RoutePathListener(fn() => $this->router('/never/read'), $this->workDir, false);
         $listener->onTerminate($this->terminateEvent('app_show'));
-        (new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, false))->warmUp($this->workDir);
+        (new RoutePathListener(fn() => $this->router('/apps/{appId}'), $this->workDir, false))->warmUp($this->workDir);
 
         $event = $this->terminateEvent('app_show');
         $listener->onTerminate($event);
@@ -119,17 +119,19 @@ class RoutePathListenerTest extends TestCase
 
     public function testTheWarmerReplacesAnOlderFile(): void
     {
-        (new RoutePathListener($this->router('/old/{appId}'), $this->workDir, false))->warmUp($this->workDir);
-        (new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, false))->warmUp($this->workDir);
+        (new RoutePathListener(fn() => $this->router('/old/{appId}'), $this->workDir, false))->warmUp($this->workDir);
+        (new RoutePathListener(fn() => $this->router('/apps/{appId}'), $this->workDir, false))->warmUp($this->workDir);
         $event = $this->terminateEvent('app_show');
 
-        (new RoutePathListener($this->router('/never/read'), $this->workDir, false))->onTerminate($event);
+        (new RoutePathListener(fn() => $this->router('/never/read'), $this->workDir, false))->onTerminate($event);
 
         self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
     }
 
     public function testLeavesTheRequestWhenNoSpanIsRecorded(): void
     {
+        // with the file written, so that only the guard can keep the name
+        (new RoutePathListener(fn() => $this->router('/apps/{appId}'), $this->workDir, false))->warmUp($this->workDir);
         $router = $this->createMock(RouterInterface::class);
         $router->expects(self::never())->method('getRouteCollection');
         $span = $this->createMock(SpanInterface::class);
@@ -137,14 +139,14 @@ class RoutePathListenerTest extends TestCase
         $event = $this->terminateEvent('app_show');
         $event->getRequest()->attributes->set(SpanInterface::class, $span);
 
-        (new RoutePathListener($router, $this->workDir, false))->onTerminate($event);
+        (new RoutePathListener(fn() => $router, $this->workDir, false))->onTerminate($event);
 
         self::assertSame('app_show', $event->getRequest()->attributes->get('_route'));
     }
 
     public function testLeavesTheRequestWithoutARouter(): void
     {
-        $listener = new RoutePathListener(null, $this->workDir, false);
+        $listener = new RoutePathListener(fn() => null, $this->workDir, false);
         $event = $this->terminateEvent('app_show');
 
         $listener->warmUp($this->workDir);
@@ -161,7 +163,7 @@ class RoutePathListenerTest extends TestCase
         $event = $this->terminateEvent('app_show');
 
         // in debug, where a request writes the file
-        (new RoutePathListener($this->brokenRouter(), $this->workDir, true))->onTerminate($event);
+        (new RoutePathListener(fn() => $this->brokenRouter(), $this->workDir, true))->onTerminate($event);
 
         self::assertSame('app_show', $event->getRequest()->attributes->get('_route'));
         self::assertSame(['warning'], array_column($log->records, 'level'));
@@ -173,7 +175,7 @@ class RoutePathListenerTest extends TestCase
         $log = new ArrayLogWriter();
         Logging::setLogWriter($log);
 
-        (new RoutePathListener($this->brokenRouter(), $this->workDir, false))->warmUp($this->workDir);
+        (new RoutePathListener(fn() => $this->brokenRouter(), $this->workDir, false))->warmUp($this->workDir);
 
         self::assertSame(['warning'], array_column($log->records, 'level'));
         self::assertInstanceOf(RuntimeException::class, $log->records[0]['exception']);

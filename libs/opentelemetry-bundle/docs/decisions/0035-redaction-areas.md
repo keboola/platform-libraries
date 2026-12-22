@@ -19,7 +19,7 @@ Each rule of record 0027 belongs to exactly one area:
 
 | Area | Rules of record 0027 |
 |---|---|
-| `url` | CLIENT spans: `url.full`, `http.url`, `url.original` reduced to scheme, host and port, and `url.path`, `url.query`, `url.fragment`, `http.target` removed. SERVER, INTERNAL and CONSUMER spans: the URL of the received request without user info and secret query values. Any URL in a text. URLs in the values of trace state members |
+| `url` | CLIENT, SERVER, INTERNAL and CONSUMER spans: the URL without user info and secret query values, and no `url.fragment` (record [0053](0053-client-spans-keep-the-url-path.md)). Any URL in a text. URLs in the values of trace state members |
 | `error` | CLIENT spans that are not database spans: `exception.message` and the status description replaced by `[redacted]`, and every message removed from `exception.stacktrace` |
 | `header` | the secret `http.request.header.*` and `http.response.header.*` attributes |
 | `sql` | `db.query.parameter.*`; the literals and comments of `db.query.text` and `db.statement`, with the limit of 32768 bytes and the statement with a backslash; the database echoes in the status description and the exception texts (`near '…'`, `Duplicate entry`, `Incorrect … value`, `Truncated incorrect … value`, `Key (…)=(…)`, `, query was: `, `with params `); the other quoted texts of database spans |
@@ -65,7 +65,7 @@ Each rule of record 0027 belongs to exactly one area:
 - The areas follow what a collector or an operator can tell apart: URLs, error texts, headers, SQL, tokens, the
   command of the process.
 - `on` gives the same export as before, byte for byte: a test compares the export of spans with a secret for every
-  rule with the export of release 0.1.2.
+  rule with the export of release 0.1.2. Record 0053 changes the URL attributes of that export.
 
 Costs and limits:
 

@@ -35,10 +35,10 @@ class RedactionAreasTest extends TestCase
     use SetsEnvironment;
 
     private const AREAS = ['url', 'error', 'header', 'sql', 'token', 'process'];
-    /** The redacted spans of release 0.1.2, with ids and times removed. */
+    /** The redacted spans with every area on, ids and times removed. */
     private const EXPECTED_ON = __DIR__ . '/redaction-on.json';
     private const PDO_SCOPE = 'io.opentelemetry.contrib.php.pdo';
-    private const CLIENT_URL = 'https://user:cnryurl0userinfo@hooks.example.com/services/cnryurl1path'
+    private const CLIENT_URL = 'https://user:cnryurl0userinfo@hooks.example.com/services/hook'
         . '?sig=cnryurl2query';
     private const SERVER_URL = 'https://user:cnryurl4userinfo@api.example.com/hooks/7?token=cnryurl5query&page=2';
     private const PROCESS_ARGS = ['php', 'bin/console', '--password=cnryprocess1args'];
@@ -70,7 +70,7 @@ class RedactionAreasTest extends TestCase
     }
 
     #[DataProvider('onProvider')]
-    public function testEveryAreaGivesTheOutputOfTheRelease012(?string $setting): void
+    public function testEveryAreaGivesTheExpectedOutput(?string $setting): void
     {
         $payload = $this->export($setting);
 
@@ -119,7 +119,7 @@ class RedactionAreasTest extends TestCase
 
         $client = self::span($spans, 'GET');
         self::assertSame(self::CLIENT_URL, $client->getAttributes()->get('url.full'));
-        self::assertSame('/services/cnryurl1path', $client->getAttributes()->get('url.path'));
+        self::assertSame('/services/hook', $client->getAttributes()->get('url.path'));
         self::assertSame(
             ['Bearer cnryheader0auth'],
             $client->getAttributes()->get('http.request.header.authorization'),
@@ -243,10 +243,10 @@ class RedactionAreasTest extends TestCase
                 'url.full' => self::CLIENT_URL,
                 'http.url' => self::CLIENT_URL,
                 'url.original' => self::CLIENT_URL,
-                'url.path' => '/services/cnryurl1path',
+                'url.path' => '/services/hook',
                 'url.query' => 'sig=cnryurl2query',
                 'url.fragment' => 'cnryurl3fragment',
-                'http.target' => '/services/cnryurl1path',
+                'http.target' => '/services/hook',
                 'server.address' => 'hooks.example.com',
                 'http.response.status_code' => 500,
                 'http.request.header.authorization' => ['Bearer cnryheader0auth'],

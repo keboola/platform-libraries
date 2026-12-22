@@ -17,7 +17,7 @@ class GuzzleTracingTest extends TestCase
     {
         $collector = new Collector();
         $url = str_replace('http://', 'http://user:SECRET-CANARY-userinfo@', $collector->url())
-            . '/fail/SECRET-CANARY-path?sig=SECRET-CANARY-query';
+            . '/fail/hook-path?sig=SECRET-CANARY-query';
 
         $process = PhpProcess::run('guzzle', [
             'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
@@ -28,8 +28,8 @@ class GuzzleTracingTest extends TestCase
         self::assertSame(0, $process->exitCode, $process->errorOutput);
         $spans = array_column($collector->spans(), null, 'name');
         self::assertEqualsCanonicalizing(['GET', 'handle'], array_keys($spans));
-        self::assertSame($collector->url(), $spans['GET']['attributes']['url.full']);
-        self::assertArrayNotHasKey('url.path', $spans['GET']['attributes']);
+        self::assertSame($collector->url() . '/fail/hook-path?sig=[redacted]', $spans['GET']['attributes']['url.full']);
+        self::assertSame('/fail/hook-path', $spans['GET']['attributes']['url.path']);
         self::assertSame('[redacted]', $spans['GET']['status']['message'] ?? null);
         self::assertStringContainsString($collector->url(), $spans['handle']['status']['message'] ?? '');
         // the body excerpt in the message is not a URL: it stays on the span that is not the client's
@@ -37,7 +37,7 @@ class GuzzleTracingTest extends TestCase
         self::assertStringNotContainsString('SECRET-CANARY', $payload);
         $payload = json_encode($spans['handle'], JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('SECRET-CANARY-userinfo', $payload);
-        self::assertStringNotContainsString('SECRET-CANARY-path', $payload);
+        self::assertStringNotContainsString('hook-path', $payload);
         self::assertStringNotContainsString('SECRET-CANARY-query', $payload);
         self::assertStringContainsString('SECRET-CANARY-body', $payload);
     }

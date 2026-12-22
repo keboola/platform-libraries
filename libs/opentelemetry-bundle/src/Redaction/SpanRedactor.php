@@ -18,7 +18,6 @@ class SpanRedactor
     private const PDO_SCOPE = 'io.opentelemetry.contrib.php.pdo';
 
     private const URL_ATTRIBUTES = ['url.full', 'http.url', 'url.original'];
-    private const REMOVED_CLIENT_ATTRIBUTES = ['url.path', 'url.query', 'url.fragment', 'http.target'];
     private const STATEMENT_ATTRIBUTES = ['db.query.text', 'db.statement'];
     private const ERROR_ATTRIBUTES = ['exception.message', 'exception.stacktrace'];
     private const HEADER_PREFIXES = ['http.request.header.', 'http.response.header.'];
@@ -26,18 +25,18 @@ class SpanRedactor
         'apikey', 'auth', 'cookie', 'credential', 'jwt', 'passw', 'pwd', 'secret', 'signature', 'token',
     ];
 
-    private readonly bool $reducesClientUrls;
+    private readonly bool $redactsRequestUrls;
     /** Every client span that is not a database one is treated as an HTTP client. */
     private readonly bool $hidesErrors;
 
     private function __construct(
         bool $isClient,
         private readonly bool $isDatabaseClient,
-        private readonly bool $hasOwnRequestUrl,
+        bool $hasRequestUrl,
         private readonly ?string $databaseSystem,
         private readonly RedactionAreas $areas,
     ) {
-        $this->reducesClientUrls = $isClient && $areas->url;
+        $this->redactsRequestUrls = $hasRequestUrl && $areas->url;
         $this->hidesErrors = $isClient && !$isDatabaseClient && $areas->error;
     }
 
@@ -53,7 +52,11 @@ class SpanRedactor
                 $span->getInstrumentationScope()->getName() === self::PDO_SCOPE
                 || $span->getAttributes()->has('db.system.name')
             ),
-            in_array($kind, [SpanKind::KIND_SERVER, SpanKind::KIND_INTERNAL, SpanKind::KIND_CONSUMER], true),
+            in_array(
+                $kind,
+                [SpanKind::KIND_CLIENT, SpanKind::KIND_SERVER, SpanKind::KIND_INTERNAL, SpanKind::KIND_CONSUMER],
+                true,
+            ),
             is_string($system) ? $system : null,
             $areas,
         );
@@ -85,7 +88,7 @@ class SpanRedactor
         $redacted = [];
         foreach ($attributes as $key => $value) {
             $key = (string) $key;
-            if ($key === '' || ($this->reducesClientUrls && in_array($key, self::REMOVED_CLIENT_ATTRIBUTES, true))) {
+            if ($key === '' || ($this->redactsRequestUrls && $key === 'url.fragment')) {
                 continue;
             }
             $redacted[$key] = $this->attribute($key, $value);
@@ -113,10 +116,7 @@ class SpanRedactor
         if ($this->areas->sql && in_array($key, self::STATEMENT_ATTRIBUTES, true)) {
             return $this->tokens(SqlRedactor::redact($value, $this->databaseSystem));
         }
-        if ($this->reducesClientUrls && in_array($key, self::URL_ATTRIBUTES, true)) {
-            return $this->tokens(UrlRedactor::toOrigin($value));
-        }
-        if ($this->hasOwnRequestUrl && $this->areas->url) {
+        if ($this->redactsRequestUrls) {
             if ($key === 'url.query') {
                 return $this->tokens(UrlRedactor::redactQuery($value));
             }

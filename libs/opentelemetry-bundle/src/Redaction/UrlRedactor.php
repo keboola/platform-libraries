@@ -51,20 +51,7 @@ class UrlRedactor
     }
 
     /**
-     * Reduces a value that must be an absolute URL to its scheme, host and port.
-     */
-    public static function toOrigin(string $url): string
-    {
-        if (preg_match('~^([A-Za-z][A-Za-z0-9+.-]*+://)(.*)$~sD', $url, $match) !== 1) {
-            return Placeholder::VALUE;
-        }
-        $host = self::parseHost($match[2]);
-
-        return $host === null ? Placeholder::VALUE : $match[1] . $host[0];
-    }
-
-    /**
-     * The URL of the request a service received: the path stays, user info and secret query values go.
+     * The URL of a request: the path stays; user info, also of a URL inside it, and secret query values go.
      */
     public static function redactRequestUrl(string $url): string
     {
@@ -73,11 +60,12 @@ class UrlRedactor
             return Placeholder::VALUE;
         }
         $start = strcspn($url, '?#');
-        if ($start === strlen($url)) {
-            return $url;
+        if ($start < strlen($url)) {
+            $url = substr($url, 0, $start) . self::redactPairs(substr($url, $start), self::MAX_NESTED_URL_DEPTH);
         }
 
-        return substr($url, 0, $start) . self::redactPairs(substr($url, $start), self::MAX_NESTED_URL_DEPTH);
+        // after the pairs: before them it takes the name of a secret key along, as in `?https://password=pa@ss`
+        return preg_replace('~(://)[^/?#&]*@~', '$1', $url) ?? Placeholder::VALUE;
     }
 
     private static function redactPairs(string $text, int $depth): string

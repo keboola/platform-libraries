@@ -53,24 +53,10 @@ class UrlRedactorTest extends TestCase
         self::assertSame($expected, UrlRedactor::redactInText($text));
     }
 
-    public static function originProvider(): Generator
-    {
-        yield 'full URL' => ['https://a:SECRET-CANARY@host.test:1/SECRET-CANARY?q=1', 'https://host.test:1'];
-        yield 'origin' => ['http://host.test', 'http://host.test'];
-        yield 'relative' => ['services/SECRET-CANARY', '[redacted]'];
-        yield 'protocol relative' => ['//host.test/SECRET-CANARY', '[redacted]'];
-        yield 'text before the scheme' => ['SECRET-CANARY http://host.test', '[redacted]'];
-        yield 'space in the path' => ['http://host.test/a SECRET-CANARY', 'http://host.test'];
-        yield 'invalid port' => ['http://user:SECRET-CANARY', '[redacted]'];
-    }
-
-    #[DataProvider('originProvider')]
-    public function testReducesAUrlValueToTheOrigin(string $url, string $expected): void
-    {
-        self::assertSame($expected, UrlRedactor::toOrigin($url));
-    }
-
-    public static function requestUrlProvider(): Generator
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function requestUrlProvider(): iterable
     {
         yield 'user info' => ['https://a:SECRET-CANARY@api.test/jobs/1', 'https://api.test/jobs/1'];
         yield 'secret keys' => [
@@ -268,8 +254,49 @@ class UrlRedactorTest extends TestCase
         yield 'encoded' => ['/cb?r=' . str_repeat('%3Fa%3D', 5000)];
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function innerUserInfoProvider(): iterable
+    {
+        yield 'in the path' => [
+            'https://h.test/f/https://u:SECRET-CANARY@in.test/a',
+            'https://h.test/f/https://in.test/a',
+        ];
+        yield 'in a key without a value' => [
+            'https://h.test/p?https://u:SECRET-CANARY@in.test/a',
+            'https://h.test/p?https://in.test/a',
+        ];
+        yield 'in the fragment' => [
+            'https://h.test/p#https://u:SECRET-CANARY@in.test/a',
+            'https://h.test/p#https://in.test/a',
+        ];
+        yield 'both' => [
+            'https://a:SECRET-CANARY@h.test/f/https://c:SECRET-CANARY@in.test',
+            'https://h.test/f/https://in.test',
+        ];
+        yield 'an ampersand in the first password' => ['https://a:b&SECRET-CANARY@h.test/p', 'https://h.test/p'];
+        yield 'an at sign in the path' => ['https://h.test/users/a@b.cz', 'https://h.test/users/a@b.cz'];
+        yield 'an at sign in the query' => ['https://h.test/p?email=a@b.cz', 'https://h.test/p?email=a@b.cz'];
+        yield 'an at sign in a query without a path' => ['https://h.test?email=a@b.cz', 'https://h.test?email=a@b.cz'];
+        yield 'a pair after a URL is no user info' => [
+            '/p?next=https://a.test&password=pa@SECRET-CANARY',
+            '/p?next=https://a.test&password=[redacted]',
+        ];
+        yield 'an at sign in a pair after a URL' => [
+            '/p?next=https://a.test&email=a@b.cz',
+            '/p?next=https://a.test&email=a@b.cz',
+        ];
+        yield 'a secret key after ://' => ['?://key=a@SECRET-CANARY', '?://key=[redacted]'];
+        yield 'a secret key that is itself a URL' => [
+            'https://h.test/p?https://password=pa@SECRET-CANARY',
+            'https://h.test/p?https://password=[redacted]',
+        ];
+    }
+
     #[DataProvider('requestUrlProvider')]
-    public function testRedactsAnOwnRequestUrl(string $url, string $expected): void
+    #[DataProvider('innerUserInfoProvider')]
+    public function testRedactsARequestUrl(string $url, string $expected): void
     {
         self::assertSame($expected, UrlRedactor::redactRequestUrl($url));
     }

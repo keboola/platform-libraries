@@ -12,7 +12,7 @@ $unit = Globals::tracerProvider()->getTracer('test')->spanBuilder('unit')->start
 Globals::tracerProvider()->getTracer('test')->spanBuilder('work')
     ->setSpanKind(SpanKind::KIND_CLIENT)
     ->setParent($unit->storeInContext(Context::getRoot()))
-    ->setAttribute('url.full', 'https://user:SECRET-CANARY-userinfo@host.test/SECRET-CANARY-path')
+    ->setAttribute('url.full', 'https://user:SECRET-CANARY-userinfo@host.test/jobs?token=SECRET-CANARY-query')
     ->startSpan()
     ->end();
 $unit->end();

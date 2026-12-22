@@ -8,6 +8,7 @@ use Generator;
 use GuzzleHttp\Psr7\Request as OutgoingRequest;
 use Keboola\ApiBundle\DependencyInjection\Configuration;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
+use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationToken;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
 use Keboola\ApiBundle\Security\AttributeAuthenticator;
@@ -387,6 +388,12 @@ class AssertionAuthenticationTest extends TestCase
             'expected' => 502,
             'paths' => [self::SENDER_CHECK, self::STORAGE_VERIFY],
         ];
+        yield 'verification in maintenance' => [
+            'scenario' => ['verifyStatus' => 503],
+            'headers' => [],
+            'expected' => 503,
+            'paths' => [self::SENDER_CHECK, self::STORAGE_VERIFY],
+        ];
         yield 'assertion of another project' => [
             'scenario' => ['projectId' => 43],
             'headers' => [],
@@ -420,6 +427,19 @@ class AssertionAuthenticationTest extends TestCase
             // A previous exception of the HTTP client would hold the request with its credentials.
             self::assertNull($exception->getPrevious());
             self::assertSame($paths, array_column(self::$connection->getRequests(), 'path'));
+        }
+    }
+
+    public function testMaintenanceDuringVerificationKeepsRetryAfter(): void
+    {
+        self::$connection->setScenario(['verifyStatus' => 503, 'retryAfter' => 30]);
+        $request = $this->createRequest(StorageController::class, $this->assertionHeaders());
+
+        // The second refusal of the request is the remembered one.
+        foreach ([$this->captureFailure($request), $this->captureFailure($request)] as $exception) {
+            self::assertInstanceOf(StorageMaintenanceAuthenticationException::class, $exception);
+            self::assertSame(30, $exception->getRetryAfter());
+            self::assertNull($exception->getPrevious());
         }
     }
 

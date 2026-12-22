@@ -21,6 +21,7 @@ final class FakeConnection
         'senderStatus' => 200,
         'senderScopes' => ['storage:assertion:act'],
         'verifyStatus' => 200,
+        'retryAfter' => null,
         'redirectTo' => '',
     ];
 

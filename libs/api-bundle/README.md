@@ -451,7 +451,9 @@ Only settings that behave identically on both clients are accepted here.
 
 - any other `503` (for example from a load balancer in front of Storage): retried with the same
   exponential backoff and `backoff_max_tries` as other `5xx`. When the retries run out, the
-  `MaintenanceException` is rethrown unchanged.
+  `MaintenanceException` is rethrown unchanged. A received
+  [assertion](#assertions-exchange-the-credential-once) is the exception: its refusal is a `503` with
+  `context.errorCode` `storage.maintenance`, a fixed message and Storage's `Retry-After` when it is set.
 
 When a controller has several auth attributes, a later attribute whose credential is missing does
 not replace an earlier error that has a `5xx` code.

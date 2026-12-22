@@ -71,6 +71,9 @@ switch ($path) {
         $respond($senderStatus, $sender);
         return;
     case '/v2/storage/tokens/verify':
+        if (is_int($scenario['retryAfter'])) {
+            header('Retry-After: ' . $scenario['retryAfter']);
+        }
         $respond($verifyStatus, $detail);
         return;
     case '/v2/storage/dev-branches/':

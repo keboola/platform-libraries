@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Security\StorageApiToken\Assertion;
 
 use Closure;
+use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationToken;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
@@ -209,12 +210,17 @@ class AssertionTokenFactory
                 'reason' => $e::class,
                 'status' => $e->getCode(),
             ]);
+            if ($e instanceof StorageApiMaintenanceException) {
+                throw new StorageMaintenanceAuthenticationException(
+                    'Token verification is temporarily unavailable.',
+                    null,
+                    $e->getRetryAfter(),
+                );
+            }
             throw new CustomUserMessageAuthenticationException(
                 'Token verification is temporarily unavailable.',
                 [],
-                $e instanceof StorageApiMaintenanceException
-                    ? Response::HTTP_SERVICE_UNAVAILABLE
-                    : Response::HTTP_BAD_GATEWAY,
+                Response::HTTP_BAD_GATEWAY,
             );
         } catch (RuntimeException $e) {
             // The ServiceAccount token of this service cannot be read.

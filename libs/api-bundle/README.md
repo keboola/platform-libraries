@@ -183,7 +183,7 @@ A route which the platform containers of a job have to call opts in:
 #[StorageApiTokenAuth(acceptJobPlatformPod: true)]
 ```
 
-It then takes `principalKind` `jobPlatformPod` only. An app pod, a component pod and a kind the bundle does not
+It then takes `principalKind` `jobPlatformPod` only, sent as `Authorization: Bearer`. An app pod, a component pod and a kind the bundle does not
 know are refused on every route.
 
 With the [assertion switch](#assertions-exchange-the-credential-once) on, the token of a pod (a ServiceAccount

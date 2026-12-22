@@ -41,7 +41,11 @@ class PodIdentityRefusalTest extends TestCase
         foreach ($credentials as $credential => [$type, $passOnBearer]) {
             foreach ($answers as $name => [$field, $accepted, $acceptedWithOptIn]) {
                 yield "$credential, $name" => [$type, $passOnBearer, false, $field, $accepted];
-                yield "$credential, $name, opted in" => [$type, $passOnBearer, true, $field, $acceptedWithOptIn];
+                // A pod sends its token as a bearer only: the Storage token header takes none, opted in or not.
+                $optInCounts = $type !== RequestTokenType::StorageToken;
+                yield "$credential, $name, opted in" => [
+                    $type, $passOnBearer, true, $field, $optInCounts ? $acceptedWithOptIn : $accepted,
+                ];
             }
         }
     }

@@ -59,3 +59,21 @@ class JobPlatformPodController
     {
     }
 }
+
+#[StorageApiTokenAuth]
+#[StorageApiTokenAuth(acceptJobPlatformPod: true)]
+class PodSecondAttributeController
+{
+    public function __invoke(): void
+    {
+    }
+}
+
+#[StorageApiTokenAuth(acceptJobPlatformPod: true)]
+#[StorageApiTokenAuth]
+class PodFirstAttributeController
+{
+    public function __invoke(): void
+    {
+    }
+}

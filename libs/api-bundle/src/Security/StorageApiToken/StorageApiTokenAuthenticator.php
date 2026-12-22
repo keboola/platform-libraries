@@ -71,6 +71,8 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         Request $request,
     ): StorageApiToken {
         assert($authAttribute instanceof StorageApiTokenAuth);
+        // Before any way is picked, with the assertion switch on or off.
+        CredentialBytes::assertSendable($credential->token);
 
         if ($this->assertionEnabled) {
             assert($this->assertionTokenFactory !== null);
@@ -95,11 +97,11 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
                 AuthType::BEARER,
                 $authAttribute->acceptJobPlatformPod,
             ),
+            // A pod sends its token as a bearer only, so this header never names one.
             RequestTokenType::StorageToken => $this->tokenFactory->createFromValue(
                 $request,
                 $credential->token,
                 AuthType::STORAGE_TOKEN,
-                $authAttribute->acceptJobPlatformPod,
             ),
         };
     }
@@ -109,11 +111,12 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         RequestToken $credential,
         Request $request,
     ): StorageApiToken {
+        $asBearer = $credential->type !== RequestTokenType::StorageToken;
         $token = $this->tokenFactory->createFromValue(
             $request,
             $credential->token,
-            $credential->type === RequestTokenType::StorageToken ? AuthType::STORAGE_TOKEN : AuthType::BEARER,
-            $authAttribute->acceptJobPlatformPod,
+            $asBearer ? AuthType::BEARER : AuthType::STORAGE_TOKEN,
+            $asBearer && $authAttribute->acceptJobPlatformPod,
         );
         // Only a pod skips the exchange: a token which only looks like one of a pod is refused.
         if (!array_key_exists(StorageApiTokenFactory::PRINCIPAL_KIND_FIELD, $token->getTokenInfo())) {

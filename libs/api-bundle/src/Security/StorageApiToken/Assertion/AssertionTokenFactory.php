@@ -9,6 +9,7 @@ use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationToken;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\CredentialBytes;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestToken;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestTokenType;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
@@ -42,9 +43,6 @@ class AssertionTokenFactory
     public const SENDER_SCOPE = 'storage:assertion:act';
 
     private const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
-
-    /** Anything else in a header value ends up in the exception message of the HTTP library. */
-    private const VISIBLE_ASCII_PATTERN = '/^[\x21-\x7E]+$/D';
 
     /** The `scope` of the assertion of an authority, which is not a purpose an exchange accepts. */
     private const AUTHORITY_SCOPE_PREFIX = 'authority:';
@@ -104,13 +102,7 @@ class AssertionTokenFactory
     {
         $token = $credential->token;
         assert($token !== '');
-        if (preg_match(self::VISIBLE_ASCII_PATTERN, $token) !== 1) {
-            throw new CustomUserMessageAuthenticationException(
-                'Invalid authentication token.',
-                [],
-                Response::HTTP_UNAUTHORIZED,
-            );
-        }
+        CredentialBytes::assertSendable($token);
 
         if (!AssertionTransport::isAssertion($token)) {
             return $this->exchangeCredential($request, $credential);

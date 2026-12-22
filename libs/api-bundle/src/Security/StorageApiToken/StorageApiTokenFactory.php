@@ -102,6 +102,7 @@ class StorageApiTokenFactory
         AuthType $authType,
         bool $acceptJobPlatformPod = false,
     ): StorageApiToken {
+        CredentialBytes::assertSendable($token);
         $storageApiClient = $this->clientFactory
             ->createClientWrapper($token, $authType, $request, $this->authClientOptions)
             ->getBasicClient();
@@ -129,6 +130,7 @@ class StorageApiTokenFactory
         string $bearerToken,
         bool $acceptJobPlatformPod = false,
     ): StorageApiToken {
+        CredentialBytes::assertSendable($bearerToken);
         $projectId = $this->extractProjectId($request);
 
         $storageApiClient = $this->clientFactory
@@ -314,6 +316,7 @@ class StorageApiTokenFactory
         #[SensitiveParameter]
         string $subjectToken,
     ): StorageApiToken {
+        CredentialBytes::assertSendable($subjectToken);
         $projectId = $this->extractProjectId($request);
 
         try {

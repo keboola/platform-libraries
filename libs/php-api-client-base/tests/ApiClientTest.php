@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Keboola\ApiClientBase\Tests;
 
 use Generator;
+use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Keboola\ApiClientBase\ApiClient;
@@ -17,6 +17,7 @@ use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Auth\ManageApiTokenAuthenticator;
 use Keboola\ApiClientBase\Auth\NoAuthAuthenticator;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
+use Keboola\ApiClientBase\Auth\StorageApiTokenAuthenticator;
 use Keboola\ApiClientBase\ErrorMessageResolverInterface;
 use Keboola\ApiClientBase\Exception\ClientException;
 use Keboola\ApiClientBase\Json;
@@ -363,37 +364,57 @@ class ApiClientTest extends TestCase
     }
 
     /**
-     * Builds an ApiClient on a MockHandler and pushes a recording middleware innermost on the
-     * stack (after ApiClient pushed its own middlewares during construction), so every request
-     * is captured as sent — post-auth — including redirect targets re-entering the stack.
+     * Records in the handler at the bottom of the stack, so every request is captured as sent
+     * (post-auth), including redirect targets re-entering the stack.
      *
      * @param list<RequestInterface> $requests
      */
     private function createRecordingClient(MockHandler $mock, array &$requests): ApiClient
     {
-        $stack = HandlerStack::create($mock);
-        $client = new ApiClient(
+        $record = static function (RequestInterface $request, array $options) use ($mock, &$requests) {
+            $requests[] = $request;
+            return $mock($request, $options);
+        };
+
+        return new ApiClient(
             'https://example.test',
             new BearerTokenAuthenticator('secret-token'),
-            new ApiClientOptions(requestHandler: $stack),
+            new ApiClientOptions(requestHandler: HandlerStack::create($record)),
         );
-        $stack->push(
-            static function (callable $handler) use (&$requests): callable {
-                return static function (
-                    RequestInterface $request,
-                    array $options,
-                ) use (
-                    $handler,
-                    &$requests,
-                ): PromiseInterface {
-                    $requests[] = $request;
-                    return $handler($request, $options);
-                };
-            },
-            'record',
-        );
+    }
 
-        return $client;
+    public function testClientsSharingOneHandlerStackSendOnlyTheirOwnCredential(): void
+    {
+        $mock = new MockHandler(array_fill(0, 4, new Response(200, [], '{}')));
+        $stack = HandlerStack::create($mock);
+        $options = new ApiClientOptions(requestHandler: $stack);
+
+        $storage = new ApiClient('https://example.test', new StorageApiTokenAuthenticator('storage-token'), $options);
+        $first = new ApiClient('https://example.test', new BearerTokenAuthenticator('first-token', '1'), $options);
+        $second = new ApiClient('https://example.test', new BearerTokenAuthenticator('second-token'), $options);
+
+        $sent = static function (ApiClient $client) use ($mock): array {
+            $client->sendRequest(new Request('GET', 'foo'));
+            $request = $mock->getLastRequest();
+            self::assertNotNull($request);
+
+            return [
+                $request->getHeaderLine('X-StorageApi-Token'),
+                $request->getHeaderLine('Authorization'),
+                $request->getHeaderLine('X-KBC-ProjectId'),
+            ];
+        };
+
+        self::assertSame(['storage-token', '', ''], $sent($storage));
+        self::assertSame(['', 'Bearer first-token', '1'], $sent($first));
+        self::assertSame(['', 'Bearer second-token', ''], $sent($second));
+
+        // the caller's stack carries no credential of any client
+        (new GuzzleClient(['handler' => $stack]))->send(new Request('GET', 'https://example.test/foo'));
+        $request = $mock->getLastRequest();
+        self::assertNotNull($request);
+        self::assertFalse($request->hasHeader('Authorization'));
+        self::assertFalse($request->hasHeader('X-StorageApi-Token'));
     }
 
     public function testThrowsConfiguredExceptionClass(): void

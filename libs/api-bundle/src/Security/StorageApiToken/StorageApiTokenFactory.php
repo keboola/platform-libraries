@@ -59,6 +59,15 @@ class StorageApiTokenFactory
     private const RETRY_INITIAL_INTERVAL_MS = 1000;
 
     /**
+     * The verify answer names the kind of a pod identity here and has no such field for any other caller. A
+     * pod acts with less than the person or the job behind it, which a service reading the token detail does
+     * not see, so it is refused.
+     */
+    private const PRINCIPAL_KIND_FIELD = 'principalKind';
+    private const JOB_PLATFORM_POD_KIND = 'jobPlatformPod';
+    private const POD_REFUSED_CODE = 'auth.podIdentityRefused';
+
+    /**
      * @param ?ClientOptions $authClientOptions Overrides merged on top of the factory's base options
      *     for token verification only, so authentication can be tuned separately from the
      *     controller-facing Storage client. Wired from `keboola_api.auth.client_options`.
@@ -88,13 +97,14 @@ class StorageApiTokenFactory
         #[SensitiveParameter]
         string $token,
         AuthType $authType,
+        bool $acceptJobPlatformPod = false,
     ): StorageApiToken {
         $storageApiClient = $this->clientFactory
             ->createClientWrapper($token, $authType, $request, $this->authClientOptions)
             ->getBasicClient();
 
         /** @var array<mixed> $tokenInfo */
-        $tokenInfo = $this->callVerify(static fn() => $storageApiClient->verifyToken());
+        $tokenInfo = $this->callVerify(static fn() => $storageApiClient->verifyToken(), $acceptJobPlatformPod);
 
         return new StorageApiToken($tokenInfo, $storageApiClient->getTokenString(), $authType);
     }
@@ -114,6 +124,7 @@ class StorageApiTokenFactory
         Request $request,
         #[SensitiveParameter]
         string $bearerToken,
+        bool $acceptJobPlatformPod = false,
     ): StorageApiToken {
         $projectId = $this->extractProjectId($request);
 
@@ -126,6 +137,7 @@ class StorageApiTokenFactory
             static fn() => (array) $storageApiClient->apiGet('tokens/verify', null, [
                 'headers' => [self::PROJECT_ID_HEADER => (string) $projectId],
             ]),
+            $acceptJobPlatformPod,
         );
 
         // Fail closed: the project from the header must match the project the bearer was actually
@@ -151,16 +163,17 @@ class StorageApiTokenFactory
      * authentication exceptions, shared by {@see self::createFromValue()} and
      * {@see self::verifyPassOnBearer()}. 401/403 get fixed messages (the same texts as the exchange
      * path in {@see self::mapResolverError()}) so no upstream verify text is echoed to the client;
-     * other 4xx keep Storage's message.
+     * other 4xx keep Storage's message. A pod identity is refused, see {@see self::refusePod()}.
      *
      * @param callable(): mixed $verifyCall
      * @return array<mixed>
      */
-    private function callVerify(callable $verifyCall): array
+    private function callVerify(callable $verifyCall, bool $acceptJobPlatformPod): array
     {
         try {
             /** @var array<mixed> $tokenInfo */
             $tokenInfo = $this->createServiceUnavailableRetryProxy()->call($verifyCall);
+            $this->refusePod($tokenInfo, $acceptJobPlatformPod);
 
             return $tokenInfo;
         } catch (StorageApiMaintenanceException $e) {
@@ -193,6 +206,28 @@ class StorageApiTokenFactory
             }
             throw $e;
         }
+    }
+
+    /**
+     * Only a route which opts in takes a pod, and only the platform containers of a job. Any other value of
+     * the field, a new kind included, is refused.
+     *
+     * @param array<mixed> $tokenInfo
+     */
+    private function refusePod(array $tokenInfo, bool $acceptJobPlatformPod): void
+    {
+        if (!array_key_exists(self::PRINCIPAL_KIND_FIELD, $tokenInfo)) {
+            return;
+        }
+        if ($acceptJobPlatformPod && $tokenInfo[self::PRINCIPAL_KIND_FIELD] === self::JOB_PLATFORM_POD_KIND) {
+            return;
+        }
+
+        throw new ContextualAuthenticationException(
+            'A pod identity is not allowed to use this route.',
+            Response::HTTP_FORBIDDEN,
+            ['errorCode' => self::POD_REFUSED_CODE],
+        );
     }
 
     private function createServiceUnavailableRetryProxy(): RetryProxy

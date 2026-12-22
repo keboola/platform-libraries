@@ -160,6 +160,21 @@ Both codes mean "this token acts through custom roles and is not accepted here" 
 service lacks the auth-bridge scope for the role's Storage token, the second because the service
 explicitly refuses the token. Service PRs should map both codes.
 
+#### Pod identities
+
+A Kubernetes pod can authenticate to Storage with a token of its own. The verify answer of such a token names
+the kind of the pod in `principalKind`; the answer of any other token has no such field. `#[StorageApiTokenAuth]`
+refuses a pod with `403` and `context.errorCode` `auth.podIdentityRefused`, on the pass-on routes too.
+
+A route which the platform containers of a job have to call opts in:
+
+```php
+#[StorageApiTokenAuth(acceptJobPlatformPod: true)]
+```
+
+It then takes `principalKind` `jobPlatformPod` only. An app pod, a component pod and a kind the bundle does not
+know are refused on every route.
+
 #### Bearer pass-on (opt-in second auth way)
 
 A route can instead opt in to **passing the bearer on** — no auth-bridge exchange — with

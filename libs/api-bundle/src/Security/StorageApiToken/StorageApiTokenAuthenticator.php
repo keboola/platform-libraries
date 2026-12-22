@@ -57,12 +57,24 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
 
         return match ($credential->type) {
             RequestTokenType::Programmatic => $this->passOnBearerEnabled && $authAttribute->passOnBearer
-                ? $this->tokenFactory->verifyPassOnBearer($request, $credential->token)
+                ? $this->tokenFactory->verifyPassOnBearer(
+                    $request,
+                    $credential->token,
+                    $authAttribute->acceptJobPlatformPod,
+                )
                 : $this->tokenFactory->exchangeFromProgrammaticToken($request, $credential->token),
-            RequestTokenType::OAuthToken => $this->tokenFactory
-                ->createFromValue($request, $credential->token, AuthType::BEARER),
-            RequestTokenType::StorageToken => $this->tokenFactory
-                ->createFromValue($request, $credential->token, AuthType::STORAGE_TOKEN),
+            RequestTokenType::OAuthToken => $this->tokenFactory->createFromValue(
+                $request,
+                $credential->token,
+                AuthType::BEARER,
+                $authAttribute->acceptJobPlatformPod,
+            ),
+            RequestTokenType::StorageToken => $this->tokenFactory->createFromValue(
+                $request,
+                $credential->token,
+                AuthType::STORAGE_TOKEN,
+                $authAttribute->acceptJobPlatformPod,
+            ),
         };
     }
 

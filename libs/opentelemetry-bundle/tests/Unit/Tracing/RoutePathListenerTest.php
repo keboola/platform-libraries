@@ -182,6 +182,61 @@ class RoutePathListenerTest extends TestCase
         self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
     }
 
+    public function testARequestOutsideDebugNeverLoadsTheRoutes(): void
+    {
+        $router = $this->createMock(RouterInterface::class);
+        $router->expects(self::never())->method('getRouteCollection');
+        $event = $this->terminateEvent('app_show');
+
+        (new RoutePathListener($router, $this->workDir, false))->onTerminate($event);
+
+        self::assertSame('app_show', $event->getRequest()->attributes->get('_route'));
+    }
+
+    public function testWritesThePathsInDebugWhenTheyAreMissing(): void
+    {
+        $event = $this->terminateEvent('app_show');
+
+        (new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, true))->onTerminate($event);
+
+        self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
+        self::assertFileExists($this->workDir . '/keboola_open_telemetry_route_paths.php');
+    }
+
+    public function testReadsThePathsOnceInAProcess(): void
+    {
+        $listener = new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, false);
+        $listener->warmUp($this->workDir);
+        $listener->onTerminate($this->terminateEvent('app_show'));
+        (new Filesystem())->remove($this->workDir . '/keboola_open_telemetry_route_paths.php');
+
+        $event = $this->terminateEvent('app_show');
+        $listener->onTerminate($event);
+
+        self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
+    }
+
+    public function testTheWarmerReplacesAnOlderFile(): void
+    {
+        (new RoutePathListener($this->router('/old/{appId}'), $this->workDir, false))->warmUp($this->workDir);
+        (new RoutePathListener($this->router('/apps/{appId}'), $this->workDir, false))->warmUp($this->workDir);
+        $event = $this->terminateEvent('app_show');
+
+        (new RoutePathListener($this->router('/never/read'), $this->workDir, false))->onTerminate($event);
+
+        self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
+    }
+
+    private function router(string $path): RouterInterface
+    {
+        $routes = new RouteCollection();
+        $routes->add('app_show', new Route($path));
+        $router = $this->createMock(RouterInterface::class);
+        $router->expects(self::atMost(1))->method('getRouteCollection')->willReturn($routes);
+
+        return $router;
+    }
+
     public function testLeavesTheRequestWhenNoSpanIsRecorded(): void
     {
         $router = $this->createMock(RouterInterface::class);
@@ -215,7 +270,8 @@ class RoutePathListenerTest extends TestCase
             ->willThrowException(new RuntimeException('no routes'));
         $event = $this->terminateEvent('app_show');
 
-        (new RoutePathListener($router, $this->workDir, false))->onTerminate($event);
+        // in debug, where a request writes the file
+        (new RoutePathListener($router, $this->workDir, true))->onTerminate($event);
 
         self::assertSame('app_show', $event->getRequest()->attributes->get('_route'));
     }

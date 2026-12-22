@@ -16,7 +16,7 @@ use Throwable;
 
 /**
  * Replaces the name of the route in `_route` with its path, so that auto-symfony names the server span and sets
- * `http.route` with the path (record 0006).
+ * `http.route` with the path (record 0052).
  *
  * @internal
  */
@@ -25,6 +25,9 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
     use LogsMessagesTrait;
 
     private const FILE = 'keboola_open_telemetry_route_paths.php';
+
+    /** @var array<string, string>|null the path of each route by its name */
+    private ?array $paths = null;
 
     public function __construct(
         private readonly ?RouterInterface $router,
@@ -50,14 +53,14 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
         }
 
         try {
-            $paths = $this->paths();
+            $this->paths ??= $this->read();
         } catch (Throwable $e) {
             self::logWarning('The paths of the routes cannot be read', ['exception' => $e]);
             return;
         }
         // Symfony stores a localized route as "<name>.<locale>"
         $locale = $attributes->get('_locale');
-        $path = $paths[$route] ?? (is_scalar($locale) ? $paths[$route . '.' . $locale] ?? null : null);
+        $path = $this->paths[$route] ?? (is_scalar($locale) ? $this->paths[$route . '.' . $locale] ?? null : null);
         if ($path !== null) {
             $attributes->set('_route', $path);
         }
@@ -73,33 +76,45 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
      */
     public function warmUp(string $cacheDir, ?string $buildDir = null): array
     {
-        $this->paths();
+        if ($this->router !== null) {
+            $this->write($this->router, $this->cache());
+        }
 
         return [];
     }
 
     /**
-     * Loading the routes costs milliseconds, so the paths are kept in a file that opcache holds.
+     * Loading the routes costs milliseconds, so outside debug no request does it: without the file of the warmer
+     * there are no paths.
      *
-     * @return array<string, string> the path of each route by its name
+     * @return array<string, string>
      */
-    private function paths(): array
+    private function read(): array
     {
-        if ($this->router === null) {
-            return [];
+        $cache = $this->cache();
+        if ($this->debug && $this->router !== null && !$cache->isFresh()) {
+            $this->write($this->router, $cache);
         }
-
-        $cache = new ConfigCache($this->buildDir . '/' . self::FILE, $this->debug);
-        if (!$cache->isFresh()) {
-            $routes = $this->router->getRouteCollection();
-            $paths = [];
-            foreach ($routes as $name => $route) {
-                $paths[$name] = $route->getPath();
-            }
-            $cache->write('<?php return ' . var_export($paths, true) . ';', $routes->getResources());
+        if (!is_file($cache->getPath())) {
+            return [];
         }
 
         /** @var array<string, string> */
         return require $cache->getPath();
+    }
+
+    private function cache(): ConfigCache
+    {
+        return new ConfigCache($this->buildDir . '/' . self::FILE, $this->debug);
+    }
+
+    private function write(RouterInterface $router, ConfigCache $cache): void
+    {
+        $routes = $router->getRouteCollection();
+        $paths = [];
+        foreach ($routes as $name => $route) {
+            $paths[$name] = $route->getPath();
+        }
+        $cache->write('<?php return ' . var_export($paths, true) . ';', $routes->getResources());
     }
 }

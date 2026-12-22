@@ -20,9 +20,11 @@ request has another name and another `http.route` in the two languages.
   it, parameters of the container are resolved, and an optional parameter stays in it (`/blog/{page}`). A localized
   route gives the path of the locale of the request.
 - The paths by route name are written to a file in the build directory when the container is built (a cache warmer),
-  and read from it for each request. In debug the file is written again when a route changes.
+  and read from it once per process. Outside debug no request loads the routes or writes the file. In debug a request
+  writes it when it is missing or a route has changed.
 - The listener leaves the attribute alone, and the name stays as contrib makes it, when the request has no recorded
-  server span, the router does not know the route name, or the application has no router.
+  server span, the router does not know the route name, the application has no router, or outside debug the file is
+  missing.
 
 ## Why
 
@@ -62,6 +64,9 @@ Limits:
 - **Restoring `_route` after contrib has read it:** nothing of the application runs after `kernel.terminate`, and it
   would need a hook on the application kernel for a case that only tests with tracing on can see.
 - **The route collection of the router on each request:** the cost above.
+- **Writing the file on the first request that misses it:** where the build directory is read-only, every request
+  would load the routes and fail to write them. A map in memory does not help under PHP-FPM, where it lasts for one
+  request.
 - **The path rebuilt from the URL and the route parameters:** a value that is not found stays in the name, so the
   number of names has no bound.
 

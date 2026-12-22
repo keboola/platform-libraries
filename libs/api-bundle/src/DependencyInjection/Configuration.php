@@ -25,6 +25,32 @@ class Configuration implements ConfigurationInterface
                         . '(e.g. "%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%").',
                     )
                 ->end()
+                ->booleanNode('assertion_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Exchange every credential from outside the platform for an assertion and work only '
+                        . 'with the assertion. Takes precedence over pass_on_bearer_enabled.',
+                    )
+                ->end()
+                ->scalarNode('assertion_purpose')
+                    ->defaultNull()
+                    ->info('Which entry service this is (AssertionPurpose). Required while assertion_enabled is on.')
+                ->end()
+                ->integerNode('assertion_renew_before_expiry')
+                    ->min(0)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY)
+                    ->info('Seconds before expiry at which a long request gets a new assertion.')
+                ->end()
+                ->integerNode('assertion_exchange_timeout')
+                    ->min(1)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_EXCHANGE_TIMEOUT)
+                    ->info('Seconds one assertion exchange attempt may take.')
+                ->end()
+                ->integerNode('assertion_exchange_deadline')
+                    ->min(1)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_EXCHANGE_DEADLINE)
+                    ->info('Seconds one assertion exchange may take over all its attempts.')
+                ->end()
                 ->scalarNode('app_name')
                     ->cannotBeEmpty()
                     ->defaultValue('%app_name%')
@@ -111,6 +137,11 @@ class Configuration implements ConfigurationInterface
                         )
                     ->end()
                 ->end()
+            ->end()
+            ->validate()
+                // An env placeholder is checked when the authenticator is created.
+                ->ifTrue(fn(array $v) => $v['assertion_enabled'] === true && $v['assertion_purpose'] === null)
+                ->thenInvalid('assertion_purpose is required when assertion_enabled is true.')
             ->end()
         ;
 

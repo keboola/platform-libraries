@@ -57,7 +57,13 @@ class StorageApiToken
 
     public function hasAllowedComponent(string $componentId): bool
     {
-        return $this->allowedComponents === null || in_array($componentId, $this->allowedComponents, true);
+        // Connection leaves `componentAccess` out of a token detail without component grants. For a
+        // custom-role token that means no component; for other tokens it means no restriction.
+        if ($this->allowedComponents === null) {
+            return !$this->isCustomRoleToken;
+        }
+
+        return in_array($componentId, $this->allowedComponents, true);
     }
 
     /**

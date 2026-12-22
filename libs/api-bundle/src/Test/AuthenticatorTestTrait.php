@@ -6,6 +6,8 @@ namespace Keboola\ApiBundle\Test;
 
 use Keboola\ApiBundle\DependencyInjection\KeboolaApiExtension;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\ExchangedAssertion;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiToken;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
@@ -236,6 +238,41 @@ trait AuthenticatorTestTrait
         self::getContainer()->set(StorageClientRequestFactory::class, $clientFactory);
 
         return new StorageApiToken($tokenData, $tokenString, AuthType::BEARER, (int) $projectId);
+    }
+
+    /**
+     * Stubs the assertion exchange for services with `keboola_api.assertion_enabled` on, where it
+     * replaces every other setupFake*Token() helper of #[StorageApiTokenAuth]: whatever credential the
+     * test request carries (with `X-KBC-ProjectId: <projectId>`), it is exchanged for the returned
+     * assertion. Outgoing calls made with the resulting token also need the ServiceAccount token file.
+     *
+     * @param list<string> $features
+     * @param ?string $role Role of the token detail, e.g. `readOnly`, to test that the service narrows
+     *     its answer.
+     */
+    private function setupFakeAssertionExchange(
+        string $projectId = '123',
+        array $features = [],
+        ?string $adminId = null,
+        ?string $role = null,
+    ): ExchangedAssertion {
+        $tokenData = $this->buildFakeStorageTokenData($projectId, $features, $adminId);
+        if ($role !== null) {
+            $tokenData['admin'] = ['id' => $adminId ?? '456', 'role' => $role];
+        }
+        $exchanged = new ExchangedAssertion(
+            'kbc_txn_' . uniqid('fakeAssertion-', true),
+            300,
+            (int) $projectId,
+            $tokenData,
+        );
+
+        $exchanger = $this->createMock(AssertionExchangerInterface::class);
+        $exchanger->method('exchange')->willReturn($exchanged);
+
+        self::getContainer()->set(AssertionExchangerInterface::class, $exchanger);
+
+        return $exchanged;
     }
 
     /**

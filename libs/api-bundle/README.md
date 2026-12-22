@@ -23,6 +23,17 @@ keboola_api:
 value fails the container build, and an env variable that is not set fails when the authenticator is first
 created. Set it explicitly in every service (`false` keeps every route on the token exchange).
 
+The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
+
+```yaml
+keboola_api:
+  assertion_enabled: false            # default
+  assertion_purpose: ~                # required while assertion_enabled is on, no default
+  assertion_exchange_timeout: 30      # seconds per exchange attempt
+  assertion_exchange_deadline: 45     # seconds for one exchange over all its attempts
+  assertion_renew_before_expiry: 60   # seconds; an assertion lives 5 minutes
+```
+
 ## Features
 ### Preconfigured ServiceClient
 The bundle provides a preconfigured `ServiceClient` that can be used to resolve Keboola API URLs. By default, it is
@@ -189,6 +200,64 @@ misuse: `createRequestAuthenticator()` builds the
 (`BearerTokenAuthenticator` with `X-KBC-ProjectId` for a bearer, raw `X-StorageApi-Token`
 authenticator for a legacy Storage token), and `getStorageTokenValue()` throws a `LogicException`
 when called on a `BEARER` token, so a bearer is never silently sent as `X-StorageApi-Token`.
+
+#### Assertions (exchange the credential once)
+
+With `assertion_enabled: true` a service exchanges every credential from outside the platform (session
+token, PAT, OAuth token, Storage token) for an assertion, once per request, and works only with the
+assertion. The switch covers every `#[StorageApiTokenAuth]` route and takes precedence
+over `passOnBearer`. It is off by default. **Do not switch it on in production, and not before Connection
+on the stack serves the exchange.**
+
+Connection has to grant the service's ServiceAccount `internal:auth-bridge:assertion-exchange-credential`
+(to exchange a credential; only for a service where requests from outside enter) and `storage:assertion:act`
+(to send an assertion, and to replace one during a long request). `assertion_purpose` says which entry service this is: `aiService`, `billingApi`,
+`editorService`, `jobQueue`, `mcpServer`, `metastore`, `notificationService`, `oauthService`, `queryService`,
+`runnerSyncApi`, `sandboxesService`, `sapiImporter`, `scheduler`, `stream` or `vault`.
+
+Incoming request:
+
+- **A credential from outside** goes to `POST /manage/internal/auth-bridge/assertions/exchange` as
+  `X-Subject-Token`, with the service's ServiceAccount identity, the client IP and `assertion_purpose`. The
+  project comes from `X-KBC-ProjectId`; without the header Connection takes it from the credential and
+  answers `400` with `context.errorCode` `manage.assertion.projectRequired` when the credential is not bound
+  to one project.
+- **An assertion** (`Authorization: Bearer kbc_txn_…`) is accepted only with `X-Kubernetes-Authorization`
+  of a service that holds `storage:assertion:act`, and `X-KBC-ProjectId`. It is verified at
+  `tokens/verify` with this service's own identity.
+
+The controller gets a `StorageApiToken` of type `BEARER` whose value is the assertion. A refused exchange
+or verification ends the request: a route that also has `#[ApplicationTokenAuth]` does not fall back to the
+identity of the calling service.
+
+Outgoing calls:
+
+- **Storage API**: use `StorageClientApiFactory`. Its clients send the assertion, the project, the service
+  identity with every request. A client built by hand from the token value is refused by
+  the receiver.
+- **Other services**: use `$token->createRequestAuthenticator()`.
+- `getTokenValue()` returns the current assertion, which changes during a long request. Do not store it,
+  and do not pass it where a Storage token is expected.
+
+A request that outlives its assertion gets a new one before the old one ends: the service that holds the
+credential exchanges it again, a service further down exchanges the assertion and keeps its purpose (the
+assertion of an authority is not exchanged, it is used until it ends). The renewal happens on the
+next outgoing call, so a service that makes no call for longer than the remaining lifetime is refused.
+A refused renewal throws an `HttpException` and every later use of the token throws the same.
+
+An exchange which Connection does not answer, or answers with `500`, `502` or `504`, is tried up to
+`auth.client_options.backoff_max_tries` more times. Each attempt is limited to `assertion_exchange_timeout` and
+all of them together, with the waits between them, to `assertion_exchange_deadline`; keep that below the request
+timeout in front of the service. A retried attempt which did reach Connection has issued, and audited, an
+assertion of its own.
+
+The client IP, sent with the exchange of an outside credential only, is `Request::getClientIp()`, so configure
+the trusted proxies of the service: without them
+Connection sees the address of the proxy and refuses a PAT with an IP allowlist.
+
+Connection does not decide on data the service keeps itself. Decide from the token (role, permissions,
+`keboola/permission-checker`) and test that a read-only token is refused. In functional tests use
+`setupFakeAssertionExchange()`.
 
 To use individual authentication attributes, you need to install appropriate client package:
 * to use `StorageApiTokenAuth`, install `keboola/storage-api-client`
@@ -390,7 +459,9 @@ Only settings that behave identically on both clients are accepted here.
 
 - any other `503` (for example from a load balancer in front of Storage): retried with the same
   exponential backoff and `backoff_max_tries` as other `5xx`. When the retries run out, the
-  `MaintenanceException` is rethrown unchanged.
+  `MaintenanceException` is rethrown unchanged. A received
+  [assertion](#assertions-exchange-the-credential-once) is the exception: its refusal is a `503` with
+  `context.errorCode` `storage.maintenance`, a fixed message and Storage's `Retry-After` when it is set.
 
 When a controller has several auth attributes, a later attribute whose credential is missing does
 not replace an earlier error that has a `5xx` code.
@@ -443,7 +514,7 @@ keboola_api:
 
 `Keboola\ApiBundle\Test\AuthenticatorTestTrait` stubs the authenticators in functional
 (`WebTestCase`) tests so guarded controllers can be exercised without reaching real
-Storage/Manage APIs. It provides five helpers:
+Storage/Manage APIs. It provides these helpers:
 
 | Helper | Stubs auth for | Returns |
 | --- | --- | --- |
@@ -451,6 +522,7 @@ Storage/Manage APIs. It provides five helpers:
 | `setupFakeOAuthToken(tokenString?, projectId, features, adminId?)` | `#[StorageApiTokenAuth]` via an OAuth `Authorization: Bearer` token (resolves to an `AuthType::BEARER` token) | `StorageApiToken` |
 | `setupFakeConnectionToken(projectId, features, tokenString?, adminId?)` | `#[StorageApiTokenAuth]` via a `kbc_at_`/`kbc_pat_` programmatic token (stubs the exchange resolver client) | `StorageApiToken` |
 | `setupFakePassOnBearerToken(projectId, features, tokenString?, adminId?)` | `#[StorageApiTokenAuth(passOnBearer: true)]` via a `kbc_at_`/`kbc_pat_` bearer (stubs the Storage verify call; send `Authorization: Bearer …` + `X-KBC-ProjectId`) | `StorageApiToken` |
+| `setupFakeAssertionExchange(projectId, features, adminId?, role?)` | `#[StorageApiTokenAuth]` with `assertion_enabled` on, for any credential | `ExchangedAssertion` |
 | `setupFakeManageApiToken(tokenString, scopes, features)` | `#[ApplicationTokenAuth]` (both the `X-KBC-ManageApiToken` header and the Kubernetes ServiceAccount JWT) | `void` |
 | `bootCleanClient()` | — boots a fresh, reboot-disabled `KernelBrowser` on a clean container | `KernelBrowser` |
 

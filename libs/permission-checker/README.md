@@ -20,6 +20,10 @@ $checker = new PermissionChecker();
 $checker->checkPermissions($storageToken, new CanRunJob(BranchType::DEFAULT, 'keboola.component-id'));
 ```
 
+## Components of a token
+Connection leaves `componentAccess` out of a token detail that grants no component. For a custom-role token
+(`isCustomRoleToken`) the checks read that as no component, for any other token as no restriction.
+
 ## Refusing a custom-role token
 A token with `isCustomRoleToken` belongs to an identity that acts through custom roles only. A service that does not
 yet honour the narrower reach of such a token runs `Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken`

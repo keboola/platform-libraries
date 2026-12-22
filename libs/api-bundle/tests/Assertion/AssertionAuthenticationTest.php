@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 use Psr\Log\NullLogger;
+use ReflectionProperty;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\HttpFoundation\Request;
@@ -41,6 +42,7 @@ use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Symfony\Component\VarDumper\Dumper\CliDumper;
 use Throwable;
+use WeakMap;
 
 class AssertionAuthenticationTest extends TestCase
 {
@@ -153,6 +155,16 @@ class AssertionAuthenticationTest extends TestCase
         self::assertStringEndsWith('.exchange1', $token->getTokenValue());
     }
 
+    public function testClientIpSentWithAnOutsideCredentialIsIgnored(): void
+    {
+        $this->authenticate($this->createRequest(StorageController::class, [
+            'X-StorageApi-Token' => '42-10-secret',
+            'X-KBC-Client-Ip' => '198.51.100.1',
+        ]));
+
+        self::assertSame(self::CLIENT_IP, self::$connection->getRequests()[0]['headers']['x-kbc-client-ip']);
+    }
+
     public function testRequestAuthenticatorSendsAssertionAndServiceIdentity(): void
     {
         $token = $this->authenticate($this->createRequest(StorageController::class, [
@@ -233,6 +245,56 @@ class AssertionAuthenticationTest extends TestCase
         self::assertSame(400, $exception->getCode());
         self::assertSame(['errorCode' => 'manage.assertion.projectRequired'], $exception->getContext());
         self::assertStringContainsString('X-KBC-ProjectId', $exception->getMessage());
+    }
+
+    public function testRepeatedRefusalOfOneRequestKeepsItsAnswer(): void
+    {
+        self::$connection->setScenario([
+            'exchangeFailsAfter' => 0,
+            'exchangeStatus' => 400,
+            'exchangeCode' => 'manage.assertion.projectRequired',
+        ]);
+        $request = $this->createRequest(StorageController::class, ['Authorization' => 'Bearer oauth-secret']);
+
+        $first = $this->captureFailure($request);
+        $second = $this->captureFailure($request);
+
+        self::assertInstanceOf(ContextualAuthenticationException::class, $first);
+        self::assertInstanceOf(ContextualAuthenticationException::class, $second);
+        self::assertSame($first->getMessageKey(), $second->getMessageKey());
+        self::assertSame($first->getCode(), $second->getCode());
+        self::assertSame($first->getContext(), $second->getContext());
+        self::assertCount(1, self::$connection->getRequests());
+    }
+
+    /**
+     * Before PHP 8.3 a WeakMap entry which holds an exception is never collected when the trace
+     * arguments hold its key, so no exception is stored under a request.
+     */
+    public function testRefusalIsRememberedWithoutItsException(): void
+    {
+        self::$connection->setScenario(['exchangeFailsAfter' => 0]);
+        $request = $this->createRequest(StorageController::class, ['X-StorageApi-Token' => '42-10-secret']);
+
+        $this->captureFailure($request);
+
+        self::assertSame([], $this->findStoredExceptions($request));
+    }
+
+    public function testFailedRenewalIsRememberedWithoutItsException(): void
+    {
+        self::$connection->setScenario(['exchangeFailsAfter' => 1]);
+        $request = $this->createRequest(StorageController::class, ['X-StorageApi-Token' => '42-10-secret']);
+        $token = $this->authenticate($request);
+        TestClock::$now += 300;
+
+        try {
+            $token->getTokenValue();
+            self::fail('The expired assertion must not be used.');
+        } catch (HttpException) {
+        }
+
+        self::assertSame([], $this->findStoredExceptions($request));
     }
 
     public function testCredentialWithControlBytesIsRefusedBeforeAnyCall(): void
@@ -319,6 +381,12 @@ class AssertionAuthenticationTest extends TestCase
             'expected' => 401,
             'paths' => [self::SENDER_CHECK, self::STORAGE_VERIFY],
         ];
+        yield 'verification unavailable' => [
+            'scenario' => ['verifyStatus' => 500],
+            'headers' => [],
+            'expected' => 502,
+            'paths' => [self::SENDER_CHECK, self::STORAGE_VERIFY],
+        ];
         yield 'assertion of another project' => [
             'scenario' => ['projectId' => 43],
             'headers' => [],
@@ -349,7 +417,11 @@ class AssertionAuthenticationTest extends TestCase
 
             self::assertInstanceOf(AuthenticationException::class, $exception);
             self::assertSame($expected, $exception->getCode());
-            self::assertSame($paths, array_column(self::$connection->getRequests(), 'path'));
+            // A previous exception of the HTTP client would hold the request with its credentials.
+            self::assertNull($exception->getPrevious());
+            self::assertSame($paths, array_values(array_unique(
+                array_column(self::$connection->getRequests(), 'path'),
+            )));
         }
     }
 
@@ -544,15 +616,28 @@ class AssertionAuthenticationTest extends TestCase
             'detail' => ['isCustomRoleToken' => true, 'componentAccess' => ['keboola.wanted']],
             'canRun' => true,
         ];
+        yield 'detail without a role and without grants' => [
+            'detail' => ['isCustomRoleToken' => true],
+            'canRun' => false,
+            'role' => null,
+        ];
+        yield 'detail without a role granting the component' => [
+            'detail' => ['isCustomRoleToken' => true, 'componentAccess' => ['keboola.wanted']],
+            'canRun' => true,
+            'role' => null,
+        ];
     }
 
     /**
      * @param array<string, mixed> $detail
      */
     #[DataProvider('provideComponentGrants')]
-    public function testNarrowedCredentialIsRefusedByAComponentCheck(array $detail, bool $canRun): void
-    {
-        self::$connection->setScenario(['detail' => $detail]);
+    public function testNarrowedCredentialIsRefusedByAComponentCheck(
+        array $detail,
+        bool $canRun,
+        ?string $role = 'admin',
+    ): void {
+        self::$connection->setScenario(['detail' => $detail, 'role' => $role]);
         $checker = new PermissionChecker();
 
         $tokens = [
@@ -566,6 +651,7 @@ class AssertionAuthenticationTest extends TestCase
         ];
 
         foreach ($tokens as $path => $token) {
+            self::assertSame($role, $token->getRole(), $path);
             try {
                 $checker->checkPermissions($token, new CanRunAction(BranchType::DEV, 'keboola.wanted'));
                 $allowed = true;
@@ -692,6 +778,41 @@ class AssertionAuthenticationTest extends TestCase
             'X-KBC-ProjectId' => '42',
             'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
         ];
+    }
+
+    /**
+     * @return list<class-string> Classes of the exceptions reachable from what is stored under the request.
+     */
+    private function findStoredExceptions(Request $request): array
+    {
+        $factory = $this->getContainer()->get(AssertionTokenFactory::class);
+        assert($factory instanceof AssertionTokenFactory);
+        $results = (new ReflectionProperty(AssertionTokenFactory::class, 'results'))->getValue($factory);
+        assert($results instanceof WeakMap);
+        self::assertTrue(isset($results[$request]));
+
+        $found = [];
+        $seen = [];
+        $queue = [$results[$request]];
+        while ($queue !== []) {
+            $value = array_pop($queue);
+            if (is_object($value)) {
+                if (isset($seen[spl_object_id($value)])) {
+                    continue;
+                }
+                $seen[spl_object_id($value)] = true;
+                if ($value instanceof Throwable) {
+                    $found[] = $value::class;
+                    continue;
+                }
+                $value = (array) $value;
+            }
+            if (is_array($value)) {
+                array_push($queue, ...array_values($value));
+            }
+        }
+
+        return $found;
     }
 
     /**

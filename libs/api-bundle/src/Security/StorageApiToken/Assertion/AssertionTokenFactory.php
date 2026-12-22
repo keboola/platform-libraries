@@ -14,6 +14,8 @@ use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ManageApi\ClientException as ManageApiClientException;
 use Keboola\ManageApi\MaintenanceException;
+use Keboola\StorageApi\Exception as StorageApiException;
+use Keboola\StorageApi\MaintenanceException as StorageApiMaintenanceException;
 use LogicException;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -21,7 +23,6 @@ use SensitiveParameter;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
-use Symfony\Component\Security\Core\Exception\AuthenticationException;
 use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationException;
 use Throwable;
 use WeakMap;
@@ -47,7 +48,7 @@ class AssertionTokenFactory
     /** The `scope` of the assertion of an authority, which is not a purpose an exchange accepts. */
     private const AUTHORITY_SCOPE_PREFIX = 'authority:';
 
-    /** @var WeakMap<Request, AssertionStorageApiToken|AuthenticationException> */
+    /** @var WeakMap<Request, AssertionStorageApiToken|RefusedAuthentication> */
     private WeakMap $results;
 
     /**
@@ -84,14 +85,15 @@ class AssertionTokenFactory
         if (!isset($this->results[$request])) {
             try {
                 $this->results[$request] = $this->createToken($request, $credential);
-            } catch (AuthenticationException $e) {
-                $this->results[$request] = $e;
+            } catch (CustomUserMessageAuthenticationException $e) {
+                $this->results[$request] = RefusedAuthentication::of($e);
+                throw $e;
             }
         }
 
         $result = $this->results[$request];
-        if ($result instanceof AuthenticationException) {
-            throw $result;
+        if ($result instanceof RefusedAuthentication) {
+            throw $result->toException();
         }
 
         return $result;
@@ -199,8 +201,21 @@ class AssertionTokenFactory
         $unverified = $this->createCredential($assertion, null, $projectId, $clientIp, $renew);
         try {
             $tokenDetail = $this->tokenFactory->verifyAssertion($request, $unverified);
-        } catch (AuthenticationException $e) {
-            throw $e;
+        } catch (CustomUserMessageAuthenticationException $e) {
+            // The chain ends in an HTTP client exception whose request carries the assertion.
+            throw RefusedAuthentication::of($e)->toException();
+        } catch (StorageApiException $e) {
+            $this->logger->warning('The assertion could not be verified.', [
+                'reason' => $e::class,
+                'status' => $e->getCode(),
+            ]);
+            throw new CustomUserMessageAuthenticationException(
+                'Token verification is temporarily unavailable.',
+                [],
+                $e instanceof StorageApiMaintenanceException
+                    ? Response::HTTP_SERVICE_UNAVAILABLE
+                    : Response::HTTP_BAD_GATEWAY,
+            );
         } catch (RuntimeException $e) {
             // The ServiceAccount token of this service cannot be read.
             $this->logger->warning('The assertion could not be verified.', ['reason' => $e->getMessage()]);
@@ -208,7 +223,6 @@ class AssertionTokenFactory
                 'Token verification is temporarily unavailable.',
                 [],
                 Response::HTTP_BAD_GATEWAY,
-                $e,
             );
         }
 
@@ -314,7 +328,6 @@ class AssertionTokenFactory
                     'Invalid identity of the calling service.',
                     [],
                     Response::HTTP_UNAUTHORIZED,
-                    $e,
                 );
             }
             throw $this->senderCheckUnavailable($e);
@@ -341,7 +354,6 @@ class AssertionTokenFactory
             'The calling service cannot be checked at the moment.',
             [],
             $e instanceof MaintenanceException ? Response::HTTP_SERVICE_UNAVAILABLE : Response::HTTP_BAD_GATEWAY,
-            $e,
         );
     }
 }

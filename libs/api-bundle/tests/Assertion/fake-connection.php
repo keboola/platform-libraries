@@ -39,14 +39,21 @@ $detail = [
     'description' => 'test',
     'token' => 'storage-token-value-that-must-be-dropped',
     'owner' => ['id' => $scenario['projectId'], 'name' => 'project', 'features' => ['queuev2']],
-    'admin' => ['id' => 7, 'role' => $scenario['role']],
 ];
+// A null role stands for a token detail without `admin`, as a projected token has it.
+if ($scenario['role'] !== null) {
+    $detail['admin'] = ['id' => 7, 'role' => $scenario['role']];
+}
 assert(is_array($scenario['detail']));
 $detail = array_merge($detail, $scenario['detail']);
 
 switch ($path) {
     case '/manage/internal/auth-bridge/assertions/exchange':
         if ($exchangeCount > $scenario['exchangeFailsAfter']) {
+            if ($exchangeStatus === 302) {
+                header('Location: ' . $redirectTo, true, 302);
+                return;
+            }
             $respond($exchangeStatus, ['error' => 'secret upstream text', 'code' => $scenario['exchangeCode']]);
             return;
         }

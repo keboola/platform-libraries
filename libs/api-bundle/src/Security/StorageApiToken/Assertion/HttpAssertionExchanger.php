@@ -48,11 +48,16 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
                 fn() => $this->send($projectId, $subjectToken, $purpose, $clientIp),
             );
         } catch (AssertionExchangeException $e) {
+            // Status only: the headers hold credentials and the body may echo them.
+            $this->logger->warning('Assertion exchange was refused.', ['status' => $e->status]);
             throw $e;
         } catch (GuzzleException | RuntimeException $e) {
             // Connection failure or an unreadable ServiceAccount token file.
             $this->logger->warning('Assertion exchange call failed.', ['reason' => $e::class]);
-            throw new AssertionExchangeException('Assertion exchange call failed.', 0, null, $e);
+            // Not chained: a Guzzle exception holds the request, and the request holds the credentials.
+            throw new AssertionExchangeException(
+                sprintf('Assertion exchange call failed: %s: %s', $e::class, $e->getMessage()),
+            );
         }
         assert($response instanceof ResponseInterface);
 

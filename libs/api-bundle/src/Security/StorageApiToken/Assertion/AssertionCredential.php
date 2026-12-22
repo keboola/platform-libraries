@@ -9,6 +9,7 @@ use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
 use SensitiveParameter;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 /**
@@ -19,7 +20,13 @@ use Throwable;
 final class AssertionCredential implements RequestAuthenticatorInterface
 {
     private ?int $renewAt = null;
-    private ?Throwable $failure = null;
+    /**
+     * The failed renewal. The exception itself is not kept: its trace arguments may hold the incoming
+     * request, whose WeakMap entry holds this object.
+     *
+     * @var ?array{status: ?int, message: string}
+     */
+    private ?array $failure = null;
 
     /**
      * @param non-empty-string $assertion
@@ -58,7 +65,8 @@ final class AssertionCredential implements RequestAuthenticatorInterface
     public function current(): string
     {
         if ($this->failure !== null) {
-            throw $this->failure;
+            ['status' => $status, 'message' => $message] = $this->failure;
+            throw $status === null ? new RuntimeException($message) : new HttpException($status, $message);
         }
 
         if ($this->renewAt !== null && ($this->clock)() >= $this->renewAt) {
@@ -69,7 +77,10 @@ final class AssertionCredential implements RequestAuthenticatorInterface
                 }
             } catch (Throwable $e) {
                 // A failed exchange ends the request: later calls must not go on with the old assertion.
-                $this->failure = $e;
+                $this->failure = [
+                    'status' => $e instanceof HttpException ? $e->getStatusCode() : null,
+                    'message' => $e->getMessage(),
+                ];
                 throw $e;
             }
             $this->assertion = $renewed->assertion;

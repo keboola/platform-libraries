@@ -17,7 +17,21 @@ final class PodIdentity
 {
     private const SERVICE_ACCOUNT_SUBJECT_PREFIX = 'system:serviceaccount:';
 
+    /**
+     * A list separated by commas is the token of a pod when any of its values is.
+     */
     public static function isPodToken(#[SensitiveParameter] string $token): bool
+    {
+        foreach (explode(',', $token) as $value) {
+            if (self::isServiceAccountToken(trim($value))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function isServiceAccountToken(#[SensitiveParameter] string $token): bool
     {
         // The subject of an assertion may name a ServiceAccount too.
         if (AssertionTransport::isAssertion($token)) {

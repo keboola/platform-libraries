@@ -220,6 +220,58 @@ class PodTokenAuthenticationTest extends TestCase
         self::assertSame([], $this->getPaths());
     }
 
+    public static function provideListsWithAPodToken(): Generator
+    {
+        $modes = [
+            'switches off' => self::OFF,
+            'switches off, refusing pods' => self::OFF_REFUSING_PODS,
+            'full switch, refusing pods' => self::FULL_REFUSING_PODS,
+        ];
+        $lists = [
+            'two pod tokens' => 'Bearer %1$s,%1$s',
+            'a pod token after another token' => 'Bearer oauth-secret,%1$s',
+            'a pod token before another token' => 'Bearer %1$s,oauth-secret',
+            'a pod token after an assertion' => 'Bearer kbc_txn_head.body.sig,%1$s',
+            'a pod token in a list without a scheme' => 'oauth-secret,%1$s',
+        ];
+        foreach ($modes as $modeName => $mode) {
+            foreach ($lists as $listName => $list) {
+                yield "$listName, $modeName" => [$mode, $list];
+            }
+        }
+    }
+
+    #[DataProvider('provideListsWithAPodToken')]
+    public function testAListWithAPodTokenIsRefusedLikeThePodToken(string $mode, string $list): void
+    {
+        $request = $this->createRequest(StorageController::class, [
+            'Authorization' => sprintf($list, $this->podToken()),
+        ]);
+
+        $failure = $this->captureFailure($mode, $request);
+
+        self::assertSame(403, $failure->getCode());
+        self::assertSame(['errorCode' => 'auth.podIdentityRefused'], $this->getContext($failure));
+        self::assertSame([], $this->getPaths());
+    }
+
+    /**
+     * Repeated headers are joined with a space, which no credential may hold.
+     */
+    #[DataProvider('provideModes')]
+    public function testTwoPodTokensSeparatedBySpaceAreRefusedWithoutAnyCall(string $mode): void
+    {
+        $podToken = $this->podToken();
+        $request = $this->createRequest(StorageController::class, [
+            'Authorization' => sprintf('Bearer %s, %s', $podToken, $podToken),
+        ]);
+
+        $failure = $this->captureFailure($mode, $request);
+
+        self::assertSame(401, $failure->getCode());
+        self::assertSame([], $this->getPaths());
+    }
+
     public static function provideOtherCredentials(): Generator
     {
         yield 'Storage token' => [['X-StorageApi-Token' => '42-10-secret'], StorageController::class];

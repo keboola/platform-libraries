@@ -255,6 +255,80 @@ class PodTokenAuthenticationTest extends TestCase
         self::assertSame([], $this->getPaths());
     }
 
+    public static function provideListsSentToTheExchange(): Generator
+    {
+        $lists = [
+            'two pod tokens' => 'Bearer %1$s,%1$s',
+            'a pod token after another JWT' => 'Bearer user.jwt.sig,%1$s',
+            'a pod token before another JWT' => 'Bearer %1$s,user.jwt.sig',
+        ];
+        foreach (['pods only' => self::PODS, 'full switch' => self::FULL] as $modeName => $mode) {
+            foreach ($lists as $listName => $list) {
+                yield "$listName, $modeName" => [$mode, $list];
+            }
+        }
+    }
+
+    #[DataProvider('provideListsSentToTheExchange')]
+    public function testAListWithAPodTokenIsExchangedWholeAndWithoutAProject(string $mode, string $list): void
+    {
+        self::$connection->setScenario([
+            'exchangeFailsAfter' => 0,
+            'exchangeStatus' => 401,
+            'exchangeCode' => 'manage.invalidToken',
+        ]);
+        $authorization = sprintf($list, $this->podToken());
+        $request = $this->createRequest(StorageController::class, [
+            'Authorization' => $authorization,
+            'X-KBC-ProjectId' => '42',
+        ]);
+
+        $failure = $this->captureFailure($mode, $request);
+
+        self::assertSame(403, $failure->getCode());
+        self::assertSame(['errorCode' => 'auth.podIdentityRefused'], $this->getContext($failure));
+        self::assertSame([self::EXCHANGE], $this->getPaths());
+        $exchange = self::$connection->getRequests()[0];
+        self::assertSame($authorization, $exchange['headers']['x-subject-token']);
+        self::assertSame(['purpose' => 'vault'], json_decode($exchange['body'], true));
+    }
+
+    public static function provideListsRefusedBeforeTheExchange(): Generator
+    {
+        foreach (['pods only' => self::PODS, 'full switch' => self::FULL] as $modeName => $mode) {
+            // Taken as a received assertion, which needs the identity of its sender.
+            yield "a pod token after an assertion, $modeName" => [
+                $mode, 'Bearer kbc_txn_head.body.sig,%1$s', 401, null,
+            ];
+            // Without a scheme the value is a Storage token, which never names a pod.
+            yield "a pod token in a list without a scheme, $modeName" => [
+                $mode, 'user.jwt.sig,%1$s', 403, ['errorCode' => 'auth.podIdentityRefused'],
+            ];
+        }
+    }
+
+    /**
+     * @param ?array<mixed> $context
+     */
+    #[DataProvider('provideListsRefusedBeforeTheExchange')]
+    public function testAListWithAPodTokenIsRefusedBeforeTheExchange(
+        string $mode,
+        string $list,
+        int $code,
+        ?array $context,
+    ): void {
+        $request = $this->createRequest(StorageController::class, [
+            'Authorization' => sprintf($list, $this->podToken()),
+            'X-KBC-ProjectId' => '42',
+        ]);
+
+        $failure = $this->captureFailure($mode, $request);
+
+        self::assertSame($code, $failure->getCode());
+        self::assertSame($context, $this->getContext($failure));
+        self::assertSame([], $this->getPaths());
+    }
+
     /**
      * Repeated headers are joined with a space, which no credential may hold.
      */

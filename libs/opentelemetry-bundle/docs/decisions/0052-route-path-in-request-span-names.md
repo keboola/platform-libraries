@@ -24,9 +24,9 @@ request has another name and another `http.route` in the two languages.
   file keeps the paths by name and locale, taken from those defaults and not from the name of the route: a route that
   the application itself names `news.en` has nothing to do with the route `news`. A list of paths in an attribute
   also has a route `<name>`, which holds the first path only.
-- The paths by route name and locale are written to a file in the build directory when the container is built (a cache warmer),
-  and read from it once per process. Outside debug no request loads the routes or writes the file. In debug a request
-  writes it when it is missing or a route has changed.
+- The paths by route name and locale are written to a file in the build directory when the container is built (a cache
+  warmer), and read from it once per process. Outside debug no request loads the routes or writes the file. In debug a
+  request writes it when it is missing or a route has changed.
 - The listener leaves the attribute alone, and the name stays as contrib makes it, when the request has no recorded
   server span, the router does not know the route name, the application has no router, or outside debug the file is
   missing.

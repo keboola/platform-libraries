@@ -46,6 +46,9 @@ class RoutePathProcessTest extends TestCase
         yield 'localized route, en' => ['GET', '/en/article/7', 'GET /en/article/{id}', '/en/article/{id}'];
         yield 'localized route, cs' => ['GET', '/cs/clanek/7', 'GET /cs/clanek/{id}', '/cs/clanek/{id}'];
         yield 'second path of a list' => ['GET', '/documents/7', 'GET /documents/{id}', '/documents/{id}'];
+        yield 'first path of a list in an attribute' => ['GET', '/first/7', 'GET /first/{id}', '/first/{id}'];
+        yield 'second path of a list in an attribute' => ['GET', '/second/7', 'GET /second/{id}', '/second/{id}'];
+        yield 'locale without a route of its own' => ['GET', '/de/help', 'GET /{_locale}/help', '/{_locale}/help'];
         yield 'unknown URL' => ['GET', '/nothing/here/123', 'GET', null];
         yield 'method not allowed' => ['POST', '/apps/123', 'POST', null];
         yield 'controller that throws' => ['GET', '/failures/9', 'GET /failures/{id}', '/failures/{id}'];

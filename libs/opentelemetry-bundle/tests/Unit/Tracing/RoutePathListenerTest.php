@@ -11,6 +11,7 @@ use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Config\Resource\FileResource;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -72,6 +73,22 @@ class RoutePathListenerTest extends TestCase
 
         self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
         self::assertFileExists($this->workDir . '/keboola_open_telemetry_route_paths.php');
+    }
+
+    public function testReadsTheChangedRoutesInDebug(): void
+    {
+        $definition = $this->workDir . '/routes';
+        file_put_contents($definition, '');
+        $resource = new FileResource($definition);
+        (new RoutePathListener($this->router('/old/{appId}', $resource), $this->workDir, true))
+            ->warmUp($this->workDir);
+        touch($definition, time() + 10);
+        $event = $this->terminateEvent('app_show');
+
+        $router = $this->router('/apps/{appId}', $resource);
+        (new RoutePathListener($router, $this->workDir, true))->onTerminate($event);
+
+        self::assertSame('/apps/{appId}', $event->getRequest()->attributes->get('_route'));
     }
 
     public function testReadsThePathsOnceInAProcess(): void
@@ -162,10 +179,13 @@ class RoutePathListenerTest extends TestCase
         self::assertInstanceOf(RuntimeException::class, $log->records[0]['exception']);
     }
 
-    private function router(string $path): RouterInterface
+    private function router(string $path, ?FileResource $resource = null): RouterInterface
     {
         $routes = new RouteCollection();
         $routes->add('app_show', new Route($path));
+        if ($resource !== null) {
+            $routes->addResource($resource);
+        }
         $router = $this->createMock(RouterInterface::class);
         $router->expects(self::atMost(1))->method('getRouteCollection')->willReturn($routes);
 

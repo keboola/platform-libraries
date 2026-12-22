@@ -17,8 +17,11 @@ request has another name and another `http.route` in the two languages.
 - This is the one exception to rule 1 of record [0006](0006-span-ownership-and-naming.md): the package changes what
   contrib reads, and so the name of a contrib span. It still calls no `updateName()` on that span.
 - The path is the one of the route definition, as Symfony holds it: inline requirements and defaults are not part of
-  it, parameters of the container are resolved, and an optional parameter stays in it (`/blog/{page}`). A localized
-  route gives the path of the locale of the request.
+  it, parameters of the container are resolved, an optional parameter stays in it (`/blog/{page}`), and the listener
+  removes the `!` of an important placeholder.
+- A localized route and a list of paths in an attribute give the path that matched: the listener looks for
+  `<name>.<locale>` before `<name>`, as the URL generator of Symfony does. A route that the application itself names
+  `<name>.<locale>` would win over `<name>` for a request with that `_locale`.
 - The paths by route name are written to a file in the build directory when the container is built (a cache warmer),
   and read from it once per process. Outside debug no request loads the routes or writes the file. In debug a request
   writes it when it is missing or a route has changed.
@@ -27,7 +30,6 @@ request has another name and another `http.route` in the two languages.
   missing.
 - The warmer catches a failure to load the routes and logs a warning. It is not optional, so it runs at the first boot
   of any command, and telemetry must not stop one. Symfony's own router warmer is optional.
-- The path is the one Symfony holds, without the `!` of an important placeholder.
 
 ## Why
 
@@ -44,7 +46,7 @@ request has another name and another `http.route` in the two languages.
 | 300 | 3 ms | under 0.001 ms |
 | 900 | 12 ms | under 0.001 ms |
 
-  Without OPcache, reading the file of 900 routes costs about 0.3 ms.
+  Without OPcache, reading the file of 900 routes costs under 1 ms.
 
 - Tested with a listener that sets `_route`: the exported name follows on mod_php, PHP-FPM and RoadRunner 3.2.0.
   The three releases of contrib that the package allows, 1.7.1 to 1.7.3, read `_route` in the same place.

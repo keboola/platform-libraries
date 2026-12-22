@@ -59,9 +59,11 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
             self::logWarning('The paths of the routes cannot be read', ['exception' => $e]);
             return;
         }
-        // Symfony stores a localized route as "<name>.<locale>"
+        // Symfony stores a localized route as "<name>.<locale>". It goes first: a list of paths in an attribute also
+        // has a route "<name>", which holds the first path only
         $locale = $attributes->get('_locale');
-        $path = $this->paths[$route] ?? (is_scalar($locale) ? $this->paths[$route . '.' . $locale] ?? null : null);
+        $localized = is_scalar($locale) ? $this->paths[$route . '.' . $locale] ?? null : null;
+        $path = $localized ?? $this->paths[$route] ?? null;
         if ($path !== null) {
             $attributes->set('_route', $path);
         }

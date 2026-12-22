@@ -275,11 +275,15 @@ There is no admin id, e-mail or name of a person to record as the author. `keboo
 | `RunnerSyncApi\CanRunAction` | with a grant of the component | refused |
 | `RunnerSyncApi\CanResolveConfigVariables` | with grants of both components | the same |
 | `EditorService\CanModifySessions` | allowed | refused |
-| `Notification\CanModifySubscriptions`, `OAuth\CanCreateAuthorization` | allowed | refused |
-| `Scheduler\CanMigrateSchedules` | allowed | refused |
+| `Notification\CanModifySubscriptions`, `OAuth\CanCreateAuthorization` | see below | refused |
+| `Scheduler\CanMigrateSchedules` | see below | refused |
 | `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` (own project) | allowed | allowed |
 | `Scheduler\CanModifySchedules`, `Vault\CanModifyVariable`, `OAuth\CanModifyAuthorization` | refused | refused |
 | `SandboxesService\CanManageAppRepoCredentials`, `CustomRole\RefuseCustomRoleToken` | refused | refused |
+
+Without `protected-default-branch`, the answer of `CanModifySubscriptions`, `CanCreateAuthorization` and
+`CanMigrateSchedules` depends on the installed `keboola/permission-checker`: a version with the refusal reason
+`customRoleTokenWithoutRole` refuses an app account, one without it lets the account in.
 
 #### Bearer pass-on (opt-in second auth way)
 

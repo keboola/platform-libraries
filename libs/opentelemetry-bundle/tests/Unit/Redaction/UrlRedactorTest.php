@@ -87,6 +87,185 @@ class UrlRedactorTest extends TestCase
             '/cb?next=https%3A%2F%2Fu%3ASECRET-CANARY%40other.test%2FSECRET-CANARY&a=1',
             '/cb?next=https://other.test&a=1',
         ];
+        yield 'relative URL in an encoded value' => [
+            '/cb?rd=%2Fapp%3Ftoken%3DSECRET-CANARY&a=1',
+            '/cb?rd=/app?token=[redacted]&a=1',
+        ];
+        yield 'relative URL in a raw value' => [
+            '/cb?next=/x?token=SECRET-CANARY',
+            '/cb?next=/x?token=[redacted]',
+        ];
+        yield 'relative URL with a code' => [
+            '/cb?rd=%2Fapp%3Fcode%3DSECRET-CANARY',
+            '/cb?rd=/app?code=[redacted]',
+        ];
+        yield 'relative URL with a fragment' => [
+            '/cb?rd=%2Fapp%23access_token%3DSECRET-CANARY',
+            '/cb?rd=/app#access_token=[redacted]',
+        ];
+        yield 'value with a harmless query is kept as it is' => ['/cb?rd=%2Fapp%3Fa%3D1', '/cb?rd=%2Fapp%3Fa%3D1'];
+        yield 'ticketid is no secret' => ['/cb?ticketid=1', '/cb?ticketid=1'];
+        yield 'relative URL whose query holds an absolute URL' => [
+            '/cb?rd=%2Fapp%3Ftoken%3DSECRET-CANARY%26next%3Dhttps%3A%2F%2Fa.test',
+            '/cb?rd=/app?token=[redacted]&next=https://a.test',
+        ];
+        yield 'relative URL with an absolute URL in its path' => [
+            '/cb?rd=%2Fgo%2Fhttps%3A%2F%2Fu%3ASECRET-CANARY%40h.test%2Fx%3Fa%3D1',
+            '/cb?rd=/go/https://h.test',
+        ];
+        yield 'ampersand in the path' => ['/a&b?code=SECRET-CANARY', '/a&b?code=[redacted]'];
+        yield 'ampersand in the path, more pairs' => [
+            '/a&b=1?code=SECRET-CANARY&page=2',
+            '/a&b=1?code=[redacted]&page=2',
+        ];
+        yield 'ampersand in the path, fragment' => [
+            '/a&b#access_token=SECRET-CANARY',
+            '/a&b#access_token=[redacted]',
+        ];
+        yield 'ampersand in the path of an absolute URL' => [
+            'https://u:SECRET-CANARY@h.test/a&b?code=SECRET-CANARY',
+            'https://h.test/a&b?code=[redacted]',
+        ];
+        yield 'the path is not a query' => ['/a&token=SECRET-CANARY/x', '/a&token=SECRET-CANARY/x'];
+        yield 'only the secret pair of a relative URL changes' => [
+            '/cb?rd=%2Fapp%3Fpage%3D2%26token%3DSECRET-CANARY&a=1',
+            '/cb?rd=/app?page=2&token=[redacted]&a=1',
+        ];
+        yield 'question mark in a value stays as it is' => ['/cb?q=what%3F&a=1', '/cb?q=what%3F&a=1'];
+        yield 'query string in a value, a harmless pair stays' => [
+            '/cb?next=a%26page%3D2',
+            '/cb?next=a%26page%3D2',
+        ];
+        yield 'query string in a value, with a later question mark' => [
+            '/cb?filter=a%26token%3DSECRET-CANARY%26next%3D%2Fx%3Fy%3D1',
+            '/cb?filter=a&token=[redacted]&next=/x?y=1',
+        ];
+        yield 'query string in a value, with a later fragment' => [
+            '/cb?f=x%26token%3DSECRET-CANARY%23frag',
+            '/cb?f=x&token=[redacted]#frag',
+        ];
+        yield 'query string in a value, ending with a question mark' => [
+            'https://h.test/a?b=c%26token%3DSECRET-CANARY%3Fz',
+            'https://h.test/a?b=c&token=[redacted]',
+        ];
+        yield 'relative URL with a query string in its path, in a value' => [
+            '/cb?state=ok&rd=%2Fapp%26token%3DSECRET-CANARY%3Fpage%3D2',
+            '/cb?state=[redacted]&rd=/app&token=[redacted]',
+        ];
+        yield 'first pair of a query string in a value' => [
+            '/cb?q=state%3Dopen%26page%3D2',
+            '/cb?q=state=[redacted]&page=2',
+        ];
+        yield 'first pair of a query string in a value, with a later question mark' => [
+            '/cb?q=token%3DSECRET-CANARY%3Fx%3D1',
+            '/cb?q=token=[redacted]',
+        ];
+        yield 'URL with a query in a text value is cut to the host' => [
+            '/cb?msg=see%20https%3A%2F%2Fh.test%2Fdoc%3Fpage%3D2%20please',
+            '/cb?msg=see https://h.test please',
+        ];
+        yield 'every equals sign of a chain uses one level' => [
+            '/cb?a=b=c=d=e?token=SECRET-CANARY',
+            '/cb?a=b=c=d=e?token=SECRET-CANARY',
+        ];
+        yield 'query string in a value, a secret pair goes' => [
+            '/cb?next=a%26token%3DSECRET-CANARY&page=2',
+            '/cb?next=a&token=[redacted]&page=2',
+        ];
+        yield 'scheme in a later pair, raw' => [
+            '/cb?rd=/app?token=SECRET-CANARY;next=https://a.test',
+            '/cb?rd=/app?token=[redacted]',
+        ];
+        yield 'value that starts with a scheme is cut to the host' => [
+            '/cb?rd=https%3A%2F%2Fa.test%2Fapp%3Ftoken%3DSECRET-CANARY',
+            '/cb?rd=https://a.test',
+        ];
+        yield 'double encoded relative URL stays as it is' => [
+            '/cb?rd=%252Fapp%253Ftoken%253DSECRET-CANARY',
+            '/cb?rd=%252Fapp%253Ftoken%253DSECRET-CANARY',
+        ];
+        yield 'query string in a value' => [
+            '/cb?q=a%3D1%26state%3Dopen',
+            '/cb?q=a=1&state=[redacted]',
+        ];
+        yield 'three levels' => [
+            '/cb?a=/w?b=/x?c=/y?token=SECRET-CANARY',
+            '/cb?a=/w?b=/x?c=/y?token=[redacted]',
+        ];
+        yield 'space inside a nested absolute URL, encoded' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%2520folder%3Ftoken%3DSECRET-CANARY',
+            '/cb?rd=/app?next=https://a.test',
+        ];
+        yield 'JSON state in a URL of a relative URL' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fidp.test%2Fauth%3Fstate%3D'
+                . '%257B%2522csrf%2522%253A%2522TAIL%2522%257D',
+            '/cb?rd=/app?next=https://idp.test',
+        ];
+        yield 'space in a password in a URL of a relative URL' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fcb%3Fpassword%3Dmy%2520TAIL',
+            '/cb?rd=/app?next=https://a.test',
+        ];
+        yield 'space in the user info in a URL of a relative URL' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fu%3Amy%2520TAIL%40a.test%2Fcb',
+            '/cb?rd=/app?next=https://a.test',
+        ];
+        yield 'space inside a nested absolute URL, decoded' => [
+            '/cb?rd=%2Fapp%3Fnext%3Dhttps%3A%2F%2Fa.test%2Fteam%20folder%3Ftoken%3DSECRET-CANARY',
+            '/cb?rd=/app?next=https://a.test folder?token=[redacted]',
+        ];
+        yield 'question mark after a secret key' => [
+            '/cb?access_token?type=SECRET-CANARY',
+            '/cb?access_token?type=[redacted]',
+        ];
+        yield 'question mark after a secret key, later pair' => [
+            '/cb?a=1&access_token?type=SECRET-CANARY',
+            '/cb?a=1&access_token?type=[redacted]',
+        ];
+        yield 'question mark after a secret key, in a value' => [
+            '/cb?x=/y?access_token?type=SECRET-CANARY',
+            '/cb?x=/y?access_token?type=[redacted]',
+        ];
+        yield 'question mark at the end of a secret key' => ['/cb?password?=SECRET-CANARY', '/cb?password?=[redacted]'];
+        yield 'relative URL with a path that has a query in a value' => [
+            '/cb?/app?code=SECRET-CANARY&page=2',
+            '/cb?/app?code=[redacted]&page=2',
+        ];
+        yield 'relative URL with a harmless query, encoded' => [
+            '/cb?rd=%2Foauth%2Ftoken%3Fpage%3D2',
+            '/cb?rd=%2Foauth%2Ftoken%3Fpage%3D2',
+        ];
+        yield 'relative URL with a harmless query, raw' => ['/cb?rd=/token?page=2', '/cb?rd=/token?page=2'];
+        yield 'four levels stay as they are' => [
+            '/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET-CANARY',
+            '/cb?a=/w?b=/x?c=/y?d=/z?token=SECRET-CANARY',
+        ];
+        yield 'four encoded levels stay as they are' => [
+            '/cb?a=%2Fw%3Fb%3D%2Fx%3Fc%3D%2Fy%3Fd%3D%2Fz%3Ftoken%3DSECRET-CANARY',
+            '/cb?a=%2Fw%3Fb%3D%2Fx%3Fc%3D%2Fy%3Fd%3D%2Fz%3Ftoken%3DSECRET-CANARY',
+        ];
+    }
+
+    public function testRedactsAQueryStringInAValueWithALaterQuestionMark(): void
+    {
+        self::assertSame(
+            'filter=a&token=[redacted]&next=/x?y=1',
+            UrlRedactor::redactQuery('filter=a%26token%3DSECRET-CANARY%26next%3D%2Fx%3Fy%3D1'),
+        );
+    }
+
+    #[DataProvider('deepUrlProvider')]
+    public function testDeepNestingIsCheap(string $url): void
+    {
+        $start = hrtime(true);
+        UrlRedactor::redactRequestUrl($url);
+
+        self::assertLessThan(1.0, (hrtime(true) - $start) / 1e9);
+    }
+
+    public static function deepUrlProvider(): Generator
+    {
+        yield 'raw' => ['/cb' . str_repeat('?a=', 11000)];
+        yield 'encoded' => ['/cb?r=' . str_repeat('%3Fa%3D', 5000)];
     }
 
     #[DataProvider('requestUrlProvider')]
@@ -103,7 +282,8 @@ class UrlRedactorTest extends TestCase
             'code_verifier', 'state', 'key', 'apikey', 'api_key', 'api-key', 'x-api-key', 'otp', 'jwt', 'auth',
             'Authorization', 'userCode', 'device_code', 'filter%5Btoken%5D', '%74oken', 'access_key', 'accessKey',
             'private-key', 'encryption_key', 'AWSAccessKeyId', 'session', 'sessionid', 'session_id', 'sid',
-            'PHPSESSID', 'filter[session]',
+            'PHPSESSID', 'filter[session]', 'authcode', 'auth_code', 'ticket', 'assertion', 'client_assertion',
+            'samlresponse', 'SAMLResponse',
         ];
         foreach ($keys as $key) {
             yield $key => [$key];

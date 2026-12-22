@@ -21,13 +21,17 @@ class UrlRedactor
 
     private const TRAILING_PUNCTUATION_PATTERN = '~[\'")\\]},.;:!]*+$~D';
 
+    /** Levels of relative URLs inside values that are looked into; each level costs one more pass over the URL. */
+    private const MAX_NESTED_URL_DEPTH = 3;
+
     private const SECRET_KEY_FRAGMENTS = [
         'passw', 'secret', 'token', 'authorization', 'signature', 'verifier', 'credential', 'apikey',
+        'assertion', 'samlresponse',
     ];
 
     /** Compared after lower casing and removing `-` and `_`. */
     private const SECRET_KEYS = [
-        'auth', 'code', 'devicecode', 'jwt', 'otp', 'pass', 'pwd', 'sig', 'state', 'usercode',
+        'auth', 'authcode', 'code', 'devicecode', 'jwt', 'otp', 'pass', 'pwd', 'sig', 'state', 'ticket', 'usercode',
     ];
 
     /**
@@ -68,21 +72,58 @@ class UrlRedactor
         if ($url === null) {
             return Placeholder::VALUE;
         }
+        $start = strcspn($url, '?#');
+        if ($start === strlen($url)) {
+            return $url;
+        }
 
+        return substr($url, 0, $start) . self::redactPairs(substr($url, $start), self::MAX_NESTED_URL_DEPTH);
+    }
+
+    private static function redactPairs(string $text, int $depth): string
+    {
         return preg_replace_callback(
             '~([?&#])([^=&#]*+)=([^&#]*+)~',
-            static function (array $match): string {
-                $value = $match[3];
-                if (self::isSecretKey($match[2])) {
-                    $value = Placeholder::VALUE;
-                } elseif (str_contains(rawurldecode($value), '://')) {
-                    $value = self::redactInText(rawurldecode($value));
-                }
+            static function (array $match) use ($depth): string {
+                $value = self::isSecretKey($match[2])
+                    ? Placeholder::VALUE
+                    : self::redactValue($match[3], $depth);
 
                 return $match[1] . $match[2] . '=' . $value;
             },
-            $url,
+            $text,
         ) ?? Placeholder::VALUE;
+    }
+
+    /**
+     * A value with `?`, `#` or `&` is a query string, with or without a path before it; a value with `://` is a text.
+     * A value that starts with a scheme is a text, and is cut to its host before it is decoded: after the decoding, a
+     * space or a quote in a secret would end the cut and leave the rest of the secret.
+     */
+    private static function redactValue(string $value, int $depth): string
+    {
+        if (preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $value) === 1) {
+            $value = self::redactInText($value);
+        }
+
+        $decoded = rawurldecode($value);
+        $hasScheme = str_contains($decoded, '://');
+        $startsWithScheme = preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://~', $decoded) === 1;
+        if ($depth > 0 && strpbrk($decoded, '?#&') !== false && !$startsWithScheme) {
+            $prefix = str_starts_with($decoded, '/') ? '' : '?';
+            $nested = substr(self::redactPairs($prefix . $decoded, $depth - 1), strlen($prefix));
+            if ($hasScheme) {
+                return self::redactInText($nested);
+            }
+
+            return $nested !== $decoded ? $nested : $value;
+        }
+        if (!$hasScheme) {
+            return $value;
+        }
+        $text = self::redactInText($decoded);
+
+        return $depth > 0 ? self::redactPairs($text, $depth - 1) : $text;
     }
 
     public static function redactQuery(string $query): string
@@ -137,7 +178,7 @@ class UrlRedactor
     {
         $key = str_replace(['-', '_'], '', strtolower(rawurldecode($key)));
         // PHP array syntax: filter[token]
-        $segments = preg_split('~[\\[\\]]~', $key, -1, PREG_SPLIT_NO_EMPTY);
+        $segments = preg_split('~[\\[\\]?]+~', $key, -1, PREG_SPLIT_NO_EMPTY);
         if ($segments === false) {
             return true;
         }

@@ -53,7 +53,7 @@ new Client(
     int $connectTimeout = 10,
     int $requestTimeout = 120,
     string $userAgent = 'Keboola Query API PHP Client',
-    null|Closure|GuzzleHttp\HandlerStack $requestHandler = null, // inject a mock handler in tests
+    null|Closure|GuzzleHttp\HandlerStack $requestHandler = null, // inject a mock handler in tests; a stack is copied
 );
 ```
 

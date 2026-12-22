@@ -20,6 +20,10 @@ class CanCreateAuthorization implements PermissionCheckInterface
 
     public function checkPermissions(StorageApiToken $token): void
     {
+        if ($token->isCustomRoleTokenWithoutRole()) {
+            throw PermissionDeniedException::customRoleTokenWithoutRole('create authorization');
+        }
+
         if ($token->hasFeature(Feature::PROTECTED_DEFAULT_BRANCH)) {
             $isRoleAllowed = match ($token->getRole()) {
                 Role::PRODUCTION_MANAGER => $this->branchType === null || $this->branchType === BranchType::DEFAULT,

@@ -30,6 +30,25 @@ yet honour the narrower reach of such a token runs `Keboola\PermissionChecker\Ch
 first. It throws `PermissionDeniedException::customRoleTokenNotSupported()` (HTTP 403) whose `getReason()` is
 `customRoleTokenNotSupported`, so every service answers the same way. Other tokens pass unchanged.
 
+## An identity of custom roles only in the checks
+A token with `isCustomRoleToken` and no role, of a person with custom roles only or of a data app, is refused by
+these checks in every project:
+
+- `Scheduler\CanMigrateSchedules`
+- `Notification\CanModifySubscriptions`
+- `OAuth\CanCreateAuthorization`
+
+The `PermissionDeniedException` has `getReason()` `customRoleTokenWithoutRole`. A token without a role which is not
+marked, such as the one of an automated migration, passes as before.
+
+`EditorService\CanModifySessions` differs: it lets such an identity in, unless the project has
+`protected-default-branch`. The SQL editor serves people with custom roles only, on sessions of their own, and the
+editor service is the only user of this check. That service tells the person's sessions from the others itself.
+
+The other checks decide such an identity by what its custom roles grant (`CanRunJob`, `CanRunAction`,
+`CanResolveConfigVariables`: the components), by its permissions, or read no role at all (`CanViewSchedules`,
+`CanManageApp`).
+
 ## Development
 Prerequisites:
 * installed `docker` to run & develop the library

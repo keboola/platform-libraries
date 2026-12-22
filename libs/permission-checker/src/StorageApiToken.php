@@ -103,4 +103,12 @@ class StorageApiToken
     {
         return $this->isCustomRoleToken;
     }
+
+    /**
+     * An identity whose rights come from custom roles only, a person or a data app: no role says what it may do.
+     */
+    public function isCustomRoleTokenWithoutRole(): bool
+    {
+        return $this->isCustomRoleToken && $this->getRole() === Role::NONE;
+    }
 }

@@ -419,9 +419,7 @@ class AssertionAuthenticationTest extends TestCase
             self::assertSame($expected, $exception->getCode());
             // A previous exception of the HTTP client would hold the request with its credentials.
             self::assertNull($exception->getPrevious());
-            self::assertSame($paths, array_values(array_unique(
-                array_column(self::$connection->getRequests(), 'path'),
-            )));
+            self::assertSame($paths, array_column(self::$connection->getRequests(), 'path'));
         }
     }
 

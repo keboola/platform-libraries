@@ -51,7 +51,8 @@ class UrlRedactor
     }
 
     /**
-     * The URL of a request: the path stays; user info, also of a URL inside it, and secret query values go.
+     * The URL of a request: the path stays; user info, also of a URL inside it, and secret query values go. An
+     * absolute URL without a valid host is replaced.
      */
     public static function redactRequestUrl(string $url): string
     {
@@ -65,7 +66,16 @@ class UrlRedactor
         }
 
         // after the pairs: before them it takes the name of a secret key along, as in `?https://password=pa@ss`
-        return preg_replace('~(://)[^/?#&]*@~', '$1', $url) ?? Placeholder::VALUE;
+        $url = preg_replace('~(://)[^/?#&]*@~', '$1', $url) ?? Placeholder::VALUE;
+
+        // A raw `/`, `?` or `#` in a password leaves its start where the host belongs. `!== ''` and not `=== null`:
+        // parseHost() lets punctuation follow a host, and that would pass `user:` of `user:/rest@host`.
+        preg_match('~^[A-Za-z][A-Za-z0-9+.-]*+://([^/?#]*+)~', $url, $match);
+        if (isset($match[1]) && (self::parseHost($match[1])[1] ?? null) !== '') {
+            return Placeholder::VALUE;
+        }
+
+        return $url;
     }
 
     private static function redactPairs(string $text, int $depth): string

@@ -13,13 +13,14 @@ The area `url` treats the URL attributes of `CLIENT` spans as those of `SERVER`,
 | What | Rule |
 |---|---|
 | `url.full`, `http.url`, `url.original`, `url.query`, `http.target` | the path stays; user info is removed, also of a URL inside the URL; values of secret query keys are replaced; a URL inside a value is reduced |
+| an absolute URL in these whose host, with its optional port, is not valid | the whole value is replaced |
 | `url.fragment` | removed |
 | `url.path` | a text like any other: it stays |
 
 This replaces the URL rules of `CLIENT` spans of record 0027, and their part of the area `url` of record
-[0035](0035-redaction-areas.md). The two new rules, for the user info of a URL inside the URL and for `url.fragment`,
-apply to all four kinds. URLs in texts, the error rules of client spans and the database rules stay, and so do
-`PRODUCER` spans.
+[0035](0035-redaction-areas.md). The three new rules, for the user info of a URL inside the URL, for a URL without a
+valid host and for `url.fragment`, apply to all four kinds. URLs in texts, the error rules of client spans and the
+database rules stay, and so do `PRODUCER` spans.
 
 `KBC_OTEL_REDACTION` can turn the area `url` off (record 0035). By default every area is on.
 
@@ -27,22 +28,28 @@ apply to all four kinds. URLs in texts, the error rules of client spans and the 
 
 - The instrumentations of the package that make HTTP client spans record these URLs, on `CLIENT` spans: auto-guzzle
   1.5.1 sets `url.full`, with user info, query and fragment, and `url.path`; the HttpClient instrumentation of
-  auto-symfony 1.7.3 sets `url.full`, with the user info replaced. Composer blocks auto-curl and auto-psr18 (records
-  [0008](0008-block-auto-curl.md) and [0009](0009-block-auto-psr18.md)).
-- The user info of an inner URL is removed after the secret query values: before them it would take the name of a
-  secret key with it, and `?https://password=pa@ss` would show `ss`. The rule stops at `&`, so the pair in
+  auto-symfony 1.7.3 sets `url.full`, with the user info of a valid URL replaced. Composer blocks auto-curl and
+  auto-psr18 (records [0008](0008-block-auto-curl.md) and [0009](0009-block-auto-psr18.md)).
+- A password with a raw `/`, `?` or `#` is a mistake that happens in a configuration. The HttpClient instrumentation
+  records the URL before Symfony refuses it, so the call fails and the span, with the password, is still exported.
+  Without the user info, the start of the password then stands where the host belongs, and a host check finds it.
+- The user info of an inner URL is removed after the secret query values: before them it would take the name of a secret
+  key with it, and `?https://password=pa@ss` would show `ss`. The rule stops at `&`, so the pair in
   `?next=https://a.test&email=a@b.cz` stays.
-- HTTP does not send a fragment to a server, and no instrumentation of the package sets `url.fragment`, so removing
-  the attribute loses nothing. A fragment inside `url.full` stays, with its secret values replaced.
+- HTTP does not send a fragment to a server, and no instrumentation of the package sets `url.fragment`, so removing the
+  attribute loses nothing. A fragment inside `url.full` stays, with its secret values replaced.
 
 Now exported for an outgoing call, as it already was for a received request:
 
 - a secret in the path, such as that of a webhook URL or a bot token;
 - a query value under a key that record 0027 does not list, such as `passphrase`, or `upload_id` of a resumable
   upload. `upload_id` gets no rule by its name, as it is a harmless value in other APIs;
+- a pair after a semicolon (`?a=1;token=…`) and a secret inside a JSON value (`?json={"token":"…"}`);
 - the user info of a URL without a scheme (`user:password@host`, `//user:password@host`), of a percent encoded URL
-  that is no query value, or one encoded twice;
-- a password with a raw `/`, `?` or `#`, and in a URL inside the URL also with `&`;
+  that is no query value, or one encoded twice. Record 0027 replaced a URL without a scheme on `CLIENT` spans;
+- a password with a raw `/`, `?` or `#` where what stands before that character reads as a host and port
+  (`user:12/…@host`), and such a character in the user name;
+- a password with a raw `/`, `?`, `#` or `&` in a URL inside the URL;
 - the start of the password in a hand-typed `?https://x-access-token:…==@host/path`.
 
 Costs:

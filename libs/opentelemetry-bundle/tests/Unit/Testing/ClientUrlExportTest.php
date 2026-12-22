@@ -20,29 +20,21 @@ class ClientUrlExportTest extends SeededCanaryTestCase
         $url = str_replace('http://', 'http://user:' . $password . '@', $target->url())
             . '/apps/123?page=2&sig=' . $signature . '#top';
 
+        $badUrl = 'https://user:' . $this->canary('unencoded password') . '/x@host.invalid/apps';
+
         $run = $this->runPhp(
             [dirname(__DIR__, 2) . '/Support/app/client-url.php'],
-            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'TEST_URL' => $url],
+            ['OTEL_PHP_AUTOLOAD_ENABLED' => 'true', 'TEST_URL' => $url, 'BAD_URL' => $badUrl],
         );
 
         self::assertSame(0, $run->exitCode, $run->errorOutput);
-        $attributes = [];
-        foreach ($this->exportedTraces() as $request) {
-            foreach ($request->getResourceSpans() as $resourceSpans) {
-                foreach ($resourceSpans->getScopeSpans() as $scopeSpans) {
-                    foreach ($scopeSpans->getSpans() as $span) {
-                        foreach ($span->getAttributes() as $attribute) {
-                            $attributes[$span->getName()][$attribute->getKey()]
-                                = $attribute->getValue()?->getStringValue();
-                        }
-                    }
-                }
-            }
-        }
+        $spans = array_merge(...array_map(Collector::decode(...), $this->exportedTraces()));
+        $attributes = array_column($spans, 'attributes', 'name');
         $expected = $target->url() . '/apps/123?page=2&sig=[redacted]#top';
         self::assertSame($expected, $attributes['GET']['url.full'] ?? null);
         self::assertSame($expected, $attributes['POST']['url.full'] ?? null);
         self::assertSame('/apps/123', $attributes['GET']['url.path'] ?? null);
+        self::assertSame('[redacted]', $attributes['PUT']['url.full'] ?? null);
         $this->assertNoCanaryExported();
     }
 }

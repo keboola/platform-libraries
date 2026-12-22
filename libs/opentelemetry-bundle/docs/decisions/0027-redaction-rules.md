@@ -36,11 +36,11 @@ there, not all of them.
 ### URLs and HTTP
 
 Record [0053](0053-client-spans-keep-the-url-path.md) replaces the URL rules that this record had for CLIENT spans, and
-adds the rules for `url.fragment` and for the user info of a URL inside the URL.
+adds the rules for `url.fragment`, for the user info of a URL inside the URL and for a URL without a valid host.
 
 | Where | What | Rule |
 |---|---|---|
-| CLIENT, SERVER, INTERNAL and CONSUMER spans | `url.full`, `url.query`, `http.url`, `url.original`, `http.target` | the path stays; user info is removed, also of a URL inside the URL; values of secret query keys are replaced; a URL inside a value is reduced |
+| CLIENT, SERVER, INTERNAL and CONSUMER spans | `url.full`, `url.query`, `http.url`, `url.original`, `http.target` | the path stays; user info is removed, also of a URL inside the URL; values of secret query keys are replaced; a URL inside a value is reduced; an absolute URL without a valid host is replaced |
 | CLIENT, SERVER, INTERNAL and CONSUMER spans | `url.fragment` | removed |
 | CLIENT spans, except database ones | `exception.message`, status description | replaced by `[redacted]`; `exception.type` stays |
 | CLIENT spans, except database ones | `exception.stacktrace` | class names and frames stay, every message is removed |
@@ -169,7 +169,10 @@ Costs:
   string that ends in a backslash is read as going on, and a later literal can stay. With `ANSI_QUOTES`, double
   quoted names are replaced, which loses detail but no secret.
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.
-- Secrets in the path of a request that the service received, and under query keys not listed above.
+- Secrets in the path of a received request or an outgoing call, and under query keys not listed above, also in a pair
+  after a semicolon (`?a=1;token=…`) and inside a JSON value (`?json={"token":"…"}`).
+- The user info of a URL attribute without a scheme (`user:password@host`), and a password with a raw `/`, `?` or `#`
+  that the host check of record [0053](0053-client-spans-keep-the-url-path.md) does not see.
 - Secrets in a query string that is nested in query values more than three levels deep, or encoded more than once.
 - Attribute keys, instrumentation scope attributes, and secrets other than tokens in other resource attributes.
 - Classic and Manage tokens in the resource keys that hold the name of a build or of a place, which record

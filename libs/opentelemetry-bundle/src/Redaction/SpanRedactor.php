@@ -52,11 +52,7 @@ class SpanRedactor
                 $span->getInstrumentationScope()->getName() === self::PDO_SCOPE
                 || $span->getAttributes()->has('db.system.name')
             ),
-            in_array(
-                $kind,
-                [SpanKind::KIND_CLIENT, SpanKind::KIND_SERVER, SpanKind::KIND_INTERNAL, SpanKind::KIND_CONSUMER],
-                true,
-            ),
+            $kind !== SpanKind::KIND_PRODUCER,
             is_string($system) ? $system : null,
             $areas,
         );

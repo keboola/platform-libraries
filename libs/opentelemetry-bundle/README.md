@@ -971,10 +971,11 @@ Both are read once, when Composer loads the package, so they work in every run m
 
 [Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: the URL of a received request and of an
 outgoing call keeps its path ([record 0053](docs/decisions/0053-client-spans-keep-the-url-path.md)), a URL in a text is
-reduced to its scheme, host and port, SQL literals and the values that databases repeat in errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
-and Keboola tokens are replaced: prefixed tokens (`kbc_…`), classic Storage API tokens (digits, a dash, digits, a
-dash, 40 letters or digits) and Manage API tokens (digits, a dash, 40 letters or digits). Tokens and URLs in the
-trace state that a caller sends are redacted in the export.
+reduced to its scheme, host and port, SQL literals and the values that databases repeat in errors are removed, spans of
+outgoing HTTP calls keep no exception messages, and secret headers, secret query values and Keboola tokens are
+replaced: prefixed tokens (`kbc_…`), classic Storage API tokens (digits, a dash, digits, a dash, 40 letters or digits)
+and Manage API tokens (digits, a dash, 40 letters or digits). Tokens and URLs in the trace state that a caller sends are
+redacted in the export.
 
 `KBC_OTEL_REDACTION` chooses the areas of the rules that apply
 ([record 0035](docs/decisions/0035-redaction-areas.md)). A deployment that masks some secrets in its collector can
@@ -988,7 +989,7 @@ turn those areas off and keep the others:
 
 | Area | What it redacts |
 |---|---|
-| `url` | URLs: the URL of a received request and of an outgoing call loses its user info, also of a URL inside it, its secret query values and the attribute `url.fragment`; any URL in a text, also in the trace state, is reduced to scheme, host and port |
+| `url` | URLs: the URL of a received request and of an outgoing call loses its user info, also of a URL inside it, its secret query values and the attribute `url.fragment`, and is replaced as a whole when its host is not valid; any URL in a text, also in the trace state, is reduced to scheme, host and port |
 | `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
 | `header` | secret request and response headers |
 | `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |

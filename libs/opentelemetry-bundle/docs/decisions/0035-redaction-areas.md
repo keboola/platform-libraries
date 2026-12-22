@@ -19,7 +19,7 @@ Each rule of record 0027 belongs to exactly one area:
 
 | Area | Rules of record 0027 |
 |---|---|
-| `url` | CLIENT, SERVER, INTERNAL and CONSUMER spans: the URL without user info and secret query values, and no `url.fragment` (record [0053](0053-client-spans-keep-the-url-path.md)). Any URL in a text. URLs in the values of trace state members |
+| `url` | CLIENT, SERVER, INTERNAL and CONSUMER spans: the URL without user info and secret query values, an absolute URL without a valid host replaced, and no `url.fragment` (record [0053](0053-client-spans-keep-the-url-path.md)). Any URL in a text. URLs in the values of trace state members |
 | `error` | CLIENT spans that are not database spans: `exception.message` and the status description replaced by `[redacted]`, and every message removed from `exception.stacktrace` |
 | `header` | the secret `http.request.header.*` and `http.response.header.*` attributes |
 | `sql` | `db.query.parameter.*`; the literals and comments of `db.query.text` and `db.statement`, with the limit of 32768 bytes and the statement with a backslash; the database echoes in the status description and the exception texts (`near '…'`, `Duplicate entry`, `Incorrect … value`, `Truncated incorrect … value`, `Key (…)=(…)`, `, query was: `, `with params `); the other quoted texts of database spans |

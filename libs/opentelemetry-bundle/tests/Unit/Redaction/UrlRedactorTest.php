@@ -294,8 +294,28 @@ class UrlRedactorTest extends TestCase
         ];
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function hostProvider(): iterable
+    {
+        yield 'a raw slash in a password' => ['https://user:pa/SECRET-CANARY@h.test/p', '[redacted]'];
+        yield 'a raw question mark in a password' => ['https://user:pa?SECRET-CANARY@h.test/p', '[redacted]'];
+        yield 'a raw hash in a password' => ['https://user:pa#SECRET-CANARY@h.test/p', '[redacted]'];
+        yield 'a password that starts with a slash' => ['https://user:/SECRET-CANARY@h.test/p', '[redacted]'];
+        $valid = [
+            'http://my_service_1:8080/a', 'http://[::1]:8080/a', 'http://10.0.0.1/a', 'HTTPS://H.Test/a',
+            'https://háčky.test/a', 'https://h.test:443', 'https://h.test', 'https://h.test?page=2',
+            'file:///var/run/a', '/relative/a?page=2', 'relative/a',
+        ];
+        foreach ($valid as $url) {
+            yield $url => [$url, $url];
+        }
+    }
+
     #[DataProvider('requestUrlProvider')]
     #[DataProvider('innerUserInfoProvider')]
+    #[DataProvider('hostProvider')]
     public function testRedactsARequestUrl(string $url, string $expected): void
     {
         self::assertSame($expected, UrlRedactor::redactRequestUrl($url));

@@ -30,9 +30,9 @@ database rules stay, and so do `PRODUCER` spans.
   1.5.1 sets `url.full`, with user info, query and fragment, and `url.path`; the HttpClient instrumentation of
   auto-symfony 1.7.3 sets `url.full`, with the user info of a valid URL replaced. Composer blocks auto-curl and
   auto-psr18 (records [0008](0008-block-auto-curl.md) and [0009](0009-block-auto-psr18.md)).
-- A password with a raw `/`, `?` or `#` is a mistake that happens in a configuration. The HttpClient instrumentation
-  records the URL before Symfony refuses it, so the call fails and the span, with the password, is still exported.
-  Without the user info, the start of the password then stands where the host belongs, and a host check finds it.
+- The HttpClient instrumentation records a URL before Symfony refuses it, so a URL with a raw `/`, `?` or `#` in its
+  password can be exported as it was written. The start of the password then stands where the host belongs, and a host
+  check finds it.
 - The user info of an inner URL is removed after the secret query values: before them it would take the name of a secret
   key with it, and `?https://password=pa@ss` would show `ss`. The rule stops at `&`, so the pair in
   `?next=https://a.test&email=a@b.cz` stays.
@@ -47,9 +47,9 @@ Now exported for an outgoing call, as it already was for a received request:
 - a pair after a semicolon (`?a=1;token=…`) and a secret inside a JSON value (`?json={"token":"…"}`);
 - the user info of a URL without a scheme (`user:password@host`, `//user:password@host`), of a percent encoded URL
   that is no query value, or one encoded twice. Record 0027 replaced a URL without a scheme on `CLIENT` spans;
-- a password with a raw `/`, `?` or `#` where what stands before that character reads as a host and port
-  (`user:12/…@host`), and such a character in the user name;
-- a password with a raw `/`, `?`, `#` or `&` in a URL inside the URL;
+- a password that is not percent encoded and breaks the URL: the client can read it as a path or a query, and it is
+  then exported. Guzzle turns `https://user:/password@host` into `https://user/password@host` before the
+  instrumentation sees it, so the host check does not help, and record 0027 hid this on `CLIENT` spans;
 - the start of the password in a hand-typed `?https://x-access-token:…==@host/path`.
 
 Costs:
@@ -65,6 +65,9 @@ Costs:
 - **Turning the area `url` off:** it also exports user info and secret query values.
 - **Keeping `url.fragment` and redacting it:** a URL in it needs a rule of its own, for a value that no server gets.
 - **A rule for `upload_id`:** see above.
+- **Cutting every URL with a raw `@` to its origin:** it catches a password that a client has read as a path, but it
+  also cuts the path of good URLs, such as `/users/a@b.cz`. The case needs a password that is not percent encoded in a
+  call between the services of a platform.
 
 ## Date
 

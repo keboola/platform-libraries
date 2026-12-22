@@ -171,8 +171,9 @@ Costs:
 - Relative and percent encoded URLs in a text, and a URL with white space in its user info.
 - Secrets in the path of a received request or an outgoing call, and under query keys not listed above, also in a pair
   after a semicolon (`?a=1;token=…`) and inside a JSON value (`?json={"token":"…"}`).
-- The user info of a URL attribute without a scheme (`user:password@host`), and a password with a raw `/`, `?` or `#`
-  that the host check of record [0053](0053-client-spans-keep-the-url-path.md) does not see.
+- The user info of a URL attribute without a scheme (`user:password@host`).
+- A password that is not percent encoded breaks the URL. The client can then read it as a path or a query, as Guzzle
+  does, and it is exported (record [0053](0053-client-spans-keep-the-url-path.md)).
 - Secrets in a query string that is nested in query values more than three levels deep, or encoded more than once.
 - Attribute keys, instrumentation scope attributes, and secrets other than tokens in other resource attributes.
 - Classic and Manage tokens in the resource keys that hold the name of a build or of a place, which record

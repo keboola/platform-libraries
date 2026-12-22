@@ -233,7 +233,17 @@ class AssertionAuthenticationTest extends TestCase
         );
 
         self::assertSame(401, $exception->getCode());
-        self::assertStringNotContainsString('secret', (string) $exception);
+        self::assertStringNotContainsString('secret', $exception->getMessage());
+        self::assertNull($exception->getPrevious());
+        // The whole trace is not searched: its frames of the test hold the credential as an argument.
+        foreach ($exception->getTrace() as $frame) {
+            if (!str_starts_with($frame['class'] ?? '', 'Keboola\\ApiBundle\\Security\\')) {
+                continue;
+            }
+            foreach (array_filter($frame['args'] ?? [], is_string(...)) as $argument) {
+                self::assertStringNotContainsString('secret', $argument, $frame['function']);
+            }
+        }
         self::assertSame([], self::$connection->getRequests());
     }
 

@@ -91,9 +91,19 @@ class AssertionGuardsTest extends TestCase
         $this->createExchanger(self::$connection->url)->exchange(42, 'kbc_pat_secret', 'vault', null);
     }
 
-    public function testRefusedExchangeIsLoggedWithItsStatusOnly(): void
+    public static function provideLoggedRefusals(): Generator
     {
-        self::$connection->setScenario(['exchangeFailsAfter' => 0, 'exchangeStatus' => 404]);
+        yield 'bad request' => ['status' => 400, 'level' => 'info'];
+        yield 'invalid credential' => ['status' => 401, 'level' => 'info'];
+        yield 'forbidden' => ['status' => 403, 'level' => 'info'];
+        yield 'not found' => ['status' => 404, 'level' => 'warning'];
+        yield 'rate limited' => ['status' => 429, 'level' => 'warning'];
+    }
+
+    #[DataProvider('provideLoggedRefusals')]
+    public function testRefusedExchangeIsLoggedWithItsStatusOnly(int $status, string $level): void
+    {
+        self::$connection->setScenario(['exchangeFailsAfter' => 0, 'exchangeStatus' => $status]);
         $logger = new class extends AbstractLogger {
             /** @var list<array{mixed, string, array<mixed>}> */
             public array $records = [];
@@ -113,7 +123,7 @@ class AssertionGuardsTest extends TestCase
         } catch (AssertionExchangeException) {
         }
 
-        self::assertSame([['warning', 'Assertion exchange was refused.', ['status' => 404]]], $logger->records);
+        self::assertSame([[$level, 'Assertion exchange was refused.', ['status' => $status]]], $logger->records);
     }
 
     public function testFailedCallLeavesNoRequestInTheException(): void

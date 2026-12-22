@@ -11,6 +11,7 @@ use GuzzleHttp\Psr7\Request;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Retry\BackOff\ExponentialBackOffPolicy;
 use Retry\Policy\CallableRetryPolicy;
 use Retry\RetryProxy;
@@ -25,6 +26,7 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
 {
     private const PATH = '/manage/internal/auth-bridge/assertions/exchange';
     private const RETRY_INITIAL_INTERVAL_MS = 1000;
+    private const CALLER_REFUSAL_STATUSES = [400, 401, 403];
 
     public function __construct(
         private readonly string $connectionUrl,
@@ -49,7 +51,12 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
             );
         } catch (AssertionExchangeException $e) {
             // Status only: the headers hold credentials and the body may echo them.
-            $this->logger->warning('Assertion exchange was refused.', ['status' => $e->status]);
+            // A caller with a bad credential gets 400, 401 or 403, which needs no operator.
+            $this->logger->log(
+                in_array($e->status, self::CALLER_REFUSAL_STATUSES, true) ? LogLevel::INFO : LogLevel::WARNING,
+                'Assertion exchange was refused.',
+                ['status' => $e->status],
+            );
             throw $e;
         } catch (GuzzleException | RuntimeException $e) {
             // Connection failure or an unreadable ServiceAccount token file.

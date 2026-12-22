@@ -1,5 +1,9 @@
 # Storage API Token Exchange (Connection programmatic tokens)
 
+With `keboola_api.assertion_enabled` on, the exchange described here does not happen: every credential is
+exchanged for an assertion instead. See
+[Assertions](../README.md#assertions-exchange-the-credential-once).
+
 ## Summary
 
 This feature lets a Keboola API application (any service using `api-bundle`) accept the new

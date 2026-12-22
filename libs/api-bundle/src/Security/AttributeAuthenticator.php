@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Security;
 
 use Keboola\ApiBundle\Attribute\AuthAttributeInterface;
+use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualHttpException;
 use Keboola\ApiBundle\Exception\RetryAfterAwareExceptionInterface;
+use Keboola\ApiBundle\Security\StorageApiToken\RequestToken;
 use Keboola\ApiBundle\Util\ControllerReflector;
 use Keboola\CommonExceptions\ExceptionWithContextInterface;
 use Keboola\ErrorControl\ErrorResponse;
@@ -28,6 +30,7 @@ class AttributeAuthenticator extends AbstractAuthenticator
     public function __construct(
         private readonly ControllerReflector $controllerReflector,
         private readonly ContainerInterface $authenticators,
+        private readonly bool $assertionEnabled = false,
     ) {
     }
 
@@ -39,6 +42,9 @@ class AttributeAuthenticator extends AbstractAuthenticator
     public function authenticate(Request $request): SelfValidatingPassport
     {
         $authAttributes = $this->getControllerAuthAttributes($request);
+        if ($this->assertionEnabled) {
+            $authAttributes = $this->restrictToCallerCredential($request, $authAttributes);
+        }
 
         foreach ($authAttributes as $authAttribute) {
             $authenticator = $this->authenticators->get($authAttribute->getName());
@@ -111,6 +117,29 @@ class AttributeAuthenticator extends AbstractAuthenticator
         }
 
         return $response;
+    }
+
+    /**
+     * A request with the credential or the assertion of a caller is decided by that alone. Where
+     * a route also accepts the application identity, a refused caller must not get through as the
+     * service that sent the request, and neither may the order of the attributes decide that.
+     *
+     * @param list<ReflectionAttribute<AuthAttributeInterface>> $authAttributes
+     * @return list<ReflectionAttribute<AuthAttributeInterface>>
+     */
+    private function restrictToCallerCredential(Request $request, array $authAttributes): array
+    {
+        if (RequestToken::tryFromRequest($request) === null) {
+            return $authAttributes;
+        }
+
+        $storageAttributes = array_values(array_filter(
+            $authAttributes,
+            static fn(ReflectionAttribute $attribute): bool
+                => is_a($attribute->getName(), StorageApiTokenAuth::class, true),
+        ));
+
+        return $storageAttributes === [] ? $authAttributes : $storageAttributes;
     }
 
     private static function outranksMissingCredential(AuthenticationException $error): bool

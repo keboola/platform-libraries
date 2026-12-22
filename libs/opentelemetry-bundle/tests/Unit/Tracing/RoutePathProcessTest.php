@@ -155,8 +155,21 @@ class RoutePathProcessTest extends TestCase
             ['display_errors=stderr'],
         );
 
-        /** @var array{name: string, route: string|null, spans: list<string>, paths: array<string, string>|null} $result */
+        /**
+         * @var array{
+         *     name: string,
+         *     route: string|null,
+         *     spans: list<string>,
+         *     paths: array<string, string>|null,
+         *     thrown?: string,
+         * } $result
+         */
         $result = $process->result();
+        // not an empty error output: the lowest versions report deprecations there
+        self::assertSame(0, $process->exitCode, $process->errorOutput);
+        self::assertStringNotContainsString('Warning: ', $process->errorOutput);
+        $thrown = $result['thrown'] ?? 'nothing thrown';
+        self::assertSame(($environment['TEST_CATCH'] ?? '1') === '0', isset($result['thrown']), $thrown);
 
         return $result;
     }

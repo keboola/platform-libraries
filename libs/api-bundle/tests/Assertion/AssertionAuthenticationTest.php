@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Tests\Assertion;
 
 use Generator;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request as OutgoingRequest;
 use Keboola\ApiBundle\DependencyInjection\Configuration;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
@@ -27,6 +28,8 @@ use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\PermissionChecker;
+use Keboola\StorageApi\ClientException;
+use Keboola\StorageApi\MaintenanceException;
 use Keboola\StorageApiBranch\ClientWrapper;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use LogicException;
@@ -40,6 +43,7 @@ use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationException;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Symfony\Component\VarDumper\Dumper\CliDumper;
 use Throwable;
@@ -249,31 +253,69 @@ class AssertionAuthenticationTest extends TestCase
 
     public static function provideFailedPodVerification(): Generator
     {
-        yield 'refused by Storage' => ['verifyStatus' => 401, 'expected' => 401];
-        yield 'forbidden' => ['verifyStatus' => 403, 'expected' => 403];
-        yield 'Storage in maintenance' => ['verifyStatus' => 503, 'expected' => null];
-        yield 'Storage failing' => ['verifyStatus' => 500, 'expected' => null];
+        yield 'refused by Storage' => [401, CustomUserMessageAuthenticationException::class, 401];
+        yield 'forbidden' => [403, CustomUserMessageAuthenticationException::class, 403];
+        yield 'Storage in maintenance' => [503, MaintenanceException::class, null];
+        yield 'Storage failing' => [500, ClientException::class, null];
     }
 
+    /**
+     * @param class-string<Throwable> $exceptionClass
+     */
     #[DataProvider('provideFailedPodVerification')]
-    public function testFailedPodVerificationNeitherExchangesNorShowsTheToken(int $verifyStatus, ?int $expected): void
-    {
+    public function testFailedPodVerificationNeitherExchangesNorShowsTheToken(
+        int $verifyStatus,
+        string $exceptionClass,
+        ?int $code,
+    ): void {
         self::$connection->setScenario(['verifyStatus' => $verifyStatus]);
         $podToken = $this->podToken();
 
+        $failure = $this->failPodVerification($podToken);
+
+        self::assertSame($exceptionClass, $failure::class);
+        if ($code !== null) {
+            self::assertSame($code, $failure->getCode());
+        }
+        self::assertStringNotContainsString($podToken, $failure->getMessage());
+        self::assertSame([self::STORAGE_VERIFY], array_column(self::$connection->getRequests(), 'path'));
+    }
+
+    /**
+     * The request timeout of the Storage client is fixed at two minutes, so the call fails on a closed port.
+     * Guzzle reports that and a timeout with the same exception.
+     */
+    public function testPodVerificationWithoutAnAnswerNeitherExchangesNorShowsTheToken(): void
+    {
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        assert($socket !== false);
+        $closedUrl = 'http://' . stream_socket_get_name($socket, false);
+        fclose($socket);
+        $this->kernel = new AssertionTestingKernel(
+            $closedUrl,
+            self::$workDir . '/sa-token',
+            true,
+            self::$workDir . '/unreachable',
+        );
+        $this->kernel->boot();
+        $podToken = $this->podToken();
+
+        $failure = $this->failPodVerification($podToken);
+
+        self::assertSame(ConnectException::class, $failure::class);
+        self::assertStringNotContainsString($podToken, $failure->getMessage());
+    }
+
+    private function failPodVerification(string $podToken): Throwable
+    {
         try {
             $this->authenticate($this->createRequest(JobPlatformPodController::class, [
                 'Authorization' => 'Bearer ' . $podToken,
             ]));
-            self::fail('The verification fails.');
         } catch (Throwable $e) {
-            if ($expected !== null) {
-                self::assertSame($expected, $e->getCode());
-            }
-            self::assertStringNotContainsString($podToken, $e->getMessage());
+            return $e;
         }
-
-        self::assertNotContains(self::EXCHANGE, array_column(self::$connection->getRequests(), 'path'));
+        self::fail('The verification must fail.');
     }
 
     public static function provideRoutesWithBothAttributes(): Generator

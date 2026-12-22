@@ -51,3 +51,11 @@ class StorageFirstController
     {
     }
 }
+
+#[StorageApiTokenAuth(acceptJobPlatformPod: true)]
+class JobPlatformPodController
+{
+    public function __invoke(): void
+    {
+    }
+}

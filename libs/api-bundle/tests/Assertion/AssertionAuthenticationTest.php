@@ -156,6 +156,56 @@ class AssertionAuthenticationTest extends TestCase
         self::assertStringEndsWith('.exchange1', $token->getTokenValue());
     }
 
+    public static function providePodRequests(): Generator
+    {
+        $bearer = static fn(string $token): array => ['Authorization' => 'Bearer ' . $token];
+        $header = static fn(string $token): array => ['X-StorageApi-Token' => $token];
+        foreach (['bearer' => $bearer, 'Storage token header' => $header] as $name => $headers) {
+            yield "platform pod on a route which takes it, $name" => [
+                $headers, JobPlatformPodController::class, 'jobPlatformPod', null,
+            ];
+            yield "platform pod on any other route, $name" => [
+                $headers, StorageController::class, 'jobPlatformPod', 403,
+            ];
+            yield "app pod on a route which takes the platform pod, $name" => [
+                $headers, JobPlatformPodController::class, 'appPod', 403,
+            ];
+            yield "not a pod according to Storage, $name" => [$headers, JobPlatformPodController::class, null, 401];
+        }
+    }
+
+    /**
+     * @param callable(string): array<string, string> $headers
+     * @param class-string $controller
+     */
+    #[DataProvider('providePodRequests')]
+    public function testPodTokenIsVerifiedAndNeverExchanged(
+        callable $headers,
+        string $controller,
+        ?string $principalKind,
+        ?int $refusedWith,
+    ): void {
+        $claims = (string) json_encode(['sub' => 'system:serviceaccount:jobs:job']);
+        $podToken = 'head.' . rtrim(strtr(base64_encode($claims), '+/', '-_'), '=') . '.signature';
+        self::$connection->setScenario([
+            'detail' => $principalKind === null ? [] : ['principalKind' => $principalKind],
+        ]);
+        $request = $this->createRequest($controller, $headers($podToken));
+
+        if ($refusedWith !== null) {
+            self::assertSame($refusedWith, $this->captureFailure($request)->getCode());
+        } else {
+            $token = $this->authenticate($request);
+            self::assertNotInstanceOf(AssertionStorageApiToken::class, $token);
+            self::assertSame($podToken, $token->getTokenValue());
+            $this->callStorage($request, $token);
+        }
+
+        $paths = array_column(self::$connection->getRequests(), 'path');
+        self::assertNotContains(self::EXCHANGE, $paths);
+        self::assertSame(self::STORAGE_VERIFY, $paths[0]);
+    }
+
     public function testClientIpSentWithAnOutsideCredentialIsIgnored(): void
     {
         $this->authenticate($this->createRequest(StorageController::class, [

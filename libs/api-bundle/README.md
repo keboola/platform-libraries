@@ -185,6 +185,10 @@ A route which the platform containers of a job have to call opts in:
 It then takes `principalKind` `jobPlatformPod` only. An app pod, a component pod and a kind the bundle does not
 know are refused on every route.
 
+With the [assertion switch](#assertions-exchange-the-credential-once) on, the token of a pod (a ServiceAccount
+JWT) is not exchanged. It is verified directly, under the same rules, and stays the value of the
+`StorageApiToken`; a token which looks like one of a pod and whose verify answer names no pod gets `401`.
+
 #### Bearer pass-on (opt-in second auth way)
 
 A route can instead opt in to **passing the bearer on** — no auth-bridge exchange — with

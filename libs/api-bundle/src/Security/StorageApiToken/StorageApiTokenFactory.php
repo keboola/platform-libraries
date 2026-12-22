@@ -66,7 +66,7 @@ class StorageApiTokenFactory
      * pod acts with less than the person or the job behind it, which a service reading the token detail does
      * not see, so it is refused.
      */
-    private const PRINCIPAL_KIND_FIELD = 'principalKind';
+    public const PRINCIPAL_KIND_FIELD = 'principalKind';
     private const JOB_PLATFORM_POD_KIND = 'jobPlatformPod';
     private const POD_REFUSED_CODE = 'auth.podIdentityRefused';
 
@@ -161,7 +161,11 @@ class StorageApiTokenFactory
             ->getBasicClient();
 
         /** @var array<mixed> $tokenInfo */
-        $tokenInfo = $this->callVerify(static fn() => (array) $storageApiClient->apiGet('tokens/verify'));
+        // The assertion of a caller is never one of a pod.
+        $tokenInfo = $this->callVerify(
+            static fn() => (array) $storageApiClient->apiGet('tokens/verify'),
+            false,
+        );
         $this->assertVerifiedInProject($tokenInfo, $credential->projectId);
         // No service acting with an assertion may hold a Storage token value.
         unset($tokenInfo['token']);

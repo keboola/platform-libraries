@@ -12,7 +12,9 @@ use Keboola\ApiBundle\Security\TokenInterface;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use LogicException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
+use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationException;
 
 /**
  * Authenticates a Storage API token. Legacy tokens (X-StorageApi-Token / Bearer) are verified
@@ -26,7 +28,8 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
  * classifies the token, picks the path and checks the required features.
  *
  * While `keboola_api.assertion_enabled` is on, none of the paths above applies: every request goes to
- * {@see AssertionTokenFactory}, pass-on routes included.
+ * {@see AssertionTokenFactory}, pass-on routes included. The token of a pod is the exception: it is verified
+ * directly and stays the value of the {@see StorageApiToken}, see {@see PodIdentity}.
  *
  * @implements TokenAuthenticatorInterface<RequestToken, StorageApiToken>
  */
@@ -71,7 +74,11 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
 
         if ($this->assertionEnabled) {
             assert($this->assertionTokenFactory !== null);
-            return $this->assertionTokenFactory->authenticate($request, $credential);
+            if (!PodIdentity::isPodToken($credential->token)) {
+                return $this->assertionTokenFactory->authenticate($request, $credential);
+            }
+
+            return $this->verifyPod($authAttribute, $credential, $request);
         }
 
         return match ($credential->type) {
@@ -95,6 +102,29 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
                 $authAttribute->acceptJobPlatformPod,
             ),
         };
+    }
+
+    private function verifyPod(
+        StorageApiTokenAuth $authAttribute,
+        RequestToken $credential,
+        Request $request,
+    ): StorageApiToken {
+        $token = $this->tokenFactory->createFromValue(
+            $request,
+            $credential->token,
+            $credential->type === RequestTokenType::StorageToken ? AuthType::STORAGE_TOKEN : AuthType::BEARER,
+            $authAttribute->acceptJobPlatformPod,
+        );
+        // Only a pod skips the exchange: a token which only looks like one of a pod is refused.
+        if (!array_key_exists(StorageApiTokenFactory::PRINCIPAL_KIND_FIELD, $token->getTokenInfo())) {
+            throw new CustomUserMessageAuthenticationException(
+                'Invalid authentication token.',
+                [],
+                Response::HTTP_UNAUTHORIZED,
+            );
+        }
+
+        return $token;
     }
 
     public function authorizeToken(AuthAttributeInterface $authAttribute, TokenInterface $token): void

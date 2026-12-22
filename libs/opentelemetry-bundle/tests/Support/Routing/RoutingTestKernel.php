@@ -85,6 +85,9 @@ class RoutingTestKernel extends Kernel
         $routes->add('files', ['/files/{id}', '/documents/{id}'])->controller($show);
         $routes->add('help', '/{_locale}/help')->controller($show);
         $routes->import(AttributeRoutesController::class, 'attribute');
+        // a route of its own whose name looks like the one of a locale of `news`
+        $routes->add('news', '/{_locale}/news')->controller($show);
+        $routes->add('news.en', '/english-news')->controller($show);
         $routes->add('failure', '/failures/{id}')->controller(RoutingTestController::class . '::fail');
         $routes->add('parent', '/parents/{id}')->controller(RoutingTestController::class . '::forward');
     }

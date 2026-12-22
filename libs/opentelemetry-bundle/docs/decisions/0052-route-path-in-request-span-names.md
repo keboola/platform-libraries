@@ -19,10 +19,12 @@ request has another name and another `http.route` in the two languages.
 - The path is the one of the route definition, as Symfony holds it: inline requirements and defaults are not part of
   it, parameters of the container are resolved, an optional parameter stays in it (`/blog/{page}`), and the listener
   removes the `!` of an important placeholder.
-- A localized route and a list of paths in an attribute give the path that matched: the listener looks for
-  `<name>.<locale>` before `<name>`, as the URL generator of Symfony does. A route that the application itself names
-  `<name>.<locale>` would win over `<name>` for a request with that `_locale`.
-- The paths by route name are written to a file in the build directory when the container is built (a cache warmer),
+- A localized route and a list of paths give the path that matched. Symfony stores them as routes `<name>.<locale>`
+  with `_canonical_route` and `_locale` among their defaults, and the request holds `<name>` and `_locale`. So the
+  file keeps the paths by name and locale, taken from those defaults and not from the name of the route: a route that
+  the application itself names `news.en` has nothing to do with the route `news`. A list of paths in an attribute
+  also has a route `<name>`, which holds the first path only.
+- The paths by route name and locale are written to a file in the build directory when the container is built (a cache warmer),
   and read from it once per process. Outside debug no request loads the routes or writes the file. In debug a request
   writes it when it is missing or a route has changed.
 - The listener leaves the attribute alone, and the name stays as contrib makes it, when the request has no recorded

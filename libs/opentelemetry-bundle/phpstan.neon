@@ -18,6 +18,12 @@ parameters:
                 - tests/Unit/Console/ConsoleTracerUntracedCommandsTest.php
             reportUnmatched: false
 
+        # before Symfony 8 the type of `$path` allows no list of paths in #[Route], which Symfony takes
+        -
+            identifier: argument.type
+            path: tests/Support/Routing/AttributeRoutesController.php
+            reportUnmatched: false
+
 includes:
     - vendor/phpstan/phpstan-phpunit/extension.neon
     - vendor/phpstan/phpstan-symfony/extension.neon

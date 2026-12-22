@@ -26,7 +26,7 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
 
     private const FILE = 'keboola_open_telemetry_route_paths.php';
 
-    /** @var array<string, string>|null the path of each route by its name */
+    /** @var array<array<string>>|null the paths by the name of the route and by locale, '' for a route without one */
     private ?array $paths = null;
 
     public function __construct(
@@ -59,11 +59,10 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
             self::logWarning('The paths of the routes cannot be read', ['exception' => $e]);
             return;
         }
-        // Symfony stores a localized route as "<name>.<locale>". It goes first: a list of paths in an attribute also
-        // has a route "<name>", which holds the first path only
         $locale = $attributes->get('_locale');
-        $localized = is_scalar($locale) ? $this->paths[$route . '.' . $locale] ?? null : null;
-        $path = $localized ?? $this->paths[$route] ?? null;
+        $paths = $this->paths[$route] ?? [];
+        // '' also for a `_locale` that the route has no path of its own for
+        $path = $paths[is_scalar($locale) ? (string) $locale : ''] ?? $paths[''] ?? null;
         if ($path !== null) {
             $attributes->set('_route', $path);
         }
@@ -95,7 +94,7 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
      * Loading the routes costs milliseconds, so outside debug no request does it: without the file of the warmer
      * there are no paths.
      *
-     * @return array<string, string>|null
+     * @return array<array<string>>|null
      */
     private function read(): ?array
     {
@@ -107,7 +106,7 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
             return null;
         }
 
-        /** @var array<string, string> */
+        /** @var array<array<string>> */
         return require $cache->getPath();
     }
 
@@ -122,7 +121,15 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
         $paths = [];
         foreach ($routes as $name => $route) {
             // without the mark of an important placeholder, `{!page}`
-            $paths[$name] = str_replace('{!', '{', $route->getPath());
+            $path = str_replace('{!', '{', $route->getPath());
+            // a localized route and a list of paths are routes "<name>.<locale>" that keep <name> here
+            $canonical = $route->getDefault('_canonical_route');
+            $locale = $route->getDefault('_locale');
+            if (is_string($canonical) && is_scalar($locale)) {
+                $paths[$canonical][(string) $locale] = $path;
+            } else {
+                $paths[$name][''] = $path;
+            }
         }
         $cache->write('<?php return ' . var_export($paths, true) . ';', $routes->getResources());
     }

@@ -49,6 +49,9 @@ class RoutePathProcessTest extends TestCase
         yield 'first path of a list in an attribute' => ['GET', '/first/7', 'GET /first/{id}', '/first/{id}'];
         yield 'second path of a list in an attribute' => ['GET', '/second/7', 'GET /second/{id}', '/second/{id}'];
         yield 'locale without a route of its own' => ['GET', '/de/help', 'GET /{_locale}/help', '/{_locale}/help'];
+        yield 'a route and another one named like its locale' =>
+            ['GET', '/en/news', 'GET /{_locale}/news', '/{_locale}/news'];
+        yield 'the route with that name' => ['GET', '/english-news', 'GET /english-news', '/english-news'];
         yield 'unknown URL' => ['GET', '/nothing/here/123', 'GET', null];
         yield 'method not allowed' => ['POST', '/apps/123', 'POST', null];
         yield 'controller that throws' => ['GET', '/failures/9', 'GET /failures/{id}', '/failures/{id}'];
@@ -119,7 +122,7 @@ class RoutePathProcessTest extends TestCase
         $result = $this->serve('/apps/123');
 
         // read before the request
-        self::assertSame('/apps/{appId}', $result['paths']['app_show'] ?? null);
+        self::assertSame('/apps/{appId}', $result['paths']['app_show'][''] ?? null);
     }
 
     public function testNamesTheSpanWithoutDebugToo(): void
@@ -136,7 +139,7 @@ class RoutePathProcessTest extends TestCase
      *     route: string|null,
      *     spans: list<string>,
      *     seen?: string,
-     *     paths: array<string, string>|null,
+     *     paths: array<array<string>>|null,
      *     thrown?: string,
      * }
      */
@@ -160,7 +163,7 @@ class RoutePathProcessTest extends TestCase
          *     name: string,
          *     route: string|null,
          *     spans: list<string>,
-         *     paths: array<string, string>|null,
+         *     paths: array<array<string>>|null,
          *     thrown?: string,
          * } $result
          */

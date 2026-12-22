@@ -187,7 +187,7 @@ class RedactionSwitchTest extends TestCase
         $recorder->span('GET')
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setParent($unit->storeInContext(Context::getRoot()))
-            ->setAttribute('url.full', 'http://user:' . self::CANARY . '@host.test/' . self::CANARY)
+            ->setAttribute('url.full', 'http://user:' . self::CANARY . '@host.test/jobs?token=' . self::CANARY)
             ->startSpan()
             ->end();
         $unit->end();

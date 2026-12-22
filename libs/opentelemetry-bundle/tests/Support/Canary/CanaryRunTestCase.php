@@ -26,6 +26,9 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         'out.header.plain' => 'record 0027: headers whose name says no secret',
         'response.header.plain' => 'record 0027: headers whose name says no secret',
         'out.useragent' => 'record 0027: the user agent',
+        'out.path' => 'record 0053: a secret in the path of an outgoing call',
+        'client.path' => 'record 0053: a secret in the path of an outgoing call',
+        'unreachable.path' => 'record 0053: a secret in the path of an outgoing call',
         'response.body' => 'record 0027: the response body excerpt of a Guzzle exception on other than client spans',
         'db.other' => 'record 0027: database errors other than those listed',
         'attribute.plain' => 'record 0011: a secret in #[SpanAttribute] that is neither in a URL nor a token',
@@ -196,9 +199,12 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         $origin = 'http://' . substr((string) $this->target?->url(), strlen('http://'));
         $names = implode("\n", array_column($spans, 'name'));
 
-        // outgoing HTTP: the URL of every call is reduced to its origin, and secret headers are replaced
-        $calls = array_filter($spans, static fn(array $span): bool => ($span['attributes']['url.full'] ?? null)
-            === $origin && $span['kind'] === 'SPAN_KIND_CLIENT');
+        // outgoing HTTP: the URL of every call keeps its path, and secret query values and headers are replaced
+        $calls = array_filter($spans, static function (array $span) use ($origin): bool {
+            $url = $span['attributes']['url.full'] ?? null;
+
+            return $span['kind'] === 'SPAN_KIND_CLIENT' && is_string($url) && str_starts_with($url, $origin . '/');
+        });
         self::assertCount(4 * $runs, $calls, $names);
         // the two calls of Guzzle that failed: their exceptions are recorded, without their messages
         $messages = array_merge([], ...array_map(
@@ -207,6 +213,10 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         ));
         self::assertSame(array_fill(0, 2 * $runs, '[redacted]'), $messages);
         $headers = array_values($calls)[0]['attributes'];
+        self::assertSame(
+            sprintf('%s/ok/%s?token=[redacted]&sig=[redacted]', $origin, $this->planted('out.path')),
+            $headers['url.full'],
+        );
         foreach ([
             'http.request.header.authorization',
             'http.request.header.cookie',
@@ -217,7 +227,8 @@ abstract class CanaryRunTestCase extends SeededCanaryTestCase
         ] as $header) {
             self::assertSame(['values' => [['stringValue' => '[redacted]']]], $headers[$header] ?? null, $header);
         }
-        self::assertContains('http://127.0.0.1:1', array_map(
+        $unreachable = sprintf('http://127.0.0.1:1/%s?token=[redacted]', $this->planted('unreachable.path'));
+        self::assertContains($unreachable, array_map(
             static fn(array $span): mixed => $span['attributes']['url.full'] ?? null,
             $spans,
         ));

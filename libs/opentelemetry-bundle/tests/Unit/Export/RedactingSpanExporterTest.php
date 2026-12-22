@@ -63,20 +63,21 @@ class RedactingSpanExporterTest extends TestCase
      * @param non-empty-string $scope
      */
     #[DataProvider('httpClientScopeProvider')]
-    public function testHttpClientSpanKeepsOnlyTheOriginAndTheExceptionType(string $scope): void
+    public function testHttpClientSpanKeepsThePathAndOnlyTheExceptionType(string $scope): void
     {
         $exception = $this->guzzleServerError('response body SECRET-CANARY-body');
+        $url = 'https://user:SECRET-CANARY-userinfo@hooks.example.com/services/T0/B1?sig=SECRET-CANARY-query';
         $span = $this->recorder->span('GET', $scope)
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setAttributes([
                 'http.request.method' => 'GET',
-                'url.full' => self::SECRET_URL,
-                'http.url' => self::SECRET_URL,
-                'url.original' => self::SECRET_URL,
-                'url.path' => '/services/SECRET-CANARY-path',
+                'url.full' => $url,
+                'http.url' => $url,
+                'url.original' => $url,
+                'url.path' => '/services/T0/B1',
                 'url.query' => 'sig=SECRET-CANARY-query',
                 'url.fragment' => 'SECRET-CANARY-fragment',
-                'http.target' => '/services/SECRET-CANARY-path',
+                'http.target' => '/services/T0/B1',
                 'server.address' => 'hooks.example.com',
             ])
             ->startSpan();
@@ -87,9 +88,12 @@ class RedactingSpanExporterTest extends TestCase
         self::assertSame(
             [
                 'http.request.method' => 'GET',
-                'url.full' => 'https://hooks.example.com',
-                'http.url' => 'https://hooks.example.com',
-                'url.original' => 'https://hooks.example.com',
+                'url.full' => 'https://hooks.example.com/services/T0/B1?sig=[redacted]',
+                'http.url' => 'https://hooks.example.com/services/T0/B1?sig=[redacted]',
+                'url.original' => 'https://hooks.example.com/services/T0/B1?sig=[redacted]',
+                'url.path' => '/services/T0/B1',
+                'url.query' => 'sig=[redacted]',
+                'http.target' => '/services/T0/B1',
                 'server.address' => 'hooks.example.com',
             ],
             $redacted->getAttributes()->toArray(),
@@ -126,17 +130,6 @@ class RedactingSpanExporterTest extends TestCase
             ->end();
 
         self::assertSame($attributes, $this->redact()[0]->getAttributes()->toArray());
-    }
-
-    public function testRelativeUrlOfAClientSpanIsReplaced(): void
-    {
-        $this->recorder->span('GET', 'io.opentelemetry.contrib.php.symfony_http')
-            ->setSpanKind(SpanKind::KIND_CLIENT)
-            ->setAttribute('url.full', 'services/SECRET-CANARY-relative')
-            ->startSpan()
-            ->end();
-
-        self::assertSame('[redacted]', $this->redact()[0]->getAttributes()->get('url.full'));
     }
 
     public static function localKindProvider(): Generator
@@ -183,8 +176,12 @@ class RedactingSpanExporterTest extends TestCase
         self::assertStringContainsString('for http://127.0.0.1:1', $trace);
     }
 
-    public static function ownRequestKindProvider(): Generator
+    /**
+     * @return iterable<string, array{SpanKind::KIND_*}>
+     */
+    public static function requestUrlKindProvider(): iterable
     {
+        yield 'client' => [SpanKind::KIND_CLIENT];
         yield 'server' => [SpanKind::KIND_SERVER];
         yield 'consumer' => [SpanKind::KIND_CONSUMER];
         yield 'internal' => [SpanKind::KIND_INTERNAL];
@@ -193,8 +190,8 @@ class RedactingSpanExporterTest extends TestCase
     /**
      * @param SpanKind::KIND_* $kind
      */
-    #[DataProvider('ownRequestKindProvider')]
-    public function testOwnRequestUrlKeepsThePath(int $kind): void
+    #[DataProvider('requestUrlKindProvider')]
+    public function testRequestUrlKeepsThePath(int $kind): void
     {
         $this->recorder->span('GET jobs')
             ->setSpanKind($kind)
@@ -202,6 +199,7 @@ class RedactingSpanExporterTest extends TestCase
                 'url.full' => 'https://u:SECRET-CANARY-u@api.example.com/jobs?token=SECRET-CANARY-t&limit=10',
                 'url.path' => '/jobs',
                 'url.query' => 'sig=SECRET-CANARY-s&page=2',
+                'url.fragment' => 'SECRET-CANARY-f',
                 'http.target' => '/jobs?code=SECRET-CANARY-c',
             ])
             ->startSpan()
@@ -221,8 +219,8 @@ class RedactingSpanExporterTest extends TestCase
     /**
      * @param SpanKind::KIND_* $kind
      */
-    #[DataProvider('ownRequestKindProvider')]
-    public function testOwnRequestUrlHidesTheValueOfAKeyWithAQuestionMark(int $kind): void
+    #[DataProvider('requestUrlKindProvider')]
+    public function testRequestUrlHidesTheValueOfAKeyWithAQuestionMark(int $kind): void
     {
         $this->recorder->span('GET jobs')
             ->setSpanKind($kind)
@@ -245,8 +243,8 @@ class RedactingSpanExporterTest extends TestCase
     /**
      * @param SpanKind::KIND_* $kind
      */
-    #[DataProvider('ownRequestKindProvider')]
-    public function testOwnRequestUrlCutsAUrlInAValueWithASpaceInItsSecret(int $kind): void
+    #[DataProvider('requestUrlKindProvider')]
+    public function testRequestUrlCutsAUrlInAValueWithASpaceInItsSecret(int $kind): void
     {
         $rd = '%2Fapp%3Fnext%3Dhttps%3A%2F%2Fidp.test%2Fauth%3Fstate%3D%257B%2522csrf%2522%253A%2522TAIL%2522%257D';
         $this->recorder->span('GET jobs')

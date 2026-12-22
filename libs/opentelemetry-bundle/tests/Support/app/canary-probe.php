@@ -26,8 +26,7 @@ $span = Globals::tracerProvider()->getTracer('probe')->spanBuilder('probe span')
     ->startSpan();
 match ($place) {
     'attribute' => $span->setAttribute('my-app.value', $secret),
-    // the package removes the path and the query of a client span
-    'url' => $span->setAttribute('url.full', 'https://api.example.com/hooks/' . rawurlencode($secret)),
+    'url' => $span->setAttribute('url.full', 'https://api.example.com/hooks?token=' . rawurlencode($secret)),
     'event' => $span->addEvent('step', ['my-app.value' => 'before ' . $secret . ' after']),
     'upper case' => $span->setAttribute('my-app.value', strtoupper($secret)),
     'url encoded' => $span->setAttribute('my-app.value', 'q=' . rawurlencode($secret)),

@@ -226,7 +226,7 @@ class Scenario
     private function url(string $path, string $canaries): string
     {
         return sprintf(
-            'http://user:%s@%s/%s/%s?token=%s&q=%s',
+            'http://user:%s@%s/%s/%s?token=%s&sig=%s',
             Canaries::get($canaries . '.userinfo'),
             $this->env('CANARY_TARGET'),
             $path,

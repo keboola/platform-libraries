@@ -55,19 +55,37 @@
                                 {
                                     "key": "url.full",
                                     "value": {
-                                        "stringValue": "https://hooks.example.com"
+                                        "stringValue": "https://hooks.example.com/services/hook?sig=[redacted]"
                                     }
                                 },
                                 {
                                     "key": "http.url",
                                     "value": {
-                                        "stringValue": "https://hooks.example.com"
+                                        "stringValue": "https://hooks.example.com/services/hook?sig=[redacted]"
                                     }
                                 },
                                 {
                                     "key": "url.original",
                                     "value": {
-                                        "stringValue": "https://hooks.example.com"
+                                        "stringValue": "https://hooks.example.com/services/hook?sig=[redacted]"
+                                    }
+                                },
+                                {
+                                    "key": "url.path",
+                                    "value": {
+                                        "stringValue": "/services/hook"
+                                    }
+                                },
+                                {
+                                    "key": "url.query",
+                                    "value": {
+                                        "stringValue": "sig=[redacted]"
+                                    }
+                                },
+                                {
+                                    "key": "http.target",
+                                    "value": {
+                                        "stringValue": "/services/hook"
                                     }
                                 },
                                 {

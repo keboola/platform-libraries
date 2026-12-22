@@ -56,7 +56,7 @@ class OtlpSpanExporterFactoryTest extends TestCase
         $recorder->span('GET')
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setParent($parent->storeInContext(Context::getRoot()))
-            ->setAttribute('url.full', 'http://user:SECRET-CANARY@host.test/SECRET-CANARY')
+            ->setAttribute('url.full', 'http://user:SECRET-CANARY@host.test/jobs?token=SECRET-CANARY')
             ->startSpan()
             ->end();
         $parent->end();

@@ -854,7 +854,8 @@ dashboards, alerts and queries that use a route name to the path, such as `GET /
   It refuses `open-telemetry/symfony-sdk-bundle` too ([record 0010](docs/decisions/0010-no-symfony-sdk-bundle.md)).
 - **Every outgoing call inside a span sends `traceparent` and `tracestate`, also to third-party hosts.** There is no allowlist
   ([record 0005](docs/decisions/0005-trace-headers-to-external-hosts.md)).
-- The span keeps only the scheme, host and port of the URL, and no exception message ([redaction](#redaction)).
+- The span keeps the path and the query of the URL, without user info and secret query values, and no exception
+  message ([redaction](#redaction)).
 - **A client span without a parent is not made**, a failed one too: no exporter shows it, and the request has no
   `traceparent`, so the service that is called starts a trace of its own. Wrap the work in a span of kind `INTERNAL`,
   `CONSUMER` or `SERVER` (never `CLIENT`), so that the calls inside it are exported
@@ -968,12 +969,13 @@ Both are read once, when Composer loads the package, so they work in every run m
 
 ### Redaction
 
-[Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: URLs are reduced to their scheme,
-host and port (the URL of a received request keeps its path), SQL literals and the values that databases repeat in
-errors are removed, spans of outgoing HTTP calls keep no exception messages, and secret headers, secret query values
-and Keboola tokens are replaced: prefixed tokens (`kbc_…`), classic Storage API tokens (digits, a dash, digits, a
-dash, 40 letters or digits) and Manage API tokens (digits, a dash, 40 letters or digits). Tokens and URLs in the
-trace state that a caller sends are redacted in the export.
+[Record 0027](docs/decisions/0027-redaction-rules.md) has the rules. In short: the URL of a received request and of an
+outgoing call keeps its path ([record 0053](docs/decisions/0053-client-spans-keep-the-url-path.md)), a URL in a text is
+reduced to its scheme, host and port, SQL literals and the values that databases repeat in errors are removed, spans of
+outgoing HTTP calls keep no exception messages, and secret headers, secret query values and Keboola tokens are
+replaced: prefixed tokens (`kbc_…`), classic Storage API tokens (digits, a dash, digits, a dash, 40 letters or digits)
+and Manage API tokens (digits, a dash, 40 letters or digits). Tokens and URLs in the trace state that a caller sends are
+redacted in the export.
 
 `KBC_OTEL_REDACTION` chooses the areas of the rules that apply
 ([record 0035](docs/decisions/0035-redaction-areas.md)). A deployment that masks some secrets in its collector can
@@ -987,7 +989,7 @@ turn those areas off and keep the others:
 
 | Area | What it redacts |
 |---|---|
-| `url` | URLs: those of outgoing calls are reduced to scheme, host and port; the URL of a received request loses its user info and secret query values; any URL in a text, also in the trace state |
+| `url` | URLs: the URL of a received request and of an outgoing call loses its user info, also of a URL inside it, its secret query values and the attribute `url.fragment`, and is replaced as a whole when its host is not valid; any URL in a text, also in the trace state, is reduced to scheme, host and port |
 | `error` | the exception message, the status description and the messages of the stack trace of an outgoing HTTP call |
 | `header` | secret request and response headers |
 | `sql` | SQL literals and comments, bound parameters, and the values that databases repeat in errors |
@@ -1074,7 +1076,7 @@ class TelemetrySecretsTest extends SeededCanaryTestCase
 
         // a new PHP process, whose telemetry goes to a receiver of this test
         $run = $this->runPhp(
-            ['bin/console', 'app:import', '--webhook=https://example.com/hooks/' . $webhook],
+            ['bin/console', 'app:import', '--webhook=https://example.com/hooks?token=' . $webhook],
             ['DATABASE_PASSWORD' => $password, 'APP_ENV' => 'test'],
         );
 
@@ -1125,12 +1127,14 @@ because Composer loads it with the package. Removing the package with Composer r
 ## Limits
 
 - **FrankenPHP worker mode** is not supported and not tested ([FrankenPHP](#frankenphp)).
-- **Redaction** does not cover, among others: secrets in exception text that are not URLs or tokens, such as the
-  response body excerpt of a Guzzle exception on the server or consumer span that the exception reaches; secrets that
-  are not URLs or tokens in span names, span attributes of your code, the values of other recorded headers, the
-  `User-Agent` header and the trace state; mail addresses in errors of mailers; database errors other than those listed
-  in [record 0027](docs/decisions/0027-redaction-rules.md), and statements that are not SQL; logs, metrics, and span
-  exporters other than `otlp`, `console` and `otlp/stdout`.
+- **Redaction** does not cover, among others: secrets in the path of a received request or an outgoing call, such as a
+  webhook URL, or under a query key that is not listed, such as `upload_id`
+  ([record 0053](docs/decisions/0053-client-spans-keep-the-url-path.md)); secrets in exception text that are not URLs
+  or tokens, such as the response body excerpt of a Guzzle exception on the server or consumer span that the exception
+  reaches; secrets that are not URLs or tokens in span names, span attributes of your code, the values of other
+  recorded headers, the `User-Agent` header and the trace state; mail addresses in errors of mailers; database errors
+  other than those listed in [record 0027](docs/decisions/0027-redaction-rules.md), and statements that are not SQL;
+  logs, metrics, and span exporters other than `otlp`, `console` and `otlp/stdout`.
 - **RoadRunner:** a worker class that implements only `PSR7WorkerInterface` and does not use the HTTP worker of
   RoadRunner, and workers of other RoadRunner plugins, such as jobs or gRPC, get no unit of work: use a
   [unit of work](#units-of-work) there. A request that ends with the process, for example by `SIGKILL`, by `exec_ttl` or

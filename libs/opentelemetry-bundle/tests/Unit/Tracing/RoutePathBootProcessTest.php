@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Tracing;
 
-use Generator;
 use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -34,7 +33,10 @@ class RoutePathBootProcessTest extends TestCase
         parent::tearDown();
     }
 
-    public static function debugProvider(): Generator
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function debugProvider(): iterable
     {
         yield 'debug' => ['1'];
         yield 'no debug' => ['0'];

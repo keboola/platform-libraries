@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Keboola\OpenTelemetryBundle\Tests\Unit\Tracing;
 
-use Generator;
 use Keboola\OpenTelemetryBundle\Tests\Support\PhpProcess;
 use Keboola\OpenTelemetryBundle\Tests\Support\Routing\RoutingTestController;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,7 +33,10 @@ class RoutePathProcessTest extends TestCase
         parent::tearDown();
     }
 
-    public static function requestProvider(): Generator
+    /**
+     * @return iterable<string, array{string, string, string, string|null}>
+     */
+    public static function requestProvider(): iterable
     {
         yield 'placeholder' => ['GET', '/apps/123', 'GET /apps/{appId}', '/apps/{appId}'];
         yield 'trailing slash' => ['GET', '/repos/abc/', 'GET /repos/{name}/', '/repos/{name}/'];
@@ -93,7 +95,10 @@ class RoutePathProcessTest extends TestCase
         self::assertSame('GET set_by_hand', $result['name']);
     }
 
-    public static function applicationListenerProvider(): Generator
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function applicationListenerProvider(): iterable
     {
         // the order of two listeners with the same priority is the order of their registration
         yield 'before the listener of the package' => [PHP_INT_MIN + 1];

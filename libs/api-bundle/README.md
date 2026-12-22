@@ -28,7 +28,9 @@ The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 ```yaml
 keboola_api:
   assertion_enabled: false            # default
-  assertion_purpose: ~                # required while assertion_enabled is on, no default
+  assertion_pods_enabled: false       # default, see Pod identities
+  assertion_refuse_pods: false        # default, see Refusing every pod
+  assertion_purpose: ~                # required while one of the two switches is on, no default
   assertion_exchange_timeout: 30      # seconds per exchange attempt
   assertion_exchange_deadline: 45     # seconds for one exchange over all its attempts
   assertion_renew_before_expiry: 60   # seconds; an assertion lives 5 minutes
@@ -173,9 +175,21 @@ explicitly refuses the token. Service PRs should map both codes.
 
 #### Pod identities
 
-A Kubernetes pod can authenticate to Storage with a token of its own. The verify answer of such a token names
-the kind of the pod in `principalKind`; the answer of any other token has no such field. `#[StorageApiTokenAuth]`
-refuses a pod with `403` and `context.errorCode` `auth.podIdentityRefused`, on the pass-on routes too.
+A Kubernetes pod holds a token of its own, a ServiceAccount JWT. The bundle knows it by the `sub` claim, which
+it reads without checking the signature. It is taken as `Authorization: Bearer` only, and it reaches the
+controller as described here. The one case where it is used as a Storage credential is the platform pod of a job
+on a route which takes it.
+
+| Route | Switches | Data app pod | Platform container of a job | Any other pod |
+|---|---|---|---|---|
+| `#[StorageApiTokenAuth]` | both off | `403` | `403` | `403` |
+| `#[StorageApiTokenAuth]` | one on | exchanged for an assertion | refused by the exchange, `403` | the same |
+| `acceptJobPlatformPod: true` | both off | `403` | the token of the pod | `403` |
+| `acceptJobPlatformPod: true` | one on | exchanged for an assertion | the token of the pod | `403` |
+
+Such a `403` has `context.errorCode` `auth.podIdentityRefused`. The same token in `X-StorageApi-Token`, or in
+`Authorization` without `Bearer`, is refused like that without any call. A request with the token of a pod never
+falls back to `#[ApplicationTokenAuth]`.
 
 A route which the platform containers of a job have to call opts in:
 
@@ -183,12 +197,82 @@ A route which the platform containers of a job have to call opts in:
 #[StorageApiTokenAuth(acceptJobPlatformPod: true)]
 ```
 
-It then takes `principalKind` `jobPlatformPod` only, sent as `Authorization: Bearer`. An app pod, a component pod and a kind the bundle does not
-know are refused on every route.
+There the token is first verified at `tokens/verify`, whose answer names the kind of the pod in
+`principalKind`: `jobPlatformPod` stays the value of the `StorageApiToken`, `appPod` goes to the exchange, any
+other kind gets `403` and an answer without the field `401`. An answer with `principalKind` to any other
+credential is refused with `403` `auth.podIdentityRefused` as well.
 
-With the [assertion switch](#assertions-exchange-the-credential-once) on, the token of a pod (a ServiceAccount
-JWT) is not exchanged. It is verified directly, under the same rules, and stays the value of the
-`StorageApiToken`; a token which looks like one of a pod and whose verify answer names no pod gets `401`.
+Because that verification comes first, a token which Storage refuses there gets a plain `401` or `403` without a
+pod error code, an expired token of an app pod included. On a controller with another `#[StorageApiTokenAuth]`
+attribute beside this one, the answer is the one of the attribute tried last.
+
+##### Data app pods
+
+Two switches send the token of a data app pod to the [assertion exchange](#assertions-exchange-the-credential-once):
+
+- `assertion_pods_enabled: true` sends nothing else there. Every other credential is handled as with the switch
+  off. An assertion received from another service is verified as under the full switch.
+- `assertion_enabled: true` exchanges every credential, pods included.
+
+Both need `assertion_purpose` and the grants listed under Assertions. From the exchange on, the request works
+with the assertion as any other: `getTokenValue()` is the assertion, never the token of the pod. **A service
+which stores the token of the request, for a job or a schedule, must not turn either switch on**: the assertion
+lives minutes. A service which apps must not use sets `assertion_refuse_pods`.
+
+The exchange names no project, Connection takes it from the record of the app. An `X-KBC-ProjectId` header,
+when the app sends one, has to name that project (`403` otherwise).
+
+| Answer of the exchange | Answer of the service |
+|---|---|
+| `401` `auth.podTokenExpired` | `401` `auth.podTokenExpired`: the app reads its token again |
+| `403` `auth.podIdentityEnded` (record revoked, app deleted, account disabled) | `403` `auth.podIdentityEnded` |
+| any other `400`, `401` or `403` | `403` `auth.podIdentityRefused`; the status and code of Connection are logged |
+| `503`, other failures | `503`, `502` |
+
+A long request renews its assertion with the token of the pod it came with. Once that token has expired, the
+next use of the `StorageApiToken` throws an `HttpException` with status `401` and `context.errorCode`
+`auth.podTokenExpired`, and every later use throws the same.
+
+##### Refusing every pod
+
+`assertion_refuse_pods: true` wins over everything above: the token of every pod gets `403`
+`auth.podIdentityRefused` before any call, on `acceptJobPlatformPod` routes too. Every other credential is handled
+as the switches say, so a service which apps must not use can still turn `assertion_enabled` on. Together with
+`assertion_pods_enabled` it contradicts itself: the container does not build, or with env values the
+authenticator is not created.
+
+**Known limit:** it looks at the token of a pod only. An assertion of an app account, sent on by another service,
+cannot be told apart from any other assertion and is accepted. Services do not forward app requests to the
+sandboxes service today.
+
+##### What an app account is not
+
+The token detail of an app pod has `isCustomRoleToken: true` and no `admin`: there is no person behind it. A
+service which assumes one has to be checked before it turns a switch on:
+
+| `StorageApiToken` | For an app account |
+|---|---|
+| `getUserIdentifier()`, `getTokenDesc()` | the id and description of the token, as usual |
+| `getUserId()` | `''`, with a PHP warning about the missing `admin` key |
+| `getSamlUserId()`, `getRole()` | `null` |
+| `getRoles()` | `[]` |
+| `isAdminToken()` | `false` |
+| `isCustomRoleToken()` | `true` |
+
+There is no admin id, e-mail or name of a person to record as the author. `keboola/permission-checker` sees
+`Role::NONE`:
+
+| Check | Without `protected-default-branch` | With it |
+|---|---|---|
+| `JobQueue\CanRunJob` | with a grant of the component | also needs `canCreateJobs` |
+| `RunnerSyncApi\CanRunAction` | with a grant of the component | refused |
+| `RunnerSyncApi\CanResolveConfigVariables` | with grants of both components | the same |
+| `EditorService\CanModifySessions` | allowed | refused |
+| `Notification\CanModifySubscriptions`, `OAuth\CanCreateAuthorization` | allowed | refused |
+| `Scheduler\CanMigrateSchedules` | allowed | refused |
+| `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` (own project) | allowed | allowed |
+| `Scheduler\CanModifySchedules`, `Vault\CanModifyVariable`, `OAuth\CanModifyAuthorization` | refused | refused |
+| `SandboxesService\CanManageAppRepoCredentials`, `CustomRole\RefuseCustomRoleToken` | refused | refused |
 
 #### Bearer pass-on (opt-in second auth way)
 
@@ -225,7 +309,8 @@ when called on a `BEARER` token, so a bearer is never silently sent as `X-Storag
 With `assertion_enabled: true` a service exchanges every credential from outside the platform (session
 token, PAT, OAuth token, Storage token) for an assertion, once per request, and works only with the
 assertion. The switch covers every `#[StorageApiTokenAuth]` route and takes precedence
-over `passOnBearer`. It is off by default. **Do not switch it on in production, and not before Connection
+over `passOnBearer`, except for the platform pod of a job (see [Pod identities](#pod-identities)). It is off by
+default, and `assertion_pods_enabled` applies the same to data app pods alone. **Do not switch it on in production, and not before Connection
 on the stack serves the exchange.**
 
 Connection has to grant the service's ServiceAccount `internal:auth-bridge:assertion-exchange-credential`
@@ -236,7 +321,7 @@ Connection has to grant the service's ServiceAccount `internal:auth-bridge:asser
 
 Incoming request:
 
-- **A credential from outside** goes to `POST /manage/internal/auth-bridge/assertions/exchange` as
+- **A credential from outside** (for the token of a pod see [Pod identities](#pod-identities)) goes to `POST /manage/internal/auth-bridge/assertions/exchange` as
   `X-Subject-Token`, with the service's ServiceAccount identity, the client IP and `assertion_purpose`. The
   project comes from `X-KBC-ProjectId`; without the header Connection takes it from the credential and
   answers `400` with `context.errorCode` `manage.assertion.projectRequired` when the credential is not bound
@@ -276,7 +361,8 @@ Connection sees the address of the proxy and refuses a PAT with an IP allowlist.
 
 Connection does not decide on data the service keeps itself. Decide from the token (role, permissions,
 `keboola/permission-checker`) and test that a read-only token is refused. In functional tests use
-`setupFakeAssertionExchange()`.
+`setupFakeAssertionExchange()`, which also serves
+the token of a data app pod while `assertion_pods_enabled` is on.
 
 To use individual authentication attributes, you need to install appropriate client package:
 * to use `StorageApiTokenAuth`, install `keboola/storage-api-client`
@@ -541,7 +627,7 @@ Storage/Manage APIs. It provides these helpers:
 | `setupFakeOAuthToken(tokenString?, projectId, features, adminId?)` | `#[StorageApiTokenAuth]` via an OAuth `Authorization: Bearer` token (resolves to an `AuthType::BEARER` token) | `StorageApiToken` |
 | `setupFakeConnectionToken(projectId, features, tokenString?, adminId?)` | `#[StorageApiTokenAuth]` via a `kbc_at_`/`kbc_pat_` programmatic token (stubs the exchange resolver client) | `StorageApiToken` |
 | `setupFakePassOnBearerToken(projectId, features, tokenString?, adminId?)` | `#[StorageApiTokenAuth(passOnBearer: true)]` via a `kbc_at_`/`kbc_pat_` bearer (stubs the Storage verify call; send `Authorization: Bearer …` + `X-KBC-ProjectId`) | `StorageApiToken` |
-| `setupFakeAssertionExchange(projectId, features, adminId?, role?)` | `#[StorageApiTokenAuth]` with `assertion_enabled` on, for any credential | `ExchangedAssertion` |
+| `setupFakeAssertionExchange(projectId, features, adminId?, role?)` | `#[StorageApiTokenAuth]` with `assertion_enabled` on for any credential, with `assertion_pods_enabled` for an app pod | `ExchangedAssertion` |
 | `setupFakeManageApiToken(tokenString, scopes, features)` | `#[ApplicationTokenAuth]` (both the `X-KBC-ManageApiToken` header and the Kubernetes ServiceAccount JWT) | `void` |
 | `bootCleanClient()` | — boots a fresh, reboot-disabled `KernelBrowser` on a clean container | `KernelBrowser` |
 

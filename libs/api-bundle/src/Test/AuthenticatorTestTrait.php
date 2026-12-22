@@ -241,10 +241,11 @@ trait AuthenticatorTestTrait
     }
 
     /**
-     * Stubs the assertion exchange for services with `keboola_api.assertion_enabled` on, where it
-     * replaces every other setupFake*Token() helper of #[StorageApiTokenAuth]: whatever credential the
-     * test request carries (with `X-KBC-ProjectId: <projectId>`), it is exchanged for the returned
-     * assertion. Outgoing calls made with the resulting token also need the ServiceAccount token file.
+     * Stubs the assertion exchange. With `keboola_api.assertion_enabled` on it replaces every other
+     * setupFake*Token() helper of #[StorageApiTokenAuth]; with `assertion_pods_enabled` alone it serves the
+     * token of a data app pod. Whatever such credential the test request carries (with
+     * `X-KBC-ProjectId: <projectId>`), it is exchanged for the returned assertion. Outgoing calls made with the
+     * resulting token also need the ServiceAccount token file.
      *
      * @param list<string> $features
      * @param ?string $role Role of the token detail, e.g. `readOnly`, to test that the service narrows

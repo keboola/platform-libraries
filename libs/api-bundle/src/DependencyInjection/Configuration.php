@@ -32,9 +32,23 @@ class Configuration implements ConfigurationInterface
                         . 'with the assertion. Takes precedence over pass_on_bearer_enabled.',
                     )
                 ->end()
+                ->booleanNode('assertion_pods_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Exchange the token of a data app pod for an assertion. Every other credential is handled '
+                        . 'as with the switch off. assertion_enabled includes it.',
+                    )
+                ->end()
+                ->booleanNode('assertion_refuse_pods')
+                    ->defaultFalse()
+                    ->info(
+                        'Refuse the token of every pod, whatever assertion_enabled says, for a service which apps '
+                        . 'must not use. Cannot be on together with assertion_pods_enabled.',
+                    )
+                ->end()
                 ->scalarNode('assertion_purpose')
                     ->defaultNull()
-                    ->info('Which entry service this is (AssertionPurpose). Required while assertion_enabled is on.')
+                    ->info('Which entry service this is (AssertionPurpose). Required while an assertion switch is on.')
                 ->end()
                 ->integerNode('assertion_renew_before_expiry')
                     ->min(0)
@@ -142,6 +156,16 @@ class Configuration implements ConfigurationInterface
                 // An env placeholder is checked when the authenticator is created.
                 ->ifTrue(fn(array $v) => $v['assertion_enabled'] === true && $v['assertion_purpose'] === null)
                 ->thenInvalid('assertion_purpose is required when assertion_enabled is true.')
+            ->end()
+            ->validate()
+                ->ifTrue(fn(array $v) => $v['assertion_pods_enabled'] === true && $v['assertion_purpose'] === null)
+                ->thenInvalid('assertion_purpose is required when assertion_pods_enabled is true.')
+            ->end()
+            ->validate()
+                ->ifTrue(
+                    fn(array $v) => $v['assertion_pods_enabled'] === true && $v['assertion_refuse_pods'] === true,
+                )
+                ->thenInvalid('assertion_pods_enabled and assertion_refuse_pods cannot both be true.')
             ->end()
         ;
 

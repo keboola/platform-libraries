@@ -8,6 +8,8 @@ use Keboola\ApiBundle\Attribute\AuthAttributeInterface;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualHttpException;
 use Keboola\ApiBundle\Exception\RetryAfterAwareExceptionInterface;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTransport;
+use Keboola\ApiBundle\Security\StorageApiToken\PodIdentity;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestToken;
 use Keboola\ApiBundle\Util\ControllerReflector;
 use Keboola\CommonExceptions\ExceptionWithContextInterface;
@@ -31,6 +33,7 @@ class AttributeAuthenticator extends AbstractAuthenticator
         private readonly ControllerReflector $controllerReflector,
         private readonly ContainerInterface $authenticators,
         private readonly bool $assertionEnabled = false,
+        private readonly bool $assertionPodsEnabled = false,
     ) {
     }
 
@@ -42,9 +45,7 @@ class AttributeAuthenticator extends AbstractAuthenticator
     public function authenticate(Request $request): SelfValidatingPassport
     {
         $authAttributes = $this->getControllerAuthAttributes($request);
-        if ($this->assertionEnabled) {
-            $authAttributes = $this->restrictToCallerCredential($request, $authAttributes);
-        }
+        $authAttributes = $this->restrictToCallerCredential($request, $authAttributes);
 
         foreach ($authAttributes as $authAttribute) {
             $authenticator = $this->authenticators->get($authAttribute->getName());
@@ -120,7 +121,8 @@ class AttributeAuthenticator extends AbstractAuthenticator
     }
 
     /**
-     * A request with the credential or the assertion of a caller is decided by that alone. Where
+     * A request with the token of a pod is decided by that alone. So is one with an assertion while a switch
+     * is on, and one with any credential of a caller while `assertion_enabled` is on. Where
      * a route also accepts the application identity, a refused caller must not get through as the
      * service that sent the request, and neither may the order of the attributes decide that.
      *
@@ -129,7 +131,12 @@ class AttributeAuthenticator extends AbstractAuthenticator
      */
     private function restrictToCallerCredential(Request $request, array $authAttributes): array
     {
-        if (RequestToken::tryFromRequest($request) === null) {
+        $credential = RequestToken::tryFromRequest($request);
+        if ($credential === null
+            || !($this->assertionEnabled
+                || PodIdentity::isPodToken($credential->token)
+                || ($this->assertionPodsEnabled && AssertionTransport::isAssertion($credential->token)))
+        ) {
             return $authAttributes;
         }
 

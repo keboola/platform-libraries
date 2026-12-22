@@ -7,6 +7,7 @@ namespace Keboola\ApiBundle\Security\StorageApiToken;
 use Keboola\ApiBundle\Attribute\AuthAttributeInterface;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTransport;
 use Keboola\ApiBundle\Security\TokenAuthenticatorInterface;
 use Keboola\ApiBundle\Security\TokenInterface;
 use Keboola\StorageApiBranch\Factory\AuthType;
@@ -28,8 +29,14 @@ use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationExc
  * classifies the token, picks the path and checks the required features.
  *
  * While `keboola_api.assertion_enabled` is on, none of the paths above applies: every request goes to
- * {@see AssertionTokenFactory}, pass-on routes included. The token of a pod is the exception: it is verified
- * directly and stays the value of the {@see StorageApiToken}, see {@see PodIdentity}.
+ * {@see AssertionTokenFactory}, pass-on routes included. `keboola_api.assertion_pods_enabled` sends only the
+ * token of a pod ({@see PodIdentity}) and a received assertion there.
+ *
+ * The token of a pod is taken on none of the paths above. It is exchanged while either switch is on, and
+ * refused otherwise. On a route with {@see StorageApiTokenAuth::$acceptJobPlatformPod} it is first verified
+ * directly: the token of a job platform pod stays the value of the {@see StorageApiToken}, and of the other
+ * pods only the pod of a data app goes on to the exchange. `keboola_api.assertion_refuse_pods` refuses the
+ * token of every pod before any call.
  *
  * @implements TokenAuthenticatorInterface<RequestToken, StorageApiToken>
  */
@@ -40,8 +47,14 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         private readonly bool $passOnBearerEnabled,
         private readonly ?AssertionTokenFactory $assertionTokenFactory = null,
         private readonly bool $assertionEnabled = false,
+        private readonly bool $assertionPodsEnabled = false,
+        private readonly bool $assertionRefusePods = false,
     ) {
-        if ($assertionEnabled) {
+        // The container build does not see the values of env placeholders.
+        if ($assertionPodsEnabled && $assertionRefusePods) {
+            throw new LogicException('assertion_pods_enabled and assertion_refuse_pods cannot both be true.');
+        }
+        if ($assertionEnabled || $assertionPodsEnabled) {
             if ($assertionTokenFactory === null) {
                 throw new LogicException('Assertions are enabled but no AssertionTokenFactory is wired.');
             }
@@ -74,13 +87,16 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         // Before any way is picked, with the assertion switch on or off.
         CredentialBytes::assertSendable($credential->token);
 
-        if ($this->assertionEnabled) {
-            assert($this->assertionTokenFactory !== null);
-            if (!PodIdentity::isPodToken($credential->token)) {
-                return $this->assertionTokenFactory->authenticate($request, $credential);
-            }
+        if (PodIdentity::isPodToken($credential->token)) {
+            return $this->authenticatePod($authAttribute, $credential, $request);
+        }
 
-            return $this->verifyPod($authAttribute, $credential, $request);
+        if ($this->assertionEnabled
+            || ($this->assertionPodsEnabled && AssertionTransport::isAssertion($credential->token))
+        ) {
+            assert($this->assertionTokenFactory !== null);
+
+            return $this->assertionTokenFactory->authenticate($request, $credential);
         }
 
         return match ($credential->type) {
@@ -106,28 +122,42 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         };
     }
 
-    private function verifyPod(
+    private function authenticatePod(
         StorageApiTokenAuth $authAttribute,
         RequestToken $credential,
         Request $request,
     ): StorageApiToken {
-        $asBearer = $credential->type !== RequestTokenType::StorageToken;
-        $token = $this->tokenFactory->createFromValue(
-            $request,
-            $credential->token,
-            $asBearer ? AuthType::BEARER : AuthType::STORAGE_TOKEN,
-            $asBearer && $authAttribute->acceptJobPlatformPod,
-        );
-        // Only a pod skips the exchange: a token which only looks like one of a pod is refused.
-        if (!array_key_exists(StorageApiTokenFactory::PRINCIPAL_KIND_FIELD, $token->getTokenInfo())) {
-            throw new CustomUserMessageAuthenticationException(
-                'Invalid authentication token.',
-                [],
-                Response::HTTP_UNAUTHORIZED,
-            );
+        // A pod sends its token as a bearer only.
+        if ($this->assertionRefusePods || $credential->type === RequestTokenType::StorageToken) {
+            throw StorageApiTokenFactory::createPodRefusal();
         }
 
-        return $token;
+        if ($authAttribute->acceptJobPlatformPod) {
+            $token = $this->tokenFactory->verifyPodToken($request, $credential->token);
+            $tokenInfo = $token->getTokenInfo();
+            // A token which only looks like one of a pod is refused.
+            if (!array_key_exists(StorageApiTokenFactory::PRINCIPAL_KIND_FIELD, $tokenInfo)) {
+                throw new CustomUserMessageAuthenticationException(
+                    'Invalid authentication token.',
+                    [],
+                    Response::HTTP_UNAUTHORIZED,
+                );
+            }
+            $kind = $tokenInfo[StorageApiTokenFactory::PRINCIPAL_KIND_FIELD];
+            if ($kind === StorageApiTokenFactory::JOB_PLATFORM_POD_KIND) {
+                return $token;
+            }
+            if ($kind !== StorageApiTokenFactory::APP_POD_KIND) {
+                throw StorageApiTokenFactory::createPodRefusal();
+            }
+        }
+
+        if (!$this->assertionEnabled && !$this->assertionPodsEnabled) {
+            throw StorageApiTokenFactory::createPodRefusal();
+        }
+        assert($this->assertionTokenFactory !== null);
+
+        return $this->assertionTokenFactory->authenticate($request, $credential);
     }
 
     public function authorizeToken(AuthAttributeInterface $authAttribute, TokenInterface $token): void

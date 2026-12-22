@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Tests\Assertion;
 
 use Generator;
-use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request as OutgoingRequest;
 use Keboola\ApiBundle\DependencyInjection\Configuration;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
@@ -28,8 +27,6 @@ use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\PermissionChecker;
-use Keboola\StorageApi\ClientException;
-use Keboola\StorageApi\MaintenanceException;
 use Keboola\StorageApiBranch\ClientWrapper;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use LogicException;
@@ -43,7 +40,6 @@ use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
-use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationException;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Symfony\Component\VarDumper\Dumper\CliDumper;
 use Throwable;
@@ -160,58 +156,6 @@ class AssertionAuthenticationTest extends TestCase
         self::assertStringEndsWith('.exchange1', $token->getTokenValue());
     }
 
-    public static function providePodRequests(): Generator
-    {
-        $bearer = static fn(string $token): array => ['Authorization' => 'Bearer ' . $token];
-        yield 'platform pod on a route which takes it' => [
-            $bearer, JobPlatformPodController::class, 'jobPlatformPod', null,
-        ];
-        yield 'platform pod on any other route' => [$bearer, StorageController::class, 'jobPlatformPod', 403];
-        yield 'app pod on a route which takes the platform pod' => [
-            $bearer, JobPlatformPodController::class, 'appPod', 403,
-        ];
-        yield 'not a pod according to Storage' => [$bearer, JobPlatformPodController::class, null, 401];
-        // A pod sends its token as a bearer only: the Storage token header takes none.
-        yield 'platform pod in the Storage token header' => [
-            static fn(string $token): array => ['X-StorageApi-Token' => $token],
-            JobPlatformPodController::class,
-            'jobPlatformPod',
-            403,
-        ];
-    }
-
-    /**
-     * @param callable(string): array<string, string> $headers
-     * @param class-string $controller
-     */
-    #[DataProvider('providePodRequests')]
-    public function testPodTokenIsVerifiedAndNeverExchanged(
-        callable $headers,
-        string $controller,
-        ?string $principalKind,
-        ?int $refusedWith,
-    ): void {
-        $claims = (string) json_encode(['sub' => 'system:serviceaccount:jobs:job']);
-        $podToken = 'head.' . rtrim(strtr(base64_encode($claims), '+/', '-_'), '=') . '.signature';
-        self::$connection->setScenario([
-            'detail' => $principalKind === null ? [] : ['principalKind' => $principalKind],
-        ]);
-        $request = $this->createRequest($controller, $headers($podToken));
-
-        if ($refusedWith !== null) {
-            self::assertSame($refusedWith, $this->captureFailure($request)->getCode());
-        } else {
-            $token = $this->authenticate($request);
-            self::assertNotInstanceOf(AssertionStorageApiToken::class, $token);
-            self::assertSame($podToken, $token->getTokenValue());
-            $this->callStorage($request, $token);
-        }
-
-        $paths = array_column(self::$connection->getRequests(), 'path');
-        self::assertNotContains(self::EXCHANGE, $paths);
-        self::assertSame(self::STORAGE_VERIFY, $paths[0]);
-    }
-
     public static function provideBytesNoHeaderTakes(): Generator
     {
         $podClaims = rtrim(strtr(base64_encode('{"sub":"system:serviceaccount:jobs:job"}'), '+/', '-_'), '=');
@@ -249,118 +193,6 @@ class AssertionAuthenticationTest extends TestCase
             }
         }
         self::assertSame([], self::$connection->getRequests());
-    }
-
-    public static function provideFailedPodVerification(): Generator
-    {
-        yield 'refused by Storage' => [401, CustomUserMessageAuthenticationException::class, 401];
-        yield 'forbidden' => [403, CustomUserMessageAuthenticationException::class, 403];
-        yield 'Storage in maintenance' => [503, MaintenanceException::class, null];
-        yield 'Storage failing' => [500, ClientException::class, null];
-    }
-
-    /**
-     * @param class-string<Throwable> $exceptionClass
-     */
-    #[DataProvider('provideFailedPodVerification')]
-    public function testFailedPodVerificationNeitherExchangesNorShowsTheToken(
-        int $verifyStatus,
-        string $exceptionClass,
-        ?int $code,
-    ): void {
-        self::$connection->setScenario(['verifyStatus' => $verifyStatus]);
-        $podToken = $this->podToken();
-
-        $failure = $this->failPodVerification($podToken);
-
-        self::assertSame($exceptionClass, $failure::class);
-        if ($code !== null) {
-            self::assertSame($code, $failure->getCode());
-        }
-        self::assertStringNotContainsString($podToken, $failure->getMessage());
-        self::assertSame([self::STORAGE_VERIFY], array_column(self::$connection->getRequests(), 'path'));
-    }
-
-    /**
-     * The request timeout of the Storage client is fixed at two minutes, so the call fails on a closed port.
-     * Guzzle reports that and a timeout with the same exception.
-     */
-    public function testPodVerificationWithoutAnAnswerNeitherExchangesNorShowsTheToken(): void
-    {
-        $socket = stream_socket_server('tcp://127.0.0.1:0');
-        assert($socket !== false);
-        $closedUrl = 'http://' . stream_socket_get_name($socket, false);
-        fclose($socket);
-        $this->kernel = new AssertionTestingKernel(
-            $closedUrl,
-            self::$workDir . '/sa-token',
-            true,
-            self::$workDir . '/unreachable',
-        );
-        $this->kernel->boot();
-        $podToken = $this->podToken();
-
-        $failure = $this->failPodVerification($podToken);
-
-        self::assertSame(ConnectException::class, $failure::class);
-        self::assertStringNotContainsString($podToken, $failure->getMessage());
-    }
-
-    private function failPodVerification(string $podToken): Throwable
-    {
-        try {
-            $this->authenticate($this->createRequest(JobPlatformPodController::class, [
-                'Authorization' => 'Bearer ' . $podToken,
-            ]));
-        } catch (Throwable $e) {
-            return $e;
-        }
-        self::fail('The verification must fail.');
-    }
-
-    public static function provideRoutesWithBothAttributes(): Generator
-    {
-        yield 'the attribute which takes the pod comes second' => [PodSecondAttributeController::class];
-        yield 'the attribute which takes the pod comes first' => [PodFirstAttributeController::class];
-    }
-
-    /**
-     * @param class-string $controller
-     */
-    #[DataProvider('provideRoutesWithBothAttributes')]
-    public function testOneOfTwoStorageAttributesTakesThePlatformPod(string $controller): void
-    {
-        self::$connection->setScenario(['detail' => ['principalKind' => 'jobPlatformPod']]);
-        $podToken = $this->podToken();
-
-        $token = $this->authenticate($this->createRequest($controller, ['Authorization' => 'Bearer ' . $podToken]));
-
-        self::assertSame($podToken, $token->getTokenValue());
-    }
-
-    /**
-     * A refused pod must not get through as the service which sent the request.
-     */
-    public function testRefusedPodNeverFallsBackToTheApplicationIdentity(): void
-    {
-        foreach ([ApplicationFirstController::class, StorageFirstController::class] as $controller) {
-            self::$connection->setScenario(['detail' => ['principalKind' => 'appPod']]);
-
-            $exception = $this->captureFailure($this->createRequest($controller, [
-                'Authorization' => 'Bearer ' . $this->podToken(),
-                'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
-            ]));
-
-            self::assertSame(403, $exception->getCode());
-            self::assertSame([self::STORAGE_VERIFY], array_column(self::$connection->getRequests(), 'path'));
-        }
-    }
-
-    private function podToken(): string
-    {
-        $claims = (string) json_encode(['sub' => 'system:serviceaccount:jobs:job']);
-
-        return 'head.' . rtrim(strtr(base64_encode($claims), '+/', '-_'), '=') . '.signature';
     }
 
     public function testClientIpSentWithAnOutsideCredentialIsIgnored(): void

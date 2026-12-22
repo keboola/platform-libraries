@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Security\StorageApiToken;
 
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTransport;
 use SensitiveParameter;
 
 /**
  * Tells the token a Kubernetes pod holds, a ServiceAccount JWT, from any other credential.
  *
- * A pod sends its own token to the services, so such a token is never exchanged. The signature is not checked
- * here: the answer only picks the way the credential is verified, and on that way Storage has to name a pod.
+ * The signature is not checked here: the answer only picks the way of the credential, and Connection verifies the
+ * token on each of them.
  */
 final class PodIdentity
 {
@@ -18,6 +19,10 @@ final class PodIdentity
 
     public static function isPodToken(#[SensitiveParameter] string $token): bool
     {
+        // The subject of an assertion may name a ServiceAccount too.
+        if (AssertionTransport::isAssertion($token)) {
+            return false;
+        }
         $parts = explode('.', $token);
         if (count($parts) !== 3) {
             return false;

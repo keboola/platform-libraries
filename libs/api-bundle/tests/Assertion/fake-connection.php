@@ -60,6 +60,22 @@ switch ($path) {
             $respond($exchangeStatus, ['error' => 'secret upstream text', 'code' => $scenario['exchangeCode']]);
             return;
         }
+        // Connection takes an app pod only, and its assertion acts with the roles of an account.
+        $subjectToken = $headers['x-subject-token'] ?? '';
+        assert(is_string($subjectToken));
+        $subject = explode('.', $subjectToken);
+        $claims = json_decode((string) base64_decode(strtr($subject[1] ?? '', '-_', '+/'), true), true);
+        $name = is_array($claims) ? ($claims['sub'] ?? null) : null;
+        $isPod = str_starts_with($subject[0], 'Bearer head')
+            && is_string($name) && str_starts_with($name, 'system:serviceaccount:');
+        if ($isPod) {
+            if (($detail['principalKind'] ?? 'appPod') !== 'appPod') {
+                $respond(403, ['error' => 'secret upstream text', 'code' => 'auth.podIdentityRefused']);
+                return;
+            }
+            unset($detail['admin'], $detail['principalKind']);
+            $detail['isCustomRoleToken'] = true;
+        }
         $payload = rtrim(strtr(base64_encode((string) json_encode(['exp' => 0])), '+/', '-_'), '=');
         $respond(200, [
             'access_token' => sprintf('kbc_txn_head.%s.exchange%d', $payload, $exchangeCount),

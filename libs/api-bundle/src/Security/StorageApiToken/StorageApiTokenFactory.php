@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Security\StorageApiToken;
 
+use JsonException;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\RefusedAuthentication;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ManageApi\ClientException as ManageApiClientException;
 use Keboola\ManageApi\MaintenanceException;
 use Keboola\StorageApi\ClientException;
+use Keboola\StorageApi\Exception as StorageApiException;
 use Keboola\StorageApi\MaintenanceException as StorageApiMaintenanceException;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\Factory\ClientOptions;
@@ -67,7 +70,8 @@ class StorageApiTokenFactory
      * not see, so it is refused.
      */
     public const PRINCIPAL_KIND_FIELD = 'principalKind';
-    private const JOB_PLATFORM_POD_KIND = 'jobPlatformPod';
+    public const APP_POD_KIND = 'appPod';
+    public const JOB_PLATFORM_POD_KIND = 'jobPlatformPod';
     private const POD_REFUSED_CODE = 'auth.podIdentityRefused';
 
     /**
@@ -151,28 +155,82 @@ class StorageApiTokenFactory
     }
 
     /**
+     * Verifies the token of a pod at Storage without judging the pod: the caller decides by
+     * {@see self::PRINCIPAL_KIND_FIELD} of the token detail. No failure carries the exception of the HTTP
+     * client, whose request holds the token.
+     */
+    public function verifyPodToken(
+        Request $request,
+        #[SensitiveParameter]
+        string $podToken,
+    ): StorageApiToken {
+        CredentialBytes::assertSendable($podToken);
+        $tokenInfo = $this->verifyUnchained(
+            fn(): array => (array) $this->clientFactory
+                ->createClientWrapper($podToken, AuthType::BEARER, $request, $this->authClientOptions)
+                ->getBasicClient()
+                ->verifyToken(),
+            false,
+            'The token of a pod could not be verified.',
+        );
+
+        return new StorageApiToken($tokenInfo, $podToken, AuthType::BEARER);
+    }
+
+    /**
      * Verifies an assertion received from another service against Storage's tokens/verify, with this
-     * service's own identity. Error mapping is identical to {@see self::createFromValue()}.
+     * service's own identity. No failure carries the exception of the HTTP client, whose request holds the
+     * assertion.
      *
      * @return array<mixed> the token detail
      */
     public function verifyAssertion(Request $request, AssertionCredential $credential): array
     {
-        $storageApiClient = $this->clientFactory
-            ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)
-            ->getBasicClient();
-
-        /** @var array<mixed> $tokenInfo */
         // The assertion of a caller is never one of a pod.
-        $tokenInfo = $this->callVerify(
-            static fn() => (array) $storageApiClient->apiGet('tokens/verify'),
-            false,
+        $tokenInfo = $this->verifyUnchained(
+            fn(): array => (array) $this->clientFactory
+                ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)
+                ->getBasicClient()
+                ->apiGet('tokens/verify'),
+            true,
+            'The assertion could not be verified.',
         );
         $this->assertVerifiedInProject($tokenInfo, $credential->projectId);
         // No service acting with an assertion may hold a Storage token value.
         unset($tokenInfo['token']);
 
         return $tokenInfo;
+    }
+
+    /**
+     * @param callable(): mixed $verifyCall
+     * @return array<mixed>
+     */
+    private function verifyUnchained(callable $verifyCall, bool $refusePod, string $logMessage): array
+    {
+        try {
+            return $this->callVerify($verifyCall, false, $refusePod);
+        } catch (CustomUserMessageAuthenticationException $e) {
+            throw RefusedAuthentication::of($e)->toException();
+        } catch (StorageApiException $e) {
+            $this->logger->warning($logMessage, ['reason' => $e::class, 'status' => $e->getCode()]);
+            if ($e instanceof StorageApiMaintenanceException) {
+                throw new StorageMaintenanceAuthenticationException(
+                    'Token verification is temporarily unavailable.',
+                    null,
+                    $e->getRetryAfter(),
+                );
+            }
+        } catch (RuntimeException | JsonException $e) {
+            // No answer, an unreadable one, or the ServiceAccount token file of this service cannot be read.
+            $this->logger->warning($logMessage, ['reason' => $e::class]);
+        }
+
+        throw new CustomUserMessageAuthenticationException(
+            'Token verification is temporarily unavailable.',
+            [],
+            Response::HTTP_BAD_GATEWAY,
+        );
     }
 
     /**
@@ -206,12 +264,14 @@ class StorageApiTokenFactory
      * @param callable(): mixed $verifyCall
      * @return array<mixed>
      */
-    private function callVerify(callable $verifyCall, bool $acceptJobPlatformPod): array
+    private function callVerify(callable $verifyCall, bool $acceptJobPlatformPod, bool $refusePod = true): array
     {
         try {
             /** @var array<mixed> $tokenInfo */
             $tokenInfo = $this->createServiceUnavailableRetryProxy()->call($verifyCall);
-            $this->refusePod($tokenInfo, $acceptJobPlatformPod);
+            if ($refusePod) {
+                $this->refusePod($tokenInfo, $acceptJobPlatformPod);
+            }
 
             return $tokenInfo;
         } catch (StorageApiMaintenanceException $e) {
@@ -261,7 +321,12 @@ class StorageApiTokenFactory
             return;
         }
 
-        throw new ContextualAuthenticationException(
+        throw self::createPodRefusal();
+    }
+
+    public static function createPodRefusal(): ContextualAuthenticationException
+    {
+        return new ContextualAuthenticationException(
             'A pod identity is not allowed to use this route.',
             Response::HTTP_FORBIDDEN,
             ['errorCode' => self::POD_REFUSED_CODE],

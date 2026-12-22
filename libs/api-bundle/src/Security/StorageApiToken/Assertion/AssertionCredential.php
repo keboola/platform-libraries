@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Security\StorageApiToken\Assertion;
 
 use Closure;
+use Keboola\ApiBundle\Exception\ContextualHttpException;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
+use Keboola\CommonExceptions\ExceptionWithContextInterface;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
 use SensitiveParameter;
@@ -24,7 +26,7 @@ final class AssertionCredential implements RequestAuthenticatorInterface
      * The failed renewal. The exception itself is not kept: its trace arguments may hold the incoming
      * request, whose WeakMap entry holds this object.
      *
-     * @var ?array{status: ?int, message: string}
+     * @var ?array{status: ?int, message: string, context: ?array<mixed>}
      */
     private ?array $failure = null;
 
@@ -64,8 +66,13 @@ final class AssertionCredential implements RequestAuthenticatorInterface
     public function current(): string
     {
         if ($this->failure !== null) {
-            ['status' => $status, 'message' => $message] = $this->failure;
-            throw $status === null ? new RuntimeException($message) : new HttpException($status, $message);
+            ['status' => $status, 'message' => $message, 'context' => $context] = $this->failure;
+            if ($status === null) {
+                throw new RuntimeException($message);
+            }
+            throw $context === null
+                ? new HttpException($status, $message)
+                : new ContextualHttpException($status, $message, $context);
         }
 
         if ($this->renewAt !== null && ($this->clock)() >= $this->renewAt) {
@@ -79,6 +86,7 @@ final class AssertionCredential implements RequestAuthenticatorInterface
                 $this->failure = [
                     'status' => $e instanceof HttpException ? $e->getStatusCode() : null,
                     'message' => $e->getMessage(),
+                    'context' => $e instanceof ExceptionWithContextInterface ? $e->getContext() : null,
                 ];
                 throw $e;
             }

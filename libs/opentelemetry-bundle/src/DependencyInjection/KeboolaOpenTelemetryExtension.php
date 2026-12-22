@@ -12,6 +12,7 @@ use Keboola\OpenTelemetryBundle\Log\TraceContextProcessor;
 use Keboola\OpenTelemetryBundle\Messenger\TraceContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerContextListener;
 use Keboola\OpenTelemetryBundle\Messenger\WorkerUnitListener;
+use Keboola\OpenTelemetryBundle\Tracing\RoutePathListener;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\API\Trace\TracerProviderInterface;
@@ -20,9 +21,11 @@ use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Console\ConsoleEvents;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Exception\EnvNotFoundException;
 use Symfony\Component\DependencyInjection\Extension\Extension;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 
 /**
@@ -66,6 +69,7 @@ class KeboolaOpenTelemetryExtension extends Extension
         $config = $this->processConfiguration(new Configuration(), $configs);
 
         $this->registerServices($config['app_name'], $container);
+        $this->registerRoutePaths($container);
         $this->registerConsole($config['console'], $container);
         $this->registerMessenger($config['messenger'], $container);
         $this->registerLogs($config['logs'], $container);
@@ -73,6 +77,18 @@ class KeboolaOpenTelemetryExtension extends Extension
             self::MISSING_PROTOBUF_WARNING_PARAMETER,
             $config['build_warnings']['missing_protobuf'],
         );
+    }
+
+    private function registerRoutePaths(ContainerBuilder $container): void
+    {
+        $container->register('keboola_open_telemetry.route_path_listener', RoutePathListener::class)
+            ->setArguments([
+                new Reference('router', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+                '%kernel.build_dir%',
+                '%kernel.debug%',
+            ])
+            ->addTag('kernel.event_subscriber')
+            ->addTag('kernel.cache_warmer');
     }
 
     /**

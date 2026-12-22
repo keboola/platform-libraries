@@ -1,0 +1,68 @@
+# 0052. Request spans are named by the path of the route
+
+## Context
+
+`opentelemetry-auto-symfony` names the server span `<method> <route name>`, such as `GET app_show`, and sets
+`http.route` to the route name. The HTTP semantic conventions want `http.route` to be the path template of the route,
+such as `/apps/{appId}`, and the span name `<method> <http.route>`
+([HTTP spans](https://github.com/open-telemetry/semantic-conventions/blob/main/docs/http/http-spans.md#name)). Services
+written in Go with [`keboola/go-opentelemetry`](https://github.com/keboola/go-opentelemetry) do that, so the same
+request has another name and another `http.route` in the two languages.
+
+## Decision
+
+- A listener of `kernel.terminate` with the lowest priority replaces the request attribute `_route` with the path of
+  the route. `opentelemetry-auto-symfony` reads the attribute right after the listeners, for the name and for
+  `http.route`.
+- This is the one exception to rule 1 of record [0006](0006-span-ownership-and-naming.md): the package changes what
+  contrib reads, and so the name of a contrib span. It still calls no `updateName()` on that span.
+- The path is the one of the route definition, as Symfony holds it: inline requirements and defaults are not part of
+  it, parameters of the container are resolved, and an optional parameter stays in it (`/blog/{page}`). A localized
+  route gives the path of the locale of the request.
+- The paths by route name are written to a file in the build directory when the container is built (a cache warmer),
+  and read from it for each request. In debug the file is written again when a route changes.
+- The listener leaves the attribute alone, and the name stays as contrib makes it, when the request has no recorded
+  server span, the router does not know the route name, or the application has no router.
+
+## Why
+
+- The exception follows a published convention and gives both languages one form. The reasons for rule 1 weigh
+  little here: the name does not depend on the order of hooks, as every listener of an event runs before a hook on
+  the method that dispatches it returns, and the change under dashboards comes with a release that says so.
+- A path template is defined in the code, so the number of names stays the number of routes.
+- Loading the route collection on each request is too slow. PHP 8.2, Symfony 7.4, attribute routes, debug off,
+  OPcache on, one process:
+
+| Routes | `getRouteCollection()`, median | Reading the file, median |
+|---|---|---|
+| 50 | 0.6 ms | 0.01 ms |
+| 300 | 2.8 ms | 0.06 ms |
+| 900 | 10.3 ms | 0.18 ms |
+
+- Tested with a listener that sets `_route`: the exported name follows on mod_php, PHP-FPM and RoadRunner 3.2.0.
+  The three releases of contrib that the package allows, 1.7.1 to 1.7.3, read `_route` in the same place.
+
+Limits:
+
+- An exception that no listener turns into a response ends the span before `kernel.terminate`: its name is the
+  method alone, as before.
+- A listener of `kernel.terminate` that throws keeps the later ones from running: the name keeps the route name.
+- After the termination of a traced request `_route` holds the path. A test that terminates a kernel and then reads
+  the route name from the request sees the path while tracing is on.
+- It depends on contrib reading `_route` and keeping the server span in the request attributes. If either changes,
+  names are those of contrib again and the tests of the package fail.
+
+## Alternatives rejected
+
+- **`updateName()` and `http.route` set by the package:** contrib sets both again after the listeners.
+- **A hook of the package that renames the span after the one of contrib:** the span is ended by then, and the order
+  of two hooks on one method depends on the order in which they were registered.
+- **Restoring `_route` after contrib has read it:** nothing of the application runs after `kernel.terminate`, and it
+  would need a hook on the application kernel for a case that only tests with tracing on can see.
+- **The route collection of the router on each request:** the cost above.
+- **The path rebuilt from the URL and the route parameters:** a value that is not found stays in the name, so the
+  number of names has no bound.
+
+## Date
+
+2026-12-22

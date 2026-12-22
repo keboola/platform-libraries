@@ -14,6 +14,7 @@ spans of a Messenger message to its sender, and writes the trace ids into the lo
   [excluded URLs](#excluded-urls)
 - [Run modes](#run-modes) and [units of work](#units-of-work)
 - [Spans of your code](#spans-of-your-code)
+- [Request spans](#request-spans)
 - [HTTP client and database spans](#http-client-and-database-spans)
 - [Logs](#logs)
 - [How it works](#how-it-works)
@@ -820,6 +821,23 @@ The rules for `app_name` are in the [configuration table](#symfony-configuration
 
 Add attributes to the span of a request, command or message and never rename it. Rename only your own span with
 `updateName()`.
+
+## Request spans
+
+The span of a request is named `<method> <path of the route>`, such as `GET /apps/{appId}`, and `http.route` is that
+path, as the [HTTP semantic conventions](https://opentelemetry.io/docs/specs/semconv/http/http-spans/#name) ask
+([record 0052](docs/decisions/0052-route-path-in-request-span-names.md)). There is nothing to set.
+
+- The paths are written to the build directory when the container is built. Build it with a warmed cache, as for the
+  routes of Symfony itself.
+- A request that matches no route, such as a 404 or a 405, has the method alone as its name. So does a request whose
+  exception no listener turns into a response.
+- A route name that the router does not know stays as it is.
+- After the termination of a traced request, the request attribute `_route` holds the path and no longer the route
+  name.
+
+**Upgrade from 0.7:** request spans and `http.route` held the route name, such as `GET app_show`. Change the
+dashboards, alerts and queries that use a route name to the path, such as `GET /apps/{appId}`.
 
 ## HTTP client and database spans
 

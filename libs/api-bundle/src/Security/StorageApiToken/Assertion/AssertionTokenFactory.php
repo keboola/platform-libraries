@@ -160,7 +160,6 @@ class AssertionTokenFactory
                 $exchanged->assertion,
                 $exchanged->expiresIn,
                 $exchanged->projectId,
-                $clientIp,
                 $renew,
             ),
         );
@@ -177,10 +176,6 @@ class AssertionTokenFactory
         $this->checkSender($request);
         $projectId = $this->tokenFactory->extractProjectId($request);
 
-        // Trusted only because the sender is checked above.
-        $clientIp = filter_var($request->headers->get(AssertionTransport::CLIENT_IP_HEADER), FILTER_VALIDATE_IP);
-        $clientIp = is_string($clientIp) ? $clientIp : null;
-
         ['expiresIn' => $expiresIn, 'purpose' => $purpose] = $this->readClaims($assertion);
         if ($expiresIn === 0) {
             throw new CustomUserMessageAuthenticationException(
@@ -192,14 +187,15 @@ class AssertionTokenFactory
 
         // A service further down replaces the assertion itself and repeats its purpose. An assertion
         // that names none cannot be replaced, so it is used until it ends.
-        $renew = function (string $current) use ($projectId, $purpose, $clientIp): ExchangedAssertion {
+        $renew = function (string $current) use ($projectId, $purpose): ExchangedAssertion {
             assert($current !== '' && $purpose !== null);
-            return $this->renew($projectId, $current, $purpose, $clientIp);
+            // A replacement carries no address of the end user, Connection does not read one there.
+            return $this->renew($projectId, $current, $purpose, null);
         };
 
         // Without a known lifetime the credential is not renewed: nothing is exchanged before Storage
         // has accepted the assertion.
-        $unverified = $this->createCredential($assertion, null, $projectId, $clientIp, $renew);
+        $unverified = $this->createCredential($assertion, null, $projectId, $renew);
         try {
             $tokenDetail = $this->tokenFactory->verifyAssertion($request, $unverified);
         } catch (CustomUserMessageAuthenticationException $e) {
@@ -236,7 +232,6 @@ class AssertionTokenFactory
             $assertion,
             $purpose === null ? null : $expiresIn,
             $projectId,
-            $clientIp,
             $renew,
         ));
     }
@@ -250,14 +245,12 @@ class AssertionTokenFactory
         string $assertion,
         ?int $expiresIn,
         int $projectId,
-        ?string $clientIp,
         Closure $renew,
     ): AssertionCredential {
         return new AssertionCredential(
             $assertion,
             $expiresIn,
             $projectId,
-            $clientIp,
             $this->serviceIdentity,
             $renew,
             $this->renewBeforeExpiry,

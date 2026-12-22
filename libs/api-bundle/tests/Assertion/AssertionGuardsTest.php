@@ -126,6 +126,58 @@ class AssertionGuardsTest extends TestCase
         self::assertSame([[$level, 'Assertion exchange was refused.', ['status' => $status]]], $logger->records);
     }
 
+    public function testExchangeEndsAtItsDeadline(): void
+    {
+        // A server of its own: it is still busy with the delayed answer when the test ends.
+        $slow = new FakeConnection();
+        $slow->setScenario(['exchangeDelay' => 3]);
+        $exchanger = new HttpAssertionExchanger(
+            $slow->url,
+            $this->createServiceIdentity(),
+            'test',
+            3,
+            30,
+            1,
+            new NullLogger(),
+        );
+        $startedAt = microtime(true);
+
+        try {
+            $exchanger->exchange(42, 'kbc_pat_secret', 'vault', null);
+            self::fail('Connection does not answer in time.');
+        } catch (AssertionExchangeException) {
+        }
+
+        // The attempt is cut at the deadline, not at its own timeout of 30 seconds, and nothing follows it.
+        self::assertLessThan(2.5, microtime(true) - $startedAt);
+        self::assertCount(1, $slow->getRequests());
+        $slow->stop();
+    }
+
+    public function testNoRetryIsStartedPastTheDeadline(): void
+    {
+        self::$connection->setScenario(['exchangeFailsAfter' => 0, 'exchangeStatus' => 500]);
+        $exchanger = new HttpAssertionExchanger(
+            self::$connection->url,
+            $this->createServiceIdentity(),
+            'test',
+            3,
+            30,
+            2,
+            new NullLogger(),
+        );
+
+        try {
+            $exchanger->exchange(42, 'kbc_pat_secret', 'vault', null);
+            self::fail('The exchange fails.');
+        } catch (AssertionExchangeException $e) {
+            self::assertSame(500, $e->status);
+        }
+
+        // One retry after a second; the next wait of two seconds would end after the deadline.
+        self::assertCount(2, self::$connection->getRequests());
+    }
+
     public function testFailedCallLeavesNoRequestInTheException(): void
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
@@ -216,7 +268,7 @@ class AssertionGuardsTest extends TestCase
 
     private function createExchanger(string $url, LoggerInterface $logger = new NullLogger()): HttpAssertionExchanger
     {
-        return new HttpAssertionExchanger($url, $this->createServiceIdentity(), 'test', 0, 5, $logger);
+        return new HttpAssertionExchanger($url, $this->createServiceIdentity(), 'test', 0, 5, 45, $logger);
     }
 
     private function createServiceIdentity(): RequestAuthenticatorInterface
@@ -239,7 +291,6 @@ class AssertionGuardsTest extends TestCase
             'kbc_txn_first',
             300,
             42,
-            null,
             $this->createServiceIdentity(),
             $renew,
             60,

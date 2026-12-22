@@ -18,6 +18,7 @@ final class FakeConnection
         'exchangeStatus' => 401,
         'exchangeCode' => 'some.code',
         'exchangeFailsAfter' => 1000,
+        'exchangeDelay' => 0,
         'senderStatus' => 200,
         'senderScopes' => ['storage:assertion:act'],
         'verifyStatus' => 200,

@@ -40,7 +40,6 @@ final class AssertionCredential implements RequestAuthenticatorInterface
         private string $assertion,
         ?int $expiresIn,
         public readonly int $projectId,
-        public readonly ?string $clientIp,
         private readonly RequestAuthenticatorInterface $serviceIdentity,
         private readonly Closure $renew,
         private readonly int $renewBeforeExpiry,
@@ -96,7 +95,6 @@ final class AssertionCredential implements RequestAuthenticatorInterface
             $request,
             $this->current(),
             $this->projectId,
-            $this->clientIp,
             $this->serviceIdentity,
         );
     }

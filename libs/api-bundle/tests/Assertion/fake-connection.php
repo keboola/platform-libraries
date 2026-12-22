@@ -49,6 +49,9 @@ $detail = array_merge($detail, $scenario['detail']);
 
 switch ($path) {
     case '/manage/internal/auth-bridge/assertions/exchange':
+        if (is_int($scenario['exchangeDelay'])) {
+            sleep($scenario['exchangeDelay']);
+        }
         if ($exchangeCount > $scenario['exchangeFailsAfter']) {
             if ($exchangeStatus === 302) {
                 header('Location: ' . $redirectTo, true, 302);

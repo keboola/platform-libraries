@@ -26,6 +26,8 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
 {
     private const PATH = '/manage/internal/auth-bridge/assertions/exchange';
     private const RETRY_INITIAL_INTERVAL_MS = 1000;
+    /** An attempt with less time than this cannot succeed, and a timeout which rounds to zero means none. */
+    private const MIN_ATTEMPT_SECONDS = 0.05;
     private const CALLER_REFUSAL_STATUSES = [400, 401, 403];
 
     public function __construct(
@@ -34,6 +36,7 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         private readonly string $userAgent,
         private readonly int $backoffMaxTries,
         private readonly int $timeout,
+        private readonly int $deadline,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -45,9 +48,14 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         string $purpose,
         ?string $clientIp,
     ): ExchangedAssertion {
+        $endsAt = microtime(true) + $this->deadline;
+        $attempts = 0;
         try {
-            $response = $this->createRetryProxy()->call(
-                fn() => $this->send($projectId, $subjectToken, $purpose, $clientIp),
+            $response = $this->createRetryProxy($endsAt, $attempts)->call(
+                function () use ($projectId, $subjectToken, $purpose, $clientIp, $endsAt, &$attempts) {
+                    $attempts++;
+                    return $this->send($projectId, $subjectToken, $purpose, $clientIp, $endsAt);
+                },
             );
         } catch (AssertionExchangeException $e) {
             // Status only: the headers hold credentials and the body may echo them.
@@ -77,6 +85,7 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         string $subjectToken,
         string $purpose,
         ?string $clientIp,
+        float $endsAt,
     ): ResponseInterface {
         $headers = [
             'Content-Type' => 'application/json',
@@ -98,12 +107,18 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
             json_encode($body, JSON_THROW_ON_ERROR),
         ));
 
+        $left = $endsAt - microtime(true);
+        if ($left < self::MIN_ATTEMPT_SECONDS) {
+            throw new AssertionExchangeException('Assertion exchange did not finish before its deadline.');
+        }
+        $timeout = min((float) $this->timeout, $left);
+
         // A redirect would carry X-Subject-Token and the service identity to another location.
         $response = (new GuzzleClient())->send($request, [
             'http_errors' => false,
             'allow_redirects' => false,
-            'connect_timeout' => $this->timeout,
-            'timeout' => $this->timeout,
+            'connect_timeout' => $timeout,
+            'timeout' => $timeout,
         ]);
 
         $status = $response->getStatusCode();
@@ -146,13 +161,27 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         return new ExchangedAssertion($assertion, $expiresIn, $projectId, $tokenDetail);
     }
 
-    private function createRetryProxy(): RetryProxy
+    private function createRetryProxy(float $endsAt, int &$attempts): RetryProxy
     {
-        // 503 is Connection's maintenance answer and is surfaced at once.
+        // 503 is Connection's maintenance answer and is surfaced at once. No attempt is waited for which the
+        // deadline would not let start.
+        $failure = null;
+        $retryAt = 0.0;
+
         return new RetryProxy(
             new CallableRetryPolicy(
-                static fn(Throwable $e): bool => $e instanceof ConnectException
-                    || ($e instanceof AssertionExchangeException && $e->status >= 500 && $e->status !== 503),
+                static function (Throwable $e) use ($endsAt, &$attempts, &$failure, &$retryAt): bool {
+                    // The proxy asks before and after the wait, so the time of the next attempt is set once.
+                    if ($e !== $failure) {
+                        $failure = $e;
+                        $backoff = self::RETRY_INITIAL_INTERVAL_MS * 2 ** max(0, $attempts - 1) / 1000;
+                        $retryAt = microtime(true) + $backoff;
+                    }
+
+                    return ($e instanceof ConnectException
+                            || ($e instanceof AssertionExchangeException && $e->status >= 500 && $e->status !== 503))
+                        && $retryAt + self::MIN_ATTEMPT_SECONDS < $endsAt;
+                },
                 $this->backoffMaxTries + 1,
             ),
             new ExponentialBackOffPolicy(self::RETRY_INITIAL_INTERVAL_MS),

@@ -30,6 +30,7 @@ keboola_api:
   assertion_enabled: false            # default
   assertion_purpose: ~                # required while assertion_enabled is on, no default
   assertion_exchange_timeout: 30      # seconds per exchange attempt
+  assertion_exchange_deadline: 45     # seconds for one exchange over all its attempts
   assertion_renew_before_expiry: 60   # seconds; an assertion lives 5 minutes
 ```
 
@@ -251,7 +252,7 @@ identity of the calling service.
 Outgoing calls:
 
 - **Storage API**: use `StorageClientApiFactory`. Its clients send the assertion, the project, the service
-  identity and the client IP with every request. A client built by hand from the token value is refused by
+  identity with every request. A client built by hand from the token value is refused by
   the receiver.
 - **Other services**: use `$token->createRequestAuthenticator()`.
 - `getTokenValue()` returns the current assertion, which changes during a long request. Do not store it,
@@ -263,7 +264,14 @@ assertion of an authority is not exchanged, it is used until it ends). The renew
 next outgoing call, so a service that makes no call for longer than the remaining lifetime is refused.
 A refused renewal throws an `HttpException` and every later use of the token throws the same.
 
-The client IP is `Request::getClientIp()`, so configure the trusted proxies of the service: without them
+An exchange which Connection does not answer, or answers with `500`, `502` or `504`, is tried up to
+`auth.client_options.backoff_max_tries` more times. Each attempt is limited to `assertion_exchange_timeout` and
+all of them together, with the waits between them, to `assertion_exchange_deadline`; keep that below the request
+timeout in front of the service. A retried attempt which did reach Connection has issued, and audited, an
+assertion of its own.
+
+The client IP, sent with the exchange of an outside credential only, is `Request::getClientIp()`, so configure
+the trusted proxies of the service: without them
 Connection sees the address of the proxy and refuses a PAT with an IP allowlist.
 
 Connection does not decide on data the service keeps itself. Decide from the token (role, permissions,

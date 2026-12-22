@@ -10,9 +10,9 @@ use Psr\Http\Message\RequestInterface;
 use SensitiveParameter;
 
 /**
- * How an assertion travels between services: `Authorization: Bearer kbc_txn_…` with the project,
- * the sender's own identity in `X-Kubernetes-Authorization` and the end user's IP. This class is the
- * only place that knows the header layout of an outgoing call.
+ * How an assertion travels between services: `Authorization: Bearer kbc_txn_…` with the project and
+ * the sender's own identity in `X-Kubernetes-Authorization`. This class is the only place that knows the
+ * header layout of an outgoing call.
  */
 final class AssertionTransport
 {
@@ -32,14 +32,8 @@ final class AssertionTransport
         #[SensitiveParameter]
         string $assertion,
         int $projectId,
-        ?string $clientIp,
         RequestAuthenticatorInterface $serviceIdentity,
     ): RequestInterface {
-        $request = (new BearerTokenAuthenticator($assertion, (string) $projectId))($request);
-        if ($clientIp !== null) {
-            $request = $request->withHeader(self::CLIENT_IP_HEADER, $clientIp);
-        }
-
-        return $serviceIdentity($request);
+        return $serviceIdentity((new BearerTokenAuthenticator($assertion, (string) $projectId))($request));
     }
 }

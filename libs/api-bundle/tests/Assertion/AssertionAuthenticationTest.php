@@ -227,7 +227,8 @@ class AssertionAuthenticationTest extends TestCase
         self::assertStringStartsWith('Bearer kbc_txn_', $outgoing->getHeaderLine('Authorization'));
         self::assertSame('Bearer own-service-jwt', $outgoing->getHeaderLine('X-Kubernetes-Authorization'));
         self::assertSame('42', $outgoing->getHeaderLine('X-KBC-ProjectId'));
-        self::assertSame(self::CLIENT_IP, $outgoing->getHeaderLine('X-KBC-Client-Ip'));
+        // Connection reads the address on the exchange of a credential only.
+        self::assertSame('', $outgoing->getHeaderLine('X-KBC-Client-Ip'));
     }
 
     public function testSeveralAttributesExchangeOnce(): void
@@ -391,7 +392,7 @@ class AssertionAuthenticationTest extends TestCase
         self::assertSame('Bearer own-service-jwt', $requests[1]['headers']['x-kubernetes-authorization']);
         self::assertSame($this->assertionHeaders()['Authorization'], $requests[1]['headers']['authorization']);
         self::assertSame('42', $requests[1]['headers']['x-kbc-projectid']);
-        self::assertSame('198.51.100.1', $requests[1]['headers']['x-kbc-client-ip']);
+        self::assertArrayNotHasKey('x-kbc-client-ip', $requests[1]['headers']);
     }
 
     public static function provideRefusedSender(): Generator
@@ -969,7 +970,7 @@ class AssertionAuthenticationTest extends TestCase
         self::assertStringEndsWith('.' . $expectedSuffix, $call['headers']['authorization']);
         self::assertSame('42', $call['headers']['x-kbc-projectid']);
         self::assertSame('Bearer own-service-jwt', $call['headers']['x-kubernetes-authorization']);
-        self::assertSame(self::CLIENT_IP, $call['headers']['x-kbc-client-ip']);
+        self::assertArrayNotHasKey('x-kbc-client-ip', $call['headers']);
         self::assertArrayNotHasKey('x-storageapi-token', $call['headers']);
     }
 }

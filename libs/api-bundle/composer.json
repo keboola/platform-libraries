@@ -32,6 +32,9 @@
         "symfony/monolog-bundle": "^3.8",
         "symfony/security-bundle": "^6.0|^7.0"
     },
+    "conflict": {
+        "keboola/storage-api-client": "<18.15.0"
+    },
     "require-dev": {
         "keboola/api-error-control": "4.3",
         "keboola/coding-standard": "^15.0",

@@ -16,6 +16,8 @@ class ApiClientOptions
 
     /**
      * @param int<0, max> $backoffMaxTries
+     * @param null|Closure|HandlerStack $requestHandler A HandlerStack is copied when the client is built,
+     *     so middleware pushed on it later does not apply to that client.
      */
     public function __construct(
         public readonly string $userAgent = 'Keboola PHP API Client',

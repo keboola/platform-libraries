@@ -17,6 +17,7 @@ use Keboola\SyncActionsClient\Exception\SyncActionsClientException;
 use Keboola\SyncActionsClient\Model\ActionResponse;
 use Keboola\SyncActionsClient\Model\ListActionsResponse;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 use stdClass;
 use Webmozart\Assert\Assert;
 
@@ -35,6 +36,7 @@ class SyncActionsApiClient
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         string|RequestAuthenticatorInterface $token,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = self::DEFAULT_BACKOFF_MAX_TRIES,

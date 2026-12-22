@@ -17,6 +17,7 @@ use Keboola\VaultApiClient\Variables\Model\ListOptions;
 use Keboola\VaultApiClient\Variables\Model\Variable;
 use Keboola\VaultApiClient\VaultErrorMessageResolver;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 use Webmozart\Assert\Assert;
 
 class VariablesApiClient
@@ -34,6 +35,7 @@ class VariablesApiClient
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         string|RequestAuthenticatorInterface $token,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = self::DEFAULT_BACKOFF_MAX_TRIES,

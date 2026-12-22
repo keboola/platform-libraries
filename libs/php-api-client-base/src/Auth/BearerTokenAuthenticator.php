@@ -37,10 +37,9 @@ final readonly class BearerTokenAuthenticator implements RequestAuthenticatorInt
         private ?string $projectId = null,
     ) {
         Assert::stringNotEmpty($token, 'Bearer token must not be empty');
-        // No %s in the message: webmozart formats the value into it, which would leak the token.
-        Assert::regex(
-            $token,
-            self::TOKEN_PATTERN,
+        // The assertion gets the match result only: its frame would keep a token argument in the trace.
+        Assert::true(
+            preg_match(self::TOKEN_PATTERN, $token) === 1,
             'Bearer token must be a non-empty string of visible ASCII characters',
         );
         Assert::nullOrStringNotEmpty($projectId, 'Project id must not be empty when provided');

@@ -35,9 +35,11 @@ request has another name and another `http.route` in the two languages.
 
 | Routes | `getRouteCollection()`, median | Reading the file, median |
 |---|---|---|
-| 50 | 0.6 ms | 0.01 ms |
-| 300 | 2.8 ms | 0.06 ms |
-| 900 | 10.3 ms | 0.18 ms |
+| 50 | 0.5 ms | under 0.001 ms |
+| 300 | 3 ms | under 0.001 ms |
+| 900 | 12 ms | under 0.001 ms |
+
+  Without OPcache, reading the file of 900 routes costs about 0.3 ms.
 
 - Tested with a listener that sets `_route`: the exported name follows on mod_php, PHP-FPM and RoadRunner 3.2.0.
   The three releases of contrib that the package allows, 1.7.1 to 1.7.3, read `_route` in the same place.

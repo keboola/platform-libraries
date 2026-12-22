@@ -80,6 +80,8 @@ class RoutingTestKernel extends Kernel
         $routes->add('blog', '/blog/{page?1}')->controller($show);
         $routes->add('prefixed', '/%api_prefix%/things')->controller($show);
         $routes->add('article', ['en' => '/en/article/{id}', 'cs' => '/cs/clanek/{id}'])->controller($show);
+        // Symfony takes a list of paths as localized routes with the locales 0 and 1
+        $routes->add('files', ['/files/{id}', '/documents/{id}'])->controller($show);
         $routes->add('failure', '/failures/{id}')->controller(RoutingTestController::class . '::fail');
         $routes->add('parent', '/parents/{id}')->controller(RoutingTestController::class . '::forward');
     }

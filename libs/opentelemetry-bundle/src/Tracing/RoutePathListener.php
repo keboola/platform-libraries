@@ -57,7 +57,7 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
         }
         // Symfony stores a localized route as "<name>.<locale>"
         $locale = $attributes->get('_locale');
-        $path = $paths[$route] ?? (is_string($locale) ? $paths[$route . '.' . $locale] ?? null : null);
+        $path = $paths[$route] ?? (is_scalar($locale) ? $paths[$route . '.' . $locale] ?? null : null);
         if ($path !== null) {
             $attributes->set('_route', $path);
         }

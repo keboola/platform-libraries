@@ -18,11 +18,13 @@ use OpenTelemetry\SDK\Trace\TracerProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\TerminateEvent;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\KernelEvents;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Routing\RouterInterface;
@@ -69,7 +71,8 @@ class RoutePathListenerTest extends TestCase
         yield 'container parameter in the path' => ['GET', '/api/things', 'GET /api/things', '/api/things'];
         yield 'localized route, en' => ['GET', '/en/article/7', 'GET /en/article/{id}', '/en/article/{id}'];
         yield 'localized route, cs' => ['GET', '/cs/clanek/7', 'GET /cs/clanek/{id}', '/cs/clanek/{id}'];
-        yield 'unknown URL' => ['GET', '/nothing/here/123', 'GET', null];
+        yield 'second path of a list' => ['GET', '/documents/7', 'GET /documents/{id}', '/documents/{id}'];
+        yield 'unknown URL' =>['GET', '/nothing/here/123', 'GET', null];
         yield 'method not allowed' => ['POST', '/apps/123', 'POST', null];
         yield 'controller that throws' => ['GET', '/failures/9', 'GET /failures/{id}', '/failures/{id}'];
     }
@@ -108,6 +111,30 @@ class RoutePathListenerTest extends TestCase
         $this->serve($request);
 
         self::assertSame('GET set_by_hand', $this->serverSpan()->getName());
+    }
+
+    public static function applicationListenerProvider(): Generator
+    {
+        // the order of two listeners with the same priority is the order of their registration
+        yield 'before the listener of the package' => [PHP_INT_MIN + 1];
+        yield 'after the listener of the package' => [PHP_INT_MIN];
+    }
+
+    #[DataProvider('applicationListenerProvider')]
+    public function testAPathThatTheApplicationSetsItselfStays(int $priority): void
+    {
+        $kernel = $this->boot();
+        $dispatcher = $kernel->getContainer()->get('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+        $dispatcher->addListener(KernelEvents::TERMINATE, static function (TerminateEvent $event): void {
+            $event->getRequest()->attributes->set('_route', '/legacy/{id}');
+        }, $priority);
+
+        $request = Request::create('/apps/123');
+        $kernel->terminate($request, $kernel->handle($request));
+
+        self::assertSame('GET /legacy/{id}', $this->serverSpan()->getName());
+        self::assertSame('/legacy/{id}', $this->serverSpan()->getAttributes()->get('http.route'));
     }
 
     public function testKeepsTheNameOfTheMethodWhenTheExceptionLeavesTheKernel(): void

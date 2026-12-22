@@ -43,6 +43,16 @@ final class AssertionCredential implements RequestAuthenticatorInterface
     }
 
     /**
+     * The assertion as it is, without renewing it: for building clients and tokens, which make no call.
+     *
+     * @return non-empty-string
+     */
+    public function held(): string
+    {
+        return $this->assertion;
+    }
+
+    /**
      * @return non-empty-string
      */
     public function current(): string

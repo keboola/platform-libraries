@@ -14,6 +14,7 @@ final class FakeConnection
     private const DEFAULTS = [
         'projectId' => 42,
         'role' => 'admin',
+        'detail' => [],
         'exchangeStatus' => 401,
         'exchangeCode' => 'some.code',
         'exchangeFailsAfter' => 1000,

@@ -179,6 +179,13 @@ class AssertionTokenFactory
         $clientIp = is_string($clientIp) ? $clientIp : null;
 
         ['expiresIn' => $expiresIn, 'purpose' => $purpose] = $this->readClaims($assertion);
+        if ($expiresIn === 0) {
+            throw new CustomUserMessageAuthenticationException(
+                'Invalid authentication token.',
+                [],
+                Response::HTTP_UNAUTHORIZED,
+            );
+        }
 
         // A service further down replaces the assertion itself and repeats its purpose. An assertion
         // that names none cannot be replaced, so it is used until it ends.
@@ -187,7 +194,25 @@ class AssertionTokenFactory
             return $this->renew($projectId, $current, $purpose, $clientIp);
         };
 
-        return $this->tokenFactory->verifyAssertion($request, $this->createCredential(
+        // Without a known lifetime the credential is not renewed: nothing is exchanged before Storage
+        // has accepted the assertion.
+        $unverified = $this->createCredential($assertion, null, $projectId, $clientIp, $renew);
+        try {
+            $tokenDetail = $this->tokenFactory->verifyAssertion($request, $unverified);
+        } catch (AuthenticationException $e) {
+            throw $e;
+        } catch (RuntimeException $e) {
+            // The ServiceAccount token of this service cannot be read.
+            $this->logger->warning('The assertion could not be verified.', ['reason' => $e->getMessage()]);
+            throw new CustomUserMessageAuthenticationException(
+                'Token verification is temporarily unavailable.',
+                [],
+                Response::HTTP_BAD_GATEWAY,
+                $e,
+            );
+        }
+
+        return new AssertionStorageApiToken($tokenDetail, $this->createCredential(
             $assertion,
             $purpose === null ? null : $expiresIn,
             $projectId,

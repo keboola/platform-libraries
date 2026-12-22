@@ -41,6 +41,8 @@ $detail = [
     'owner' => ['id' => $scenario['projectId'], 'name' => 'project', 'features' => ['queuev2']],
     'admin' => ['id' => 7, 'role' => $scenario['role']],
 ];
+assert(is_array($scenario['detail']));
+$detail = array_merge($detail, $scenario['detail']);
 
 switch ($path) {
     case '/manage/internal/auth-bridge/assertions/exchange':

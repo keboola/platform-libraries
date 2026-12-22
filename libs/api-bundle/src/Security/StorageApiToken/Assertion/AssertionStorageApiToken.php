@@ -20,7 +20,7 @@ class AssertionStorageApiToken extends StorageApiToken
         array $tokenInfo,
         private readonly AssertionCredential $credential,
     ) {
-        parent::__construct($tokenInfo, $credential->current(), AuthType::BEARER, $credential->projectId);
+        parent::__construct($tokenInfo, $credential->held(), AuthType::BEARER, $credential->projectId);
     }
 
     /**

@@ -8,7 +8,6 @@ use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
-use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionStorageApiToken;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ManageApi\ClientException as ManageApiClientException;
@@ -140,8 +139,10 @@ class StorageApiTokenFactory
     /**
      * Verifies an assertion received from another service against Storage's tokens/verify, with this
      * service's own identity. Error mapping is identical to {@see self::createFromValue()}.
+     *
+     * @return array<mixed> the token detail
      */
-    public function verifyAssertion(Request $request, AssertionCredential $credential): AssertionStorageApiToken
+    public function verifyAssertion(Request $request, AssertionCredential $credential): array
     {
         $storageApiClient = $this->clientFactory
             ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)
@@ -153,7 +154,7 @@ class StorageApiTokenFactory
         // No service acting with an assertion may hold a Storage token value (D100).
         unset($tokenInfo['token']);
 
-        return new AssertionStorageApiToken($tokenInfo, $credential);
+        return $tokenInfo;
     }
 
     /**

@@ -75,7 +75,7 @@ class StorageClientRequestFactory
             $options->addValuesFrom($overrides);
         }
 
-        $options->setToken($credential->current());
+        $options->setToken($credential->held());
         $options->setAuthType(AuthType::BEARER);
         $options->setProjectId($credential->projectId);
         $options->setRunId($this->resolveRunId($request, $options));

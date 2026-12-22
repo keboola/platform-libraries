@@ -21,6 +21,8 @@ use Keboola\ApiBundle\Security\TokenInterface;
 use Keboola\ApiBundle\StorageApiClient\StorageClientApiFactory;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
+use Keboola\PermissionChecker\BranchType;
+use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\PermissionChecker;
@@ -508,6 +510,97 @@ class AssertionAuthenticationTest extends TestCase
             }
             self::assertSame($canModify, $allowed, $path);
         }
+    }
+
+    public static function provideComponentGrants(): Generator
+    {
+        yield 'custom role without grants' => [
+            'detail' => ['isCustomRoleToken' => true],
+            'canRun' => false,
+        ];
+        yield 'custom role granting another component' => [
+            'detail' => ['isCustomRoleToken' => true, 'componentAccess' => ['keboola.other']],
+            'canRun' => false,
+        ];
+        yield 'custom role granting the component' => [
+            'detail' => ['isCustomRoleToken' => true, 'componentAccess' => ['keboola.wanted']],
+            'canRun' => true,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $detail
+     */
+    #[DataProvider('provideComponentGrants')]
+    public function testNarrowedCredentialIsRefusedByAComponentCheck(array $detail, bool $canRun): void
+    {
+        self::$connection->setScenario(['detail' => $detail]);
+        $checker = new PermissionChecker();
+
+        $tokens = [
+            'exchanged PAT' => $this->authenticate($this->createRequest(StorageController::class, [
+                'Authorization' => 'Bearer kbc_pat_secret',
+                'X-KBC-ProjectId' => '42',
+            ])),
+            'received assertion' => $this->authenticate(
+                $this->createRequest(StorageController::class, $this->assertionHeaders()),
+            ),
+        ];
+
+        foreach ($tokens as $path => $token) {
+            try {
+                $checker->checkPermissions($token, new CanRunAction(BranchType::DEV, 'keboola.wanted'));
+                $allowed = true;
+            } catch (PermissionDeniedException) {
+                $allowed = false;
+            }
+            self::assertSame($canRun, $allowed, $path);
+        }
+    }
+
+    public function testExpiredAssertionIsRefusedWithoutAnyExchange(): void
+    {
+        $headers = $this->assertionHeaders();
+        TestClock::$now += 100;
+
+        $exception = $this->captureFailure($this->createRequest(StorageController::class, $headers));
+
+        self::assertSame(401, $exception->getCode());
+        self::assertSame([self::SENDER_CHECK], array_column(self::$connection->getRequests(), 'path'));
+    }
+
+    public function testNearlyExpiredAssertionIsVerifiedBeforeItIsReplaced(): void
+    {
+        self::$connection->setScenario(['exchangeFailsAfter' => 0]);
+        $headers = $this->assertionHeaders();
+        TestClock::$now += 99;
+
+        $token = $this->authenticate($this->createRequest(StorageController::class, $headers));
+
+        self::assertSame(
+            [self::SENDER_CHECK, self::STORAGE_VERIFY],
+            array_column(self::$connection->getRequests(), 'path'),
+        );
+        // The replacement happens on the first use, and its refusal ends the request there.
+        $this->expectException(HttpException::class);
+        $token->getTokenValue();
+    }
+
+    public function testUnreadableServiceIdentityEndsAReceivedAssertionWith502(): void
+    {
+        $tokenPath = self::$workDir . '/sa-token';
+        rename($tokenPath, $tokenPath . '.away');
+        try {
+            $exception = $this->captureFailure(
+                $this->createRequest(StorageController::class, $this->assertionHeaders()),
+            );
+        } finally {
+            rename($tokenPath . '.away', $tokenPath);
+        }
+
+        self::assertInstanceOf(AuthenticationException::class, $exception);
+        self::assertSame(502, $exception->getCode());
+        self::assertSame([self::SENDER_CHECK], array_column(self::$connection->getRequests(), 'path'));
     }
 
     public function testSwitchOffKeepsTheVerifyAndResolvePaths(): void

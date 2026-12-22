@@ -127,6 +127,18 @@ class RequestTokenTest extends TestCase
         yield 'both empty' => ['headers' => ['Authorization' => '', 'X-StorageApi-Token' => '']];
     }
 
+    public function testDumpDoesNotShowTheToken(): void
+    {
+        $credential = new RequestToken('secret-value', RequestTokenType::OAuthToken);
+
+        ob_start();
+        var_dump($credential);
+        $dump = (string) ob_get_clean() . print_r($credential, true);
+
+        self::assertStringNotContainsString('secret-value', $dump);
+        self::assertSame('secret-value', $credential->token);
+    }
+
     public function testTryFromRequestIgnoresEmptyAuthorizationAndFallsBackToStorageApiToken(): void
     {
         $request = Request::create('https://keboola.com');

@@ -133,7 +133,11 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         }
 
         if ($authAttribute->acceptJobPlatformPod) {
-            $token = $this->tokenFactory->verifyPodToken($request, $credential->token);
+            try {
+                $token = $this->tokenFactory->verifyPodToken($request, $credential->token);
+            } catch (CustomUserMessageAuthenticationException $refusal) {
+                throw $this->explainPodRefusal($refusal, $credential, $request);
+            }
             $tokenInfo = $token->getTokenInfo();
             // A token which only looks like one of a pod is refused.
             if (!array_key_exists(StorageApiTokenFactory::PRINCIPAL_KIND_FIELD, $tokenInfo)) {
@@ -158,6 +162,32 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         assert($this->assertionTokenFactory !== null);
 
         return $this->assertionTokenFactory->authenticate($request, $credential);
+    }
+
+    /**
+     * Storage does not say why it refuses the token of a pod. While an assertion switch is on, the exchange is
+     * asked, so that the app of an ended pod token or identity learns that. Its answer is used for nothing else:
+     * any other one, an assertion included, leaves the refusal of Storage.
+     */
+    private function explainPodRefusal(
+        CustomUserMessageAuthenticationException $refusal,
+        RequestToken $credential,
+        Request $request,
+    ): CustomUserMessageAuthenticationException {
+        if ((!$this->assertionEnabled && !$this->assertionPodsEnabled)
+            || !in_array($refusal->getCode(), [Response::HTTP_UNAUTHORIZED, Response::HTTP_FORBIDDEN], true)
+        ) {
+            return $refusal;
+        }
+        assert($this->assertionTokenFactory !== null);
+
+        try {
+            $this->assertionTokenFactory->authenticate($request, $credential);
+        } catch (CustomUserMessageAuthenticationException $e) {
+            return AssertionTokenFactory::isEndOfPod($e) ? $e : $refusal;
+        }
+
+        return $refusal;
     }
 
     public function authorizeToken(AuthAttributeInterface $authAttribute, TokenInterface $token): void

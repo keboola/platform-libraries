@@ -28,6 +28,16 @@ final class RequestToken
     }
 
     /**
+     * Keeps the token out of var_dump() and print_r(). A dumper which walks the public properties still sees it.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return ['token' => '***', 'type' => $this->type];
+    }
+
+    /**
      * Classify the token an incoming request carries, or null if none is present (named after
      * {@see \BackedEnum::tryFrom()}: absence of a token is an expected outcome, not an error):
      * `Authorization: Bearer <kbc_at_*|kbc_pat_*>` is {@see RequestTokenType::Programmatic}, any other

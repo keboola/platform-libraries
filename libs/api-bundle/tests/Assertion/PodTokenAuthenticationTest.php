@@ -328,6 +328,7 @@ class PodTokenAuthenticationTest extends TestCase
     public static function provideProjectHeaders(): Generator
     {
         yield 'project of the pod' => ['42', null];
+        yield 'empty header' => ['', null];
         yield 'another project' => ['43', 403];
         yield 'not a project' => ['nonsense', 400];
     }
@@ -492,7 +493,180 @@ class PodTokenAuthenticationTest extends TestCase
         self::assertSame($expected, $failure->getCode());
         self::assertNull($failure->getPrevious());
         self::assertStringNotContainsString($podToken, $failure->getMessage());
+        // A refusal of Storage asks the exchange whether the pod has ended.
+        self::assertSame(
+            $status < 500 ? [self::STORAGE_VERIFY, self::EXCHANGE] : [self::STORAGE_VERIFY],
+            $this->getPaths(),
+        );
+    }
+
+    public static function provideEndedPods(): Generator
+    {
+        foreach (['pods only' => self::PODS, 'full switch' => self::FULL] as $name => $mode) {
+            yield "expired token, $name" => [$mode, 401, 'auth.podTokenExpired'];
+            yield "ended identity, $name" => [$mode, 403, 'auth.podIdentityEnded'];
+        }
+    }
+
+    #[DataProvider('provideEndedPods')]
+    public function testEndedAppPodIsNamedOnAnOptedInRoute(string $mode, int $status, string $code): void
+    {
+        self::$connection->setScenario([
+            'verifyStatus' => 401,
+            'exchangeFailsAfter' => 0,
+            'exchangeStatus' => $status,
+            'exchangeCode' => $code,
+        ]);
+
+        $failure = $this->captureFailure(
+            $mode,
+            $this->createPodRequest(JobPlatformPodController::class, $this->podToken()),
+        );
+
+        self::assertSame($status, $failure->getCode());
+        self::assertSame(['errorCode' => $code], $this->getContext($failure));
+        self::assertSame([self::STORAGE_VERIFY, self::EXCHANGE], $this->getPaths());
+    }
+
+    public static function provideOtherAnswersToARefusedPod(): Generator
+    {
+        // Connection refuses the pod of a job at the exchange.
+        yield 'refused by the exchange' => [['exchangeFailsAfter' => 0, 'exchangeStatus' => 403]];
+        yield 'exchange failing' => [['exchangeFailsAfter' => 0, 'exchangeStatus' => 503]];
+        yield 'exchange which issues an assertion' => [[]];
+    }
+
+    /**
+     * @param array<string, mixed> $exchange
+     */
+    #[DataProvider('provideOtherAnswersToARefusedPod')]
+    public function testRefusalOfStorageStandsWhateverElseTheExchangeSays(array $exchange): void
+    {
+        self::$connection->setScenario(['verifyStatus' => 401] + $exchange);
+
+        $failure = $this->captureFailure(
+            self::PODS,
+            $this->createPodRequest(JobPlatformPodController::class, $this->podToken()),
+        );
+
+        self::assertSame(401, $failure->getCode());
+        self::assertNull($this->getContext($failure));
+        self::assertNull($failure->getPrevious());
+        self::assertSame([self::STORAGE_VERIFY, self::EXCHANGE], $this->getPaths());
+    }
+
+    public function testRefusalOfStorageAsksNoExchangeWithTheSwitchesOff(): void
+    {
+        self::$connection->setScenario(['verifyStatus' => 401]);
+
+        $failure = $this->captureFailure(
+            self::OFF,
+            $this->createPodRequest(JobPlatformPodController::class, $this->podToken()),
+        );
+
+        self::assertSame(401, $failure->getCode());
         self::assertSame([self::STORAGE_VERIFY], $this->getPaths());
+    }
+
+    #[DataProvider('provideExchangingModes')]
+    public function testPodBearerDecidesBesideAStorageToken(string $mode): void
+    {
+        $podToken = $this->podToken();
+
+        $token = $this->authenticate($mode, $this->createRequest(StorageController::class, [
+            'Authorization' => 'Bearer ' . $podToken,
+            'X-StorageApi-Token' => '42-10-secret',
+        ]));
+
+        self::assertInstanceOf(AssertionStorageApiToken::class, $token);
+        $requests = self::$connection->getRequests();
+        self::assertSame([self::EXCHANGE], $this->getPaths());
+        self::assertSame('Bearer ' . $podToken, $requests[0]['headers']['x-subject-token']);
+        self::assertStringNotContainsString('42-10-secret', (string) json_encode($requests));
+    }
+
+    public function testSchemeOfAPodTokenIsReadInAnyCase(): void
+    {
+        $request = fn(): Request => $this->createRequest(StorageController::class, [
+            'Authorization' => 'bearer ' . $this->podToken(),
+        ]);
+
+        self::assertSame(403, $this->captureFailure(self::OFF, $request())->getCode());
+        self::assertSame([], $this->getPaths());
+        self::assertInstanceOf(AssertionStorageApiToken::class, $this->authenticate(self::PODS, $request()));
+    }
+
+    #[DataProvider('provideExchangingModes')]
+    public function testLongRequestFailsOnceTheIdentityOfThePodHasEnded(string $mode): void
+    {
+        self::$connection->setScenario([
+            'exchangeFailsAfter' => 1,
+            'exchangeStatus' => 403,
+            'exchangeCode' => 'auth.podIdentityEnded',
+        ]);
+        $token = $this->authenticate($mode, $this->createPodRequest(StorageController::class, $this->podToken()));
+        TestClock::$now += 300;
+
+        try {
+            $token->getTokenValue();
+            self::fail('The assertion of an ended identity must not be used.');
+        } catch (HttpException $e) {
+            self::assertSame(403, $e->getStatusCode());
+            self::assertInstanceOf(ExceptionWithContextInterface::class, $e);
+            self::assertSame(['errorCode' => 'auth.podIdentityEnded'], $e->getContext());
+        }
+    }
+
+    public function testEachPodGetsTheAssertionOfItsOwnToken(): void
+    {
+        $first = $this->podToken();
+        $second = $this->podToken('system:serviceaccount:apps:app-2');
+
+        $firstToken = $this->authenticate(self::PODS, $this->createPodRequest(StorageController::class, $first));
+        $secondToken = $this->authenticate(self::PODS, $this->createPodRequest(StorageController::class, $second));
+
+        self::assertNotSame($firstToken->getTokenValue(), $secondToken->getTokenValue());
+        self::assertSame(
+            ['Bearer ' . $first, 'Bearer ' . $second],
+            array_column(array_column(self::$connection->getRequests(), 'headers'), 'x-subject-token'),
+        );
+    }
+
+    public static function provideSwitchesFromTheEnvironment(): Generator
+    {
+        yield 'pods only' => ['1', '0', null];
+        yield 'pods only and refused' => ['1', '1', 'cannot both be true'];
+    }
+
+    #[DataProvider('provideSwitchesFromTheEnvironment')]
+    public function testSwitchesAreReadFromTheEnvironment(string $pods, string $refuse, ?string $error): void
+    {
+        $_ENV['TEST_ASSERTION_PODS'] = $pods;
+        $_ENV['TEST_ASSERTION_REFUSE_PODS'] = $refuse;
+        $kernel = new EnvSwitchesTestingKernel(
+            self::$connection->url,
+            self::$workDir . '/sa-token',
+            false,
+            self::$workDir . '/env-' . $pods . $refuse,
+        );
+        $this->kernels['env'] = $kernel;
+        $kernel->boot();
+
+        try {
+            if ($error !== null) {
+                $this->expectException(LogicException::class);
+                $this->expectExceptionMessage($error);
+            }
+            $authenticator = $kernel->getContainer()->get(AssertionTestingKernel::AUTHENTICATOR_ID);
+            assert($authenticator instanceof AttributeAuthenticator);
+            $token = $authenticator
+                ->authenticate($this->createPodRequest(StorageController::class, $this->podToken()))
+                ->getUser();
+
+            self::assertInstanceOf(AssertionStorageApiToken::class, $token);
+        } finally {
+            unset($_ENV['TEST_ASSERTION_PODS'], $_ENV['TEST_ASSERTION_REFUSE_PODS']);
+        }
     }
 
     /**
@@ -633,9 +807,9 @@ class PodTokenAuthenticationTest extends TestCase
         );
     }
 
-    private function podToken(): string
+    private function podToken(string $subject = 'system:serviceaccount:apps:app-1'): string
     {
-        $claims = (string) json_encode(['sub' => 'system:serviceaccount:apps:app-1']);
+        $claims = (string) json_encode(['sub' => $subject]);
 
         return 'head.' . rtrim(strtr(base64_encode($claims), '+/', '-_'), '=') . '.signature';
     }

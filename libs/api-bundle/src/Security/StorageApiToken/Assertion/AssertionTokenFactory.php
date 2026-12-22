@@ -129,14 +129,26 @@ class AssertionTokenFactory
         return $this->acceptAssertion($request, $token);
     }
 
+    /**
+     * Whether a refusal says that the token or the identity of a pod has ended.
+     */
+    public static function isEndOfPod(CustomUserMessageAuthenticationException $e): bool
+    {
+        return $e instanceof ContextualAuthenticationException && in_array(
+            $e->getContext()['errorCode'] ?? null,
+            [self::POD_TOKEN_EXPIRED_CODE, self::POD_IDENTITY_ENDED_CODE],
+            true,
+        );
+    }
+
     private function exchangeCredential(Request $request, RequestToken $credential): AssertionStorageApiToken
     {
         $subjectToken = $credential->token;
         assert($subjectToken !== '');
-        // Without the header Connection takes the project from the credential.
-        $projectId = $request->headers->has(self::PROJECT_ID_HEADER)
-            ? $this->tokenFactory->extractProjectId($request)
-            : null;
+        // Without the header, or with an empty one, Connection takes the project from the credential.
+        $projectId = (string) $request->headers->get(self::PROJECT_ID_HEADER) === ''
+            ? null
+            : $this->tokenFactory->extractProjectId($request);
         $isPod = PodIdentity::isPodToken($subjectToken);
         $clientIp = $request->getClientIp();
         $purpose = $this->getPurpose()->value;

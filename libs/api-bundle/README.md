@@ -161,8 +161,9 @@ refused on two different paths, and each path has its own stable code:
   calling service does not hold the scope for the token of the role, Connection refuses the resolve and
   the bundle forwards that refusal as `403` with `context.errorCode` =
   `manage.authBridge.roleTokenScopeRequired` (fixed message — the Connection response body is never echoed).
-  The same code is mapped on the direct verify path (`callVerify()`), so a pass-on bearer
-  (`passOnBearer: true`) refused with it gets the same `403` + `context.errorCode`.
+  A pass-on bearer (`passOnBearer: true`) does not go through that check: `tokens/verify` authenticates such
+  an identity as itself, with `isCustomRoleToken`, so a service which does not serve it has to refuse it
+  itself, as below.
 - **Verify path and service-level checks** (legacy `X-StorageApi-Token`, OAuth bearer, or any route where
   the service runs `Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken` from
   `keboola/permission-checker`): the check throws
@@ -202,9 +203,11 @@ There the token is first verified at `tokens/verify`, whose answer names the kin
 other kind gets `403` and an answer without the field `401`. An answer with `principalKind` to any other
 credential is refused with `403` `auth.podIdentityRefused` as well.
 
-Because that verification comes first, a token which Storage refuses there gets a plain `401` or `403` without a
-pod error code, an expired token of an app pod included. On a controller with another `#[StorageApiTokenAuth]`
-attribute beside this one, the answer is the one of the attribute tried last.
+Because that verification comes first, and Storage does not say why it refuses, a `401` or `403` there with a
+switch on asks the exchange once: `auth.podTokenExpired` and `auth.podIdentityEnded` are the answer then, as on
+any other route. Whatever else the exchange says, the refusal of Storage stands, without a pod error code. On a
+controller with another `#[StorageApiTokenAuth]` attribute beside this one, the answer is the one of the
+attribute tried last.
 
 ##### Data app pods
 
@@ -218,6 +221,9 @@ Both need `assertion_purpose` and the grants listed under Assertions. From the e
 with the assertion as any other: `getTokenValue()` is the assertion, never the token of the pod. **A service
 which stores the token of the request, for a job or a schedule, must not turn either switch on**: the assertion
 lives minutes. A service which apps must not use sets `assertion_refuse_pods`.
+
+An app sends one credential only, the token of its pod: with `X-StorageApi-Token` beside it the pod token
+decides and the other is ignored.
 
 The exchange names no project, Connection takes it from the record of the app. An `X-KBC-ProjectId` header,
 when the app sends one, has to name that project (`403` otherwise).

@@ -51,9 +51,9 @@ class StorageApiTokenFactory
     private const STORAGE_MAINTENANCE_CODES = ['manage.project.disabled'];
 
     /**
-     * Connection's refusal — on the auth-bridge resolve as well as on a pass-on bearer verify — of an
-     * identity that acts through custom roles only, when the calling service does not hold the scope for
-     * the token of the role. The code is passed on as the error code of the response; the message is fixed
+     * Connection's refusal on the auth-bridge resolve of an identity that acts through custom roles only, when
+     * the calling service does not hold the scope for the token of the role. Its verify of a passed-on bearer
+     * makes no such check. The code is passed on as the error code of the response; the message is fixed
      * here so the upstream response body is never echoed.
      */
     private const ROLE_TOKEN_SCOPE_REQUIRED_CODE = 'manage.authBridge.roleTokenScopeRequired';
@@ -186,7 +186,7 @@ class StorageApiTokenFactory
      */
     public function verifyAssertion(Request $request, AssertionCredential $credential): array
     {
-        // The assertion of a caller is never one of a pod.
+        // The answer under an assertion does not name the kind of a pod, so one which does is refused.
         $tokenInfo = $this->verifyUnchained(
             fn(): array => (array) $this->clientFactory
                 ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)

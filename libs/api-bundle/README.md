@@ -209,8 +209,8 @@ over `passOnBearer`. It is off by default. **Do not switch it on in production, 
 on the stack serves the exchange.**
 
 Connection has to grant the service's ServiceAccount `internal:auth-bridge:assertion-exchange-credential`
-(to exchange a credential, and to replace an assertion during a long request) and `storage:assertion:act`
-(to send an assertion). `assertion_purpose` says which entry service this is: `aiService`, `billingApi`,
+(to exchange a credential; only for a service where requests from outside enter) and `storage:assertion:act`
+(to send an assertion, and to replace one during a long request). `assertion_purpose` says which entry service this is: `aiService`, `billingApi`,
 `editorService`, `jobQueue`, `mcpServer`, `metastore`, `notificationService`, `oauthService`, `queryService`,
 `runnerSyncApi`, `sandboxesService`, `sapiImporter`, `scheduler`, `stream` or `vault`.
 

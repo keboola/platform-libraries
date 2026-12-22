@@ -71,7 +71,7 @@ class AssertionTestingKernel extends KeboolaApiBundleTestingKernel
         $loader->load(function (ContainerBuilder $container): void {
             $container->loadFromExtension('keboola_api', [
                 'assertion_enabled' => $this->assertionEnabled,
-                'assertion_purpose' => 'test-purpose',
+                'assertion_purpose' => 'vault',
                 'auth' => ['client_options' => ['backoff_max_tries' => 0]],
             ]);
         });

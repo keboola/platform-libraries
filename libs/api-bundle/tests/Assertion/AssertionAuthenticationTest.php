@@ -7,6 +7,7 @@ namespace Keboola\ApiBundle\Tests\Assertion;
 use Generator;
 use GuzzleHttp\Psr7\Request as OutgoingRequest;
 use Keboola\ApiBundle\DependencyInjection\Configuration;
+use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationToken;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
 use Keboola\ApiBundle\Security\AttributeAuthenticator;
@@ -33,6 +34,8 @@ use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Symfony\Component\VarDumper\Cloner\VarCloner;
+use Symfony\Component\VarDumper\Dumper\CliDumper;
 use Throwable;
 
 class AssertionAuthenticationTest extends TestCase
@@ -78,33 +81,33 @@ class AssertionAuthenticationTest extends TestCase
         yield 'session token' => [
             'headers' => ['Authorization' => 'Bearer kbc_at_secret', 'X-KBC-ProjectId' => '42'],
             'subject' => 'kbc_at_secret',
-            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+            'body' => ['purpose' => 'vault', 'projectId' => 42],
         ];
         yield 'personal access token on a pass-on route' => [
             'headers' => ['Authorization' => 'Bearer kbc_pat_secret', 'X-KBC-ProjectId' => '42'],
             'subject' => 'kbc_pat_secret',
-            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+            'body' => ['purpose' => 'vault', 'projectId' => 42],
             'controller' => PassOnController::class,
         ];
-        yield 'Storage token names its project' => [
+        yield 'Storage token' => [
             'headers' => ['X-StorageApi-Token' => '42-10-secret'],
             'subject' => '42-10-secret',
-            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+            'body' => ['purpose' => 'vault'],
         ];
         yield 'Storage token in Authorization' => [
             'headers' => ['Authorization' => '42-10-secret'],
             'subject' => '42-10-secret',
-            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+            'body' => ['purpose' => 'vault'],
         ];
         yield 'OAuth token with a project header' => [
             'headers' => ['Authorization' => 'Bearer oauth-secret', 'X-KBC-ProjectId' => '42'],
             'subject' => 'oauth-secret',
-            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+            'body' => ['purpose' => 'vault', 'projectId' => 42],
         ];
         yield 'OAuth token without a project header' => [
             'headers' => ['Authorization' => 'Bearer oauth-secret'],
             'subject' => 'oauth-secret',
-            'body' => ['purpose' => 'test-purpose'],
+            'body' => ['purpose' => 'vault'],
         ];
     }
 
@@ -210,6 +213,50 @@ class AssertionAuthenticationTest extends TestCase
         }
     }
 
+    public function testMissingProjectIsNamedToTheClient(): void
+    {
+        self::$connection->setScenario([
+            'exchangeFailsAfter' => 0,
+            'exchangeStatus' => 400,
+            'exchangeCode' => 'manage.assertion.projectRequired',
+        ]);
+
+        $exception = $this->captureFailure($this->createRequest(StorageController::class, [
+            'Authorization' => 'Bearer oauth-secret',
+        ]));
+
+        self::assertInstanceOf(ContextualAuthenticationException::class, $exception);
+        self::assertSame(400, $exception->getCode());
+        self::assertSame(['errorCode' => 'manage.assertion.projectRequired'], $exception->getContext());
+        self::assertStringContainsString('X-KBC-ProjectId', $exception->getMessage());
+    }
+
+    public function testCredentialWithControlBytesIsRefusedBeforeAnyCall(): void
+    {
+        $exception = $this->captureFailure($this->createRequest(StorageController::class, [
+            'Authorization' => "Bearer kbc_pat_secret\x01",
+            'X-KBC-ProjectId' => '42',
+        ]));
+
+        self::assertSame(401, $exception->getCode());
+        self::assertStringNotContainsString('kbc_pat_secret', (string) $exception);
+        self::assertSame([], self::$connection->getRequests());
+    }
+
+    public function testDumpOfTheTokenDoesNotShowTheCredential(): void
+    {
+        $token = $this->authenticate($this->createRequest(StorageController::class, [
+            'Authorization' => 'Bearer kbc_pat_original-credential',
+            'X-KBC-ProjectId' => '42',
+        ]));
+
+        $dump = (new CliDumper())->dump((new VarCloner())->cloneVar($token), true);
+
+        self::assertIsString($dump);
+        self::assertStringContainsString('AssertionStorageApiToken', $dump);
+        self::assertStringNotContainsString('original-credential', $dump);
+    }
+
     public function testReceivedAssertionIsVerifiedWithOwnIdentity(): void
     {
         $request = $this->createRequest(StorageController::class, $this->assertionHeaders() + [
@@ -312,7 +359,7 @@ class AssertionAuthenticationTest extends TestCase
 
     public function testSenderWithoutCallerCredentialStillAuthenticatesAsApplication(): void
     {
-        $token = $this->authenticate($this->createRequest(StorageFirstController::class, [
+        $token = $this->authenticateAny($this->createRequest(StorageFirstController::class, [
             'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
         ]));
 
@@ -368,6 +415,27 @@ class AssertionAuthenticationTest extends TestCase
             array_column($requests, 'path'),
         );
         self::assertSame($headers['Authorization'], $requests[2]['headers']['x-subject-token']);
+        // The purpose of the received assertion, not the one of this service.
+        self::assertSame(
+            ['purpose' => 'jobQueue', 'projectId' => 42],
+            json_decode($requests[2]['body'], true),
+        );
+    }
+
+    public function testAssertionOfAnAuthorityIsNotReplaced(): void
+    {
+        $token = $this->authenticate($this->createRequest(
+            StorageController::class,
+            $this->assertionHeaders('authority:job'),
+        ));
+
+        TestClock::$now += 90;
+        $token->getTokenValue();
+
+        self::assertSame(
+            [self::SENDER_CHECK, self::STORAGE_VERIFY],
+            array_column(self::$connection->getRequests(), 'path'),
+        );
     }
 
     public function testRefusedRenewalEndsTheRequest(): void
@@ -456,7 +524,7 @@ class AssertionAuthenticationTest extends TestCase
         );
 
         self::$connection->setScenario([]);
-        $token = $this->authenticate($this->createRequest(ApplicationFirstController::class, [
+        $token = $this->authenticateAny($this->createRequest(ApplicationFirstController::class, [
             'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
             'Authorization' => 'Bearer oauth-secret',
         ]), false);
@@ -469,7 +537,7 @@ class AssertionAuthenticationTest extends TestCase
     {
         yield 'missing' => ['purpose' => null];
         yield 'empty' => ['purpose' => ''];
-        yield 'reserved for authorities' => ['purpose' => 'authority:job'];
+        yield 'not on the list' => ['purpose' => 'authority:job'];
     }
 
     #[DataProvider('provideUnusablePurposes')]
@@ -503,9 +571,10 @@ class AssertionAuthenticationTest extends TestCase
     /**
      * @return array{Authorization: string, X-KBC-ProjectId: string, X-Kubernetes-Authorization: string}
      */
-    private function assertionHeaders(): array
+    private function assertionHeaders(string $scope = 'jobQueue'): array
     {
-        $payload = rtrim(strtr(base64_encode((string) json_encode(['exp' => TestClock::$now + 100])), '+/', '-_'), '=');
+        $claims = (string) json_encode(['exp' => TestClock::$now + 100, 'scope' => $scope]);
+        $payload = rtrim(strtr(base64_encode($claims), '+/', '-_'), '=');
 
         return [
             'Authorization' => 'Bearer kbc_txn_head.' . $payload . '.signature',
@@ -547,7 +616,15 @@ class AssertionAuthenticationTest extends TestCase
         return $container;
     }
 
-    private function authenticate(Request $request, bool $assertionEnabled = true): TokenInterface
+    private function authenticate(Request $request, bool $assertionEnabled = true): StorageApiToken
+    {
+        $token = $this->authenticateAny($request, $assertionEnabled);
+        assert($token instanceof StorageApiToken);
+
+        return $token;
+    }
+
+    private function authenticateAny(Request $request, bool $assertionEnabled = true): TokenInterface
     {
         $authenticator = $this->getContainer($assertionEnabled)->get(AssertionTestingKernel::AUTHENTICATOR_ID);
         assert($authenticator instanceof AttributeAuthenticator);
@@ -560,7 +637,7 @@ class AssertionAuthenticationTest extends TestCase
     private function captureFailure(Request $request): Throwable
     {
         try {
-            $this->authenticate($request);
+            $this->authenticateAny($request);
         } catch (AuthenticationException $e) {
             return $e;
         }

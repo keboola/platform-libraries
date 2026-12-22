@@ -58,6 +58,8 @@ class StorageApiTokenFactory
     private const ROLE_TOKEN_SCOPE_REQUIRED_MESSAGE
         = 'The identity acts through custom roles and has no Storage token to resolve for this service.';
 
+    private const PROJECT_REQUIRED_CODE = 'manage.assertion.projectRequired';
+
     private const RETRY_INITIAL_INTERVAL_MS = 1000;
 
     /**
@@ -372,12 +374,19 @@ class StorageApiTokenFactory
         Throwable $e,
     ): CustomUserMessageAuthenticationException {
         return match ($status) {
-            Response::HTTP_BAD_REQUEST => new CustomUserMessageAuthenticationException(
-                'Invalid token exchange request.',
-                [],
-                Response::HTTP_BAD_REQUEST,
-                $e,
-            ),
+            Response::HTTP_BAD_REQUEST => $stringCode === self::PROJECT_REQUIRED_CODE
+                ? new ContextualAuthenticationException(
+                    'The credential is not bound to one project: send the "X-KBC-ProjectId" header.',
+                    Response::HTTP_BAD_REQUEST,
+                    ['errorCode' => self::PROJECT_REQUIRED_CODE],
+                    $e,
+                )
+                : new CustomUserMessageAuthenticationException(
+                    'Invalid token exchange request.',
+                    [],
+                    Response::HTTP_BAD_REQUEST,
+                    $e,
+                ),
             Response::HTTP_UNAUTHORIZED => new CustomUserMessageAuthenticationException(
                 'Invalid authentication token.',
                 [],

@@ -31,6 +31,7 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         private readonly RequestAuthenticatorInterface $serviceIdentity,
         private readonly string $userAgent,
         private readonly int $backoffMaxTries,
+        private readonly int $timeout,
         private readonly LoggerInterface $logger,
     ) {
     }
@@ -86,7 +87,12 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         ));
 
         // A redirect would carry X-Subject-Token and the service identity to another location.
-        $response = (new GuzzleClient())->send($request, ['http_errors' => false, 'allow_redirects' => false]);
+        $response = (new GuzzleClient())->send($request, [
+            'http_errors' => false,
+            'allow_redirects' => false,
+            'connect_timeout' => $this->timeout,
+            'timeout' => $this->timeout,
+        ]);
 
         $status = $response->getStatusCode();
         if ($status !== 200) {

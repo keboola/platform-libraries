@@ -15,6 +15,7 @@ final class FakeConnection
         'projectId' => 42,
         'role' => 'admin',
         'exchangeStatus' => 401,
+        'exchangeCode' => 'some.code',
         'exchangeFailsAfter' => 1000,
         'senderStatus' => 200,
         'senderScopes' => ['storage:assertion:act'],

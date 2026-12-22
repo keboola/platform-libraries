@@ -40,10 +40,12 @@ class AssertionTokenFactory
     public const SENDER_SCOPE = 'storage:assertion:act';
 
     private const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
-    private const RESERVED_PURPOSE_PREFIX = 'authority:';
 
-    /** A Storage token starts with the id of its project. */
-    private const STORAGE_TOKEN_PATTERN = '/^([1-9][0-9]{0,17})-/';
+    /** Anything else in a header value ends up in the exception message of the HTTP library. */
+    private const VISIBLE_ASCII_PATTERN = '/^[\x21-\x7E]+$/D';
+
+    /** The `scope` of the assertion of an authority, which is not a purpose an exchange accepts. */
+    private const AUTHORITY_SCOPE_PREFIX = 'authority:';
 
     /** @var WeakMap<Request, AssertionStorageApiToken|AuthenticationException> */
     private WeakMap $results;
@@ -64,26 +66,17 @@ class AssertionTokenFactory
         $this->results = new WeakMap();
     }
 
-    /**
-     * @return non-empty-string
-     */
-    public function getPurpose(): string
+    public function getPurpose(): AssertionPurpose
     {
-        if ($this->purpose === null || $this->purpose === '') {
-            throw new LogicException(
-                'keboola_api.assertion_purpose must be set while keboola_api.assertion_enabled is on.',
-            );
-        }
-
-        // Connection keeps this prefix for the assertions of an authority.
-        if (str_starts_with($this->purpose, self::RESERVED_PURPOSE_PREFIX)) {
+        $purpose = AssertionPurpose::tryFrom((string) $this->purpose);
+        if ($purpose === null) {
             throw new LogicException(sprintf(
-                'keboola_api.assertion_purpose must not start with "%s".',
-                self::RESERVED_PURPOSE_PREFIX,
+                'keboola_api.assertion_purpose must be set to one of "%s" while assertion_enabled is on.',
+                implode('", "', array_column(AssertionPurpose::cases(), 'value')),
             ));
         }
 
-        return $this->purpose;
+        return $purpose;
     }
 
     public function authenticate(Request $request, RequestToken $credential): AssertionStorageApiToken
@@ -108,6 +101,13 @@ class AssertionTokenFactory
     {
         $token = $credential->token;
         assert($token !== '');
+        if (preg_match(self::VISIBLE_ASCII_PATTERN, $token) !== 1) {
+            throw new CustomUserMessageAuthenticationException(
+                'Invalid authentication token.',
+                [],
+                Response::HTTP_UNAUTHORIZED,
+            );
+        }
 
         if (!AssertionTransport::isAssertion($token)) {
             return $this->exchangeCredential($request, $credential);
@@ -129,9 +129,12 @@ class AssertionTokenFactory
     {
         $subjectToken = $credential->token;
         assert($subjectToken !== '');
-        $projectId = $this->findProjectId($request, $credential);
+        // Without the header Connection takes the project from the credential.
+        $projectId = $request->headers->has(self::PROJECT_ID_HEADER)
+            ? $this->tokenFactory->extractProjectId($request)
+            : null;
         $clientIp = $request->getClientIp();
-        $purpose = $this->getPurpose();
+        $purpose = $this->getPurpose()->value;
 
         try {
             $exchanged = $this->exchanger->exchange($projectId, $subjectToken, $purpose, $clientIp);
@@ -140,7 +143,13 @@ class AssertionTokenFactory
         }
 
         // The service that holds the credential asks again, with the credential.
-        $renew = fn(): ExchangedAssertion => $this->renew($exchanged->projectId, $subjectToken, $clientIp);
+        $subject = new HiddenSecret($subjectToken);
+        $renew = fn(): ExchangedAssertion => $this->renew(
+            $exchanged->projectId,
+            $subject->reveal(),
+            $purpose,
+            $clientIp,
+        );
 
         return new AssertionStorageApiToken(
             $exchanged->tokenDetail,
@@ -169,12 +178,18 @@ class AssertionTokenFactory
         $clientIp = filter_var($request->headers->get(AssertionTransport::CLIENT_IP_HEADER), FILTER_VALIDATE_IP);
         $clientIp = is_string($clientIp) ? $clientIp : null;
 
-        // A service further down replaces the assertion itself.
-        $renew = fn(string $current): ExchangedAssertion => $this->renew($projectId, $current, $clientIp);
+        ['expiresIn' => $expiresIn, 'purpose' => $purpose] = $this->readClaims($assertion);
+
+        // A service further down replaces the assertion itself and repeats its purpose. An assertion
+        // that names none cannot be replaced, so it is used until it ends.
+        $renew = function (string $current) use ($projectId, $purpose, $clientIp): ExchangedAssertion {
+            assert($current !== '' && $purpose !== null);
+            return $this->renew($projectId, $current, $purpose, $clientIp);
+        };
 
         return $this->tokenFactory->verifyAssertion($request, $this->createCredential(
             $assertion,
-            $this->readLifetime($assertion),
+            $purpose === null ? null : $expiresIn,
             $projectId,
             $clientIp,
             $renew,
@@ -210,49 +225,42 @@ class AssertionTokenFactory
      * refusal is an HTTP exception.
      *
      * @param non-empty-string $subjectToken
+     * @param non-empty-string $purpose
      */
     private function renew(
         int $projectId,
         #[SensitiveParameter]
         string $subjectToken,
+        string $purpose,
         ?string $clientIp,
     ): ExchangedAssertion {
         try {
-            return $this->exchanger->exchange($projectId, $subjectToken, $this->getPurpose(), $clientIp);
+            return $this->exchanger->exchange($projectId, $subjectToken, $purpose, $clientIp);
         } catch (AssertionExchangeException $e) {
             $mapped = $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e);
             throw new HttpException($mapped->getCode(), $mapped->getMessage(), $e);
         }
     }
 
-    private function findProjectId(Request $request, RequestToken $credential): ?int
-    {
-        if ($request->headers->has(self::PROJECT_ID_HEADER)
-            || $credential->type === RequestTokenType::Programmatic
-        ) {
-            return $this->tokenFactory->extractProjectId($request);
-        }
-
-        if ($credential->type === RequestTokenType::StorageToken
-            && preg_match(self::STORAGE_TOKEN_PATTERN, $credential->token, $matches) === 1
-        ) {
-            return (int) $matches[1];
-        }
-
-        return null;
-    }
-
     /**
-     * Seconds left according to the `exp` claim. The signature is not checked here: Storage verifies the
-     * assertion, and the value only decides when to replace it.
+     * The `exp` and `scope` claims. The signature is not checked here: Storage verifies the assertion, and
+     * the values only say when and for what purpose to replace it.
+     *
+     * @return array{expiresIn: ?int, purpose: ?non-empty-string}
      */
-    private function readLifetime(#[SensitiveParameter] string $assertion): ?int
+    private function readClaims(#[SensitiveParameter] string $assertion): array
     {
         $parts = explode('.', substr($assertion, strlen(AssertionTransport::TOKEN_PREFIX)));
         $payload = json_decode((string) base64_decode(strtr($parts[1] ?? '', '-_', '+/'), true), true);
         $expiresAt = is_array($payload) ? ($payload['exp'] ?? null) : null;
+        $scope = is_array($payload) ? ($payload['scope'] ?? null) : null;
 
-        return is_int($expiresAt) ? max(0, $expiresAt - ($this->clock)()) : null;
+        return [
+            'expiresIn' => is_int($expiresAt) ? max(0, $expiresAt - ($this->clock)()) : null,
+            'purpose' => is_string($scope) && $scope !== '' && !str_starts_with($scope, self::AUTHORITY_SCOPE_PREFIX)
+                ? $scope
+                : null,
+        ];
     }
 
     /**
@@ -261,7 +269,7 @@ class AssertionTokenFactory
     private function checkSender(Request $request): void
     {
         $header = (string) $request->headers->get(ApplicationTokenAuthenticator::SERVICE_ACCOUNT_HEADER);
-        if (preg_match('/^Bearer\s+(\S+)$/i', $header, $matches) !== 1) {
+        if (preg_match('/^Bearer\s+([\x21-\x7E]+)$/iD', $header, $matches) !== 1) {
             throw new CustomUserMessageAuthenticationException(
                 'An assertion requires the identity of the calling service.',
                 [],

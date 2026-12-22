@@ -7,9 +7,14 @@ declare(strict_types=1);
 $dir = (string) getenv('FAKE_CONNECTION_DIR');
 $scenario = json_decode((string) file_get_contents($dir . '/scenario.json'), true);
 assert(is_array($scenario));
+['senderStatus' => $senderStatus, 'verifyStatus' => $verifyStatus, 'exchangeStatus' => $exchangeStatus] = $scenario;
+['redirectTo' => $redirectTo] = $scenario;
+assert(is_int($senderStatus) && is_int($verifyStatus) && is_int($exchangeStatus) && is_string($redirectTo));
 
-$path = (string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH);
-$headers = array_change_key_case(getallheaders(), CASE_LOWER);
+$uri = $_SERVER['REQUEST_URI'];
+assert(is_string($uri));
+$path = (string) parse_url($uri, PHP_URL_PATH);
+$headers = array_change_key_case((array) getallheaders(), CASE_LOWER);
 $body = (string) file_get_contents('php://input');
 
 file_put_contents(
@@ -40,7 +45,7 @@ $detail = [
 switch ($path) {
     case '/manage/internal/auth-bridge/assertions/exchange':
         if ($exchangeCount > $scenario['exchangeFailsAfter']) {
-            $respond($scenario['exchangeStatus'], ['error' => 'secret upstream text', 'code' => 'some.code']);
+            $respond($exchangeStatus, ['error' => 'secret upstream text', 'code' => $scenario['exchangeCode']]);
             return;
         }
         $payload = rtrim(strtr(base64_encode((string) json_encode(['exp' => 0])), '+/', '-_'), '=');
@@ -54,16 +59,16 @@ switch ($path) {
         return;
     case '/manage/tokens/verify':
         $sender = ['id' => 1, 'description' => 'calling service', 'scopes' => $scenario['senderScopes']];
-        $respond($scenario['senderStatus'], $sender);
+        $respond($senderStatus, $sender);
         return;
     case '/v2/storage/tokens/verify':
-        $respond($scenario['verifyStatus'], $detail);
+        $respond($verifyStatus, $detail);
         return;
     case '/v2/storage/dev-branches/':
         $respond(200, [['id' => 456, 'name' => 'Main', 'isDefault' => true, 'created' => '2026-01-01']]);
         return;
     case '/v2/storage/redirect':
-        header('Location: ' . $scenario['redirectTo'], true, 302);
+        header('Location: ' . $redirectTo, true, 302);
         return;
     default:
         $respond(200, []);

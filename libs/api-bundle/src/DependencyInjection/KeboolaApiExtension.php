@@ -38,6 +38,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  *     assertion_enabled: bool,
  *     assertion_purpose: ?string,
  *     assertion_renew_before_expiry: int,
+ *     assertion_exchange_timeout: int,
  *     storage_client_options?: array<string, mixed>,
  *     auth: array{client_options: array{backoff_max_tries: int}},
  * }
@@ -62,6 +63,9 @@ class KeboolaApiExtension extends Extension
 
     /** An assertion lives 5 minutes and is renewed after 4 (RFC decision D81). */
     public const DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY = 60;
+
+    /** Seconds one exchange attempt may take; it is a small call that holds the incoming request. */
+    public const DEFAULT_ASSERTION_EXCHANGE_TIMEOUT = 30;
 
     /** Service id of the identity this service proves itself with when it works with assertions. */
     public const SERVICE_IDENTITY_ID = 'keboola.api_bundle.auth.service_identity';
@@ -247,6 +251,7 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
             ->setArgument('$userAgent', $config['app_name'])
             ->setArgument('$backoffMaxTries', $authBackoffMaxTries)
+            ->setArgument('$timeout', $config['assertion_exchange_timeout'])
             ->setArgument('$logger', new Reference('logger'));
 
         $container->register(self::CLOCK_ID, Closure::class)

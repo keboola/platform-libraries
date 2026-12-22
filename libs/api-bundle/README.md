@@ -23,12 +23,13 @@ keboola_api:
 value fails the container build, and an env variable that is not set fails when the authenticator is first
 created. Set it explicitly in every service (`false` keeps every route on the token exchange).
 
-The [assertion switch](#assertions-exchange-the-credential-once) has three more keys, all optional:
+The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 
 ```yaml
 keboola_api:
   assertion_enabled: false            # default
-  assertion_purpose: ~                # required while assertion_enabled is on
+  assertion_purpose: ~                # required while assertion_enabled is on, no default
+  assertion_exchange_timeout: 30      # seconds per exchange attempt
   assertion_renew_before_expiry: 60   # seconds; an assertion lives 5 minutes
 ```
 
@@ -209,14 +210,17 @@ on the stack serves the exchange.**
 
 Connection has to grant the service's ServiceAccount `internal:auth-bridge:assertion-exchange-credential`
 (to exchange a credential, and to replace an assertion during a long request) and `storage:assertion:act`
-(to send an assertion). `assertion_purpose` names what the service exchanges for and must not start with
-`authority:`.
+(to send an assertion). `assertion_purpose` says which entry service this is: `aiService`, `billingApi`,
+`editorService`, `jobQueue`, `mcpServer`, `metastore`, `notificationService`, `oauthService`, `queryService`,
+`runnerSyncApi`, `sandboxesService`, `sapiImporter`, `scheduler`, `stream` or `vault`.
 
 Incoming request:
 
 - **A credential from outside** goes to `POST /manage/internal/auth-bridge/assertions/exchange` as
   `X-Subject-Token`, with the service's ServiceAccount identity, the client IP and `assertion_purpose`. The
-  project comes from `X-KBC-ProjectId`, or from the Storage token itself.
+  project comes from `X-KBC-ProjectId`; without the header Connection takes it from the credential and
+  answers `400` with `context.errorCode` `manage.assertion.projectRequired` when the credential is not bound
+  to one project.
 - **An assertion** (`Authorization: Bearer kbc_txn_…`) is accepted only with `X-Kubernetes-Authorization`
   of a service that holds `storage:assertion:act`, and `X-KBC-ProjectId`. It is verified at
   `tokens/verify` with this service's own identity.
@@ -235,7 +239,8 @@ Outgoing calls:
   and do not pass it where a Storage token is expected.
 
 A request that outlives its assertion gets a new one before the old one ends: the service that holds the
-credential exchanges it again, a service further down exchanges the assertion. The renewal happens on the
+credential exchanges it again, a service further down exchanges the assertion and keeps its purpose (the
+assertion of an authority is not exchanged, it is used until it ends). The renewal happens on the
 next outgoing call, so a service that makes no call for longer than the remaining lifetime is refused.
 A refused renewal throws an `HttpException` and every later use of the token throws the same.
 

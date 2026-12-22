@@ -39,8 +39,14 @@ class AssertionStorageClientOptions extends ClientOptions
                 $credential,
                 $storageUrl,
             ) {
-                // Credentials go to the Storage API only, never to a redirect target.
-                if (self::isSameOrigin($request->getUri(), $storageUrl)) {
+                // Credentials go to the Storage API only, never to a redirect target. A copy of these
+                // options given another token keeps the middleware; its requests stay as they are.
+                if (self::isSameOrigin($request->getUri(), $storageUrl)
+                    && str_starts_with(
+                        $request->getHeaderLine('Authorization'),
+                        'Bearer ' . AssertionTransport::TOKEN_PREFIX,
+                    )
+                ) {
                     $request = $credential($request);
                 }
 

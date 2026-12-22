@@ -26,6 +26,8 @@ use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\PermissionChecker;
+use Keboola\StorageApiBranch\ClientWrapper;
+use Keboola\StorageApiBranch\Factory\AuthType;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -457,6 +459,22 @@ class AssertionAuthenticationTest extends TestCase
             }
         }
         self::assertCount(2, self::$connection->getRequests());
+    }
+
+    public function testClientGivenAnotherTokenIsNotSentWithTheAssertion(): void
+    {
+        $request = $this->createRequest(StorageController::class, ['X-StorageApi-Token' => '42-10-secret']);
+        $wrapper = $this->createFactory($request, $this->authenticate($request))->createClientWrapper();
+
+        $options = $wrapper->getClientOptionsReadOnly();
+        $options->setToken('42-99-minted-by-the-service');
+        $options->setAuthType(AuthType::STORAGE_TOKEN);
+        (new ClientWrapper($options))->getBasicClient()->apiGet('jobs');
+
+        $headers = self::$connection->getRequests()[1]['headers'];
+        self::assertSame('42-99-minted-by-the-service', $headers['x-storageapi-token']);
+        self::assertArrayNotHasKey('authorization', $headers);
+        self::assertArrayNotHasKey('x-kubernetes-authorization', $headers);
     }
 
     public function testCredentialsAreNotSentToARedirectTarget(): void

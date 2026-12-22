@@ -7,6 +7,8 @@ namespace Keboola\ApiBundle\Security\StorageApiToken;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionStorageApiToken;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ManageApi\ClientException as ManageApiClientException;
@@ -128,6 +130,35 @@ class StorageApiTokenFactory
             ]),
         );
 
+        $this->assertVerifiedInProject($tokenInfo, $projectId);
+
+        return new StorageApiToken($tokenInfo, $bearerToken, AuthType::BEARER, $projectId);
+    }
+
+    /**
+     * Verifies an assertion received from another service against Storage's tokens/verify, with this
+     * service's own identity. Error mapping is identical to {@see self::createFromValue()}.
+     */
+    public function verifyAssertion(Request $request, AssertionCredential $credential): AssertionStorageApiToken
+    {
+        $storageApiClient = $this->clientFactory
+            ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)
+            ->getBasicClient();
+
+        /** @var array<mixed> $tokenInfo */
+        $tokenInfo = $this->callVerify(static fn() => (array) $storageApiClient->apiGet('tokens/verify'));
+        $this->assertVerifiedInProject($tokenInfo, $credential->projectId);
+        // No service acting with an assertion may hold a Storage token value (D100).
+        unset($tokenInfo['token']);
+
+        return new AssertionStorageApiToken($tokenInfo, $credential);
+    }
+
+    /**
+     * @param array<mixed> $tokenInfo
+     */
+    private function assertVerifiedInProject(array $tokenInfo, int $projectId): void
+    {
         // Fail closed: the project from the header must match the project the bearer was actually
         // verified in (owner.id of the token detail). A mismatch (or a missing owner.id) means
         // Connection resolved the bearer in another project — an older deploy without
@@ -142,8 +173,6 @@ class StorageApiTokenFactory
                 Response::HTTP_FORBIDDEN,
             );
         }
-
-        return new StorageApiToken($tokenInfo, $bearerToken, AuthType::BEARER, $projectId);
     }
 
     /**
@@ -265,7 +294,7 @@ class StorageApiTokenFactory
                 $e,
             );
         } catch (ManageApiClientException $e) {
-            $mapped = $this->mapResolverError($e);
+            $mapped = $this->mapExchangeError($e->getCode(), $e->getStringCode(), $e);
             // 5xx / unexpected statuses are our-side incidents (deploy / identity / Connection
             // outage). Log them for diagnosis, but never the Manage response body - it may carry
             // subject- or storage-token material.
@@ -314,7 +343,7 @@ class StorageApiTokenFactory
         return new StorageApiToken($tokenDetail, $storageToken, AuthType::STORAGE_TOKEN);
     }
 
-    private function extractProjectId(Request $request): int
+    public function extractProjectId(Request $request): int
     {
         $rawProjectId = $request->headers->get(self::PROJECT_ID_HEADER);
         // FILTER_VALIDATE_INT rejects non-numeric input, values outside the int range (no silent
@@ -333,9 +362,16 @@ class StorageApiTokenFactory
         return $projectId;
     }
 
-    private function mapResolverError(ManageApiClientException $e): CustomUserMessageAuthenticationException
-    {
-        return match ($e->getCode()) {
+    /**
+     * Turns a refused token or assertion exchange into the response for the client. The messages are
+     * fixed, so the Connection response body is never echoed.
+     */
+    public function mapExchangeError(
+        int $status,
+        ?string $stringCode,
+        Throwable $e,
+    ): CustomUserMessageAuthenticationException {
+        return match ($status) {
             Response::HTTP_BAD_REQUEST => new CustomUserMessageAuthenticationException(
                 'Invalid token exchange request.',
                 [],
@@ -348,7 +384,7 @@ class StorageApiTokenFactory
                 Response::HTTP_UNAUTHORIZED,
                 $e,
             ),
-            Response::HTTP_FORBIDDEN => $e->getStringCode() === self::ROLE_TOKEN_SCOPE_REQUIRED_CODE
+            Response::HTTP_FORBIDDEN => $stringCode === self::ROLE_TOKEN_SCOPE_REQUIRED_CODE
                 ? new ContextualAuthenticationException(
                     self::ROLE_TOKEN_SCOPE_REQUIRED_MESSAGE,
                     Response::HTTP_FORBIDDEN,
@@ -361,10 +397,13 @@ class StorageApiTokenFactory
                     Response::HTTP_FORBIDDEN,
                     $e,
                 ),
+            // 503 is Connection's maintenance answer, which the client can retry.
             default => new CustomUserMessageAuthenticationException(
                 'Token exchange is temporarily unavailable.',
                 [],
-                Response::HTTP_BAD_GATEWAY,
+                $status === Response::HTTP_SERVICE_UNAVAILABLE
+                    ? Response::HTTP_SERVICE_UNAVAILABLE
+                    : Response::HTTP_BAD_GATEWAY,
                 $e,
             ),
         };

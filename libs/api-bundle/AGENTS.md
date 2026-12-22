@@ -64,6 +64,18 @@ locator entry in `Resources/config/api_bundle.php`.
 `StorageApiToken::getTokenType()` (`AuthType::STORAGE_TOKEN` / `AuthType::BEARER`) records the transport the
 request actually used, so a bearer-carried value is never re-sent as an `X-StorageApi-Token`.
 
+## Assertions
+
+While `keboola_api.assertion_enabled` is on, `StorageApiTokenAuthenticator` hands every credential to
+`Security\StorageApiToken\Assertion\AssertionTokenFactory`, and `AttributeAuthenticator` drops non-Storage
+attributes for a request that carries one. Keep these invariants:
+
+- The header layout of an outgoing call lives in `AssertionTransport` only.
+- One exchange per `Request` object; nothing is cached across requests.
+- A failure never falls back to the service's own identity or to passing the credential on.
+- `ClientOptions` of the branch wrapper has no middleware option; `AssertionStorageClientOptions` adds the
+  middleware through `getClientConstructOptions()` and sends credentials to the Storage origin only.
+
 ## Storage client options merging
 
 `keboola_api.storage_client_options` values are **merged onto** the bundle-built base via

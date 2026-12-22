@@ -25,6 +25,22 @@ class Configuration implements ConfigurationInterface
                         . '(e.g. "%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%").',
                     )
                 ->end()
+                ->booleanNode('assertion_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Exchange every credential from outside the platform for an assertion and work only '
+                        . 'with the assertion. Takes precedence over pass_on_bearer_enabled.',
+                    )
+                ->end()
+                ->scalarNode('assertion_purpose')
+                    ->defaultNull()
+                    ->info('Purpose sent with every assertion exchange. Required while assertion_enabled is on.')
+                ->end()
+                ->integerNode('assertion_renew_before_expiry')
+                    ->min(0)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY)
+                    ->info('Seconds before expiry at which a long request gets a new assertion.')
+                ->end()
                 ->scalarNode('app_name')
                     ->cannotBeEmpty()
                     ->defaultValue('%app_name%')
@@ -111,6 +127,11 @@ class Configuration implements ConfigurationInterface
                         )
                     ->end()
                 ->end()
+            ->end()
+            ->validate()
+                // An env placeholder is checked when the authenticator is created.
+                ->ifTrue(fn(array $v) => $v['assertion_enabled'] === true && $v['assertion_purpose'] === null)
+                ->thenInvalid('assertion_purpose is required when assertion_enabled is true.')
             ->end()
         ;
 

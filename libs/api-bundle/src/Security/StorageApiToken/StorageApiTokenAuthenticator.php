@@ -6,9 +6,11 @@ namespace Keboola\ApiBundle\Security\StorageApiToken;
 
 use Keboola\ApiBundle\Attribute\AuthAttributeInterface;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
 use Keboola\ApiBundle\Security\TokenAuthenticatorInterface;
 use Keboola\ApiBundle\Security\TokenInterface;
 use Keboola\StorageApiBranch\Factory\AuthType;
+use LogicException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 
@@ -23,6 +25,9 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
  * {@see StorageApiTokenFactory} and yield a {@see StorageApiToken}; this authenticator only
  * classifies the token, picks the path and checks the required features.
  *
+ * While `keboola_api.assertion_enabled` is on, none of the paths above applies: every request goes to
+ * {@see AssertionTokenFactory}, pass-on routes included.
+ *
  * @implements TokenAuthenticatorInterface<RequestToken, StorageApiToken>
  */
 class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
@@ -30,7 +35,16 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
     public function __construct(
         private readonly StorageApiTokenFactory $tokenFactory,
         private readonly bool $passOnBearerEnabled,
+        private readonly ?AssertionTokenFactory $assertionTokenFactory = null,
+        private readonly bool $assertionEnabled = false,
     ) {
+        if ($assertionEnabled) {
+            if ($assertionTokenFactory === null) {
+                throw new LogicException('Assertions are enabled but no AssertionTokenFactory is wired.');
+            }
+            // Fails on the first use of the authenticator, not only when an exchange is needed.
+            $assertionTokenFactory->getPurpose();
+        }
     }
 
     public function extractCredential(Request $request): ?RequestToken
@@ -54,6 +68,11 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
         Request $request,
     ): StorageApiToken {
         assert($authAttribute instanceof StorageApiTokenAuth);
+
+        if ($this->assertionEnabled) {
+            assert($this->assertionTokenFactory !== null);
+            return $this->assertionTokenFactory->authenticate($request, $credential);
+        }
 
         return match ($credential->type) {
             RequestTokenType::Programmatic => $this->passOnBearerEnabled && $authAttribute->passOnBearer

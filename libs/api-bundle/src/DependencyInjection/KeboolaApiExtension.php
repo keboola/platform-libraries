@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\DependencyInjection;
 
+use Closure;
 use Keboola\ApiBundle\Attribute\ApplicationTokenAuth;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HttpAssertionExchanger;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenAuthenticator;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
 use Keboola\ApiBundle\StorageApiClient\StorageClientApiFactoryResolver;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
+use Keboola\ApiClientBase\Auth\KeboolaServiceAccountAuthenticator;
 use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\ServiceClient\ServiceDnsType;
@@ -30,6 +35,9 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  *     app_name: mixed,
  *     pass_on_bearer_enabled: bool,
  *     default_service_dns_type: string,
+ *     assertion_enabled: bool,
+ *     assertion_purpose: ?string,
+ *     assertion_renew_before_expiry: int,
  *     storage_client_options?: array<string, mixed>,
  *     auth: array{client_options: array{backoff_max_tries: int}},
  * }
@@ -51,6 +59,15 @@ class KeboolaApiExtension extends Extension
      * risks wedging the whole pool.
      */
     public const DEFAULT_AUTH_BACKOFF_MAX_TRIES = 3;
+
+    /** An assertion lives 5 minutes and is renewed after 4 (RFC decision D81). */
+    public const DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY = 60;
+
+    /** Service id of the identity this service proves itself with when it works with assertions. */
+    public const SERVICE_IDENTITY_ID = 'keboola.api_bundle.auth.service_identity';
+
+    /** Service id of the `Closure(): int` that dates assertions. */
+    public const CLOCK_ID = 'keboola.api_bundle.auth.clock';
 
     public const AUTH_STORAGE_CLIENT_OPTIONS_ID = 'keboola.api_bundle.auth.storage_client_options';
     public const AUTH_MANAGE_CLIENT_FACTORY_ID = 'keboola.api_bundle.auth.manage_client_factory';
@@ -101,6 +118,9 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$serviceClient', new Reference(ServiceClient::class))
             ->setArgument('$backoffMaxTries', $authBackoffMaxTries)
         ;
+
+        $container->getDefinition('keboola.api_bundle.security.attribute_authenticator')
+            ->setArgument(2, $config['assertion_enabled']);
 
         $authenticators = [];
         $this->setupStorageApiAuthenticator(
@@ -188,9 +208,13 @@ class KeboolaApiExtension extends Extension
             new Reference(self::AUTH_STORAGE_CLIENT_OPTIONS_ID),
         );
 
+        $this->setupAssertions($container, $config, $connectionUrl, $authBackoffMaxTries);
+
         $container->register(StorageApiTokenAuthenticator::class)
             ->setArgument('$tokenFactory', new Reference(StorageApiTokenFactory::class))
             ->setArgument('$passOnBearerEnabled', $config['pass_on_bearer_enabled'])
+            ->setArgument('$assertionTokenFactory', new Reference(AssertionTokenFactory::class))
+            ->setArgument('$assertionEnabled', $config['assertion_enabled'])
         ;
         $authenticators[StorageApiTokenAuth::class] = new Reference(StorageApiTokenAuthenticator::class);
 
@@ -202,6 +226,42 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$tokenStorage', new Reference(TokenStorageInterface::class))
             ->addTag('controller.argument_value_resolver')
         ;
+    }
+
+    /**
+     * @param ProcessedConfig $config
+     */
+    private function setupAssertions(
+        ContainerBuilder $container,
+        array $config,
+        Definition $connectionUrl,
+        int $authBackoffMaxTries,
+    ): void {
+        $container->register(self::SERVICE_IDENTITY_ID, KeboolaServiceAccountAuthenticator::class)
+            ->setArguments([self::SERVICE_ACCOUNT_TOKEN_PATH]);
+
+        // Public so that AuthenticatorTestTrait can replace it.
+        $container->register(AssertionExchangerInterface::class, HttpAssertionExchanger::class)
+            ->setPublic(true)
+            ->setArgument('$connectionUrl', $connectionUrl)
+            ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
+            ->setArgument('$userAgent', $config['app_name'])
+            ->setArgument('$backoffMaxTries', $authBackoffMaxTries)
+            ->setArgument('$logger', new Reference('logger'));
+
+        $container->register(self::CLOCK_ID, Closure::class)
+            ->setFactory([Closure::class, 'fromCallable'])
+            ->setArguments(['time']);
+
+        $container->register(AssertionTokenFactory::class)
+            ->setArgument('$exchanger', new Reference(AssertionExchangerInterface::class))
+            ->setArgument('$tokenFactory', new Reference(StorageApiTokenFactory::class))
+            ->setArgument('$manageApiClientFactory', new Reference(self::AUTH_MANAGE_CLIENT_FACTORY_ID))
+            ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
+            ->setArgument('$logger', new Reference('logger'))
+            ->setArgument('$purpose', $config['assertion_purpose'])
+            ->setArgument('$renewBeforeExpiry', $config['assertion_renew_before_expiry'])
+            ->setArgument('$clock', new Reference(self::CLOCK_ID));
     }
 
     /**

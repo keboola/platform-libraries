@@ -1,0 +1,598 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\ApiBundle\Tests\Assertion;
+
+use Generator;
+use GuzzleHttp\Psr7\Request as OutgoingRequest;
+use Keboola\ApiBundle\DependencyInjection\Configuration;
+use Keboola\ApiBundle\Security\ApplicationToken\ApplicationToken;
+use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\AttributeAuthenticator;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionStorageApiToken;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\StorageApiToken;
+use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenAuthenticator;
+use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
+use Keboola\ApiBundle\Security\TokenInterface;
+use Keboola\ApiBundle\StorageApiClient\StorageClientApiFactory;
+use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
+use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
+use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
+use Keboola\PermissionChecker\Exception\PermissionDeniedException;
+use Keboola\PermissionChecker\PermissionChecker;
+use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
+use Symfony\Component\Config\Definition\Processor;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\Security\Core\Exception\AuthenticationException;
+use Throwable;
+
+class AssertionAuthenticationTest extends TestCase
+{
+    private const EXCHANGE = '/manage/internal/auth-bridge/assertions/exchange';
+    private const SENDER_CHECK = '/manage/tokens/verify';
+    private const STORAGE_VERIFY = '/v2/storage/tokens/verify';
+    private const CLIENT_IP = '203.0.113.7';
+
+    private static FakeConnection $connection;
+    private static string $workDir;
+
+    private ?AssertionTestingKernel $kernel = null;
+
+    public static function setUpBeforeClass(): void
+    {
+        // Several small controllers share one file, so PSR-4 does not find them.
+        require_once __DIR__ . '/Controllers.php';
+        self::$connection = new FakeConnection();
+        self::$workDir = sys_get_temp_dir() . '/' . uniqid('assertion-kernel-', true);
+        mkdir(self::$workDir);
+        file_put_contents(self::$workDir . '/sa-token', "own-service-jwt\n");
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        self::$connection->stop();
+    }
+
+    protected function setUp(): void
+    {
+        self::$connection->setScenario([]);
+        TestClock::$now = 1_000_000;
+    }
+
+    protected function tearDown(): void
+    {
+        $this->kernel?->shutdown();
+    }
+
+    public static function provideOutsideCredentials(): Generator
+    {
+        yield 'session token' => [
+            'headers' => ['Authorization' => 'Bearer kbc_at_secret', 'X-KBC-ProjectId' => '42'],
+            'subject' => 'kbc_at_secret',
+            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+        ];
+        yield 'personal access token on a pass-on route' => [
+            'headers' => ['Authorization' => 'Bearer kbc_pat_secret', 'X-KBC-ProjectId' => '42'],
+            'subject' => 'kbc_pat_secret',
+            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+            'controller' => PassOnController::class,
+        ];
+        yield 'Storage token names its project' => [
+            'headers' => ['X-StorageApi-Token' => '42-10-secret'],
+            'subject' => '42-10-secret',
+            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+        ];
+        yield 'Storage token in Authorization' => [
+            'headers' => ['Authorization' => '42-10-secret'],
+            'subject' => '42-10-secret',
+            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+        ];
+        yield 'OAuth token with a project header' => [
+            'headers' => ['Authorization' => 'Bearer oauth-secret', 'X-KBC-ProjectId' => '42'],
+            'subject' => 'oauth-secret',
+            'body' => ['purpose' => 'test-purpose', 'projectId' => 42],
+        ];
+        yield 'OAuth token without a project header' => [
+            'headers' => ['Authorization' => 'Bearer oauth-secret'],
+            'subject' => 'oauth-secret',
+            'body' => ['purpose' => 'test-purpose'],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, mixed> $body
+     * @param class-string $controller
+     */
+    #[DataProvider('provideOutsideCredentials')]
+    public function testOutsideCredentialIsExchangedOnceAndOnlyTheAssertionIsUsed(
+        array $headers,
+        string $subject,
+        array $body,
+        string $controller = StorageController::class,
+    ): void {
+        $request = $this->createRequest($controller, $headers);
+        $token = $this->authenticate($request);
+        self::assertInstanceOf(AssertionStorageApiToken::class, $token);
+        $this->callStorage($request, $token);
+
+        $requests = self::$connection->getRequests();
+        self::assertSame(
+            [self::EXCHANGE, '/v2/storage/jobs', '/v2/storage/dev-branches/', '/v2/storage/branch/456/components'],
+            array_column($requests, 'path'),
+        );
+
+        $exchange = $requests[0];
+        self::assertSame('Bearer ' . $subject, $exchange['headers']['x-subject-token']);
+        self::assertSame('Bearer own-service-jwt', $exchange['headers']['x-kubernetes-authorization']);
+        self::assertSame(self::CLIENT_IP, $exchange['headers']['x-kbc-client-ip']);
+        self::assertArrayNotHasKey('authorization', $exchange['headers']);
+        self::assertSame($body, json_decode($exchange['body'], true));
+
+        foreach (array_slice($requests, 1) as $call) {
+            $this->assertSentWithAssertion($call, 'exchange1');
+            self::assertStringNotContainsString($subject, (string) json_encode($call));
+        }
+        self::assertArrayNotHasKey('token', $token->getTokenInfo());
+        self::assertStringEndsWith('.exchange1', $token->getTokenValue());
+    }
+
+    public function testRequestAuthenticatorSendsAssertionAndServiceIdentity(): void
+    {
+        $token = $this->authenticate($this->createRequest(StorageController::class, [
+            'X-StorageApi-Token' => '42-10-secret',
+        ]));
+
+        $outgoing = $token->createRequestAuthenticator()(new OutgoingRequest('GET', 'http://job-queue'));
+
+        self::assertStringStartsWith('Bearer kbc_txn_', $outgoing->getHeaderLine('Authorization'));
+        self::assertSame('Bearer own-service-jwt', $outgoing->getHeaderLine('X-Kubernetes-Authorization'));
+        self::assertSame('42', $outgoing->getHeaderLine('X-KBC-ProjectId'));
+        self::assertSame(self::CLIENT_IP, $outgoing->getHeaderLine('X-KBC-Client-Ip'));
+    }
+
+    public function testSeveralAttributesExchangeOnce(): void
+    {
+        $this->authenticate($this->createRequest(TwoFeatureController::class, [
+            'X-StorageApi-Token' => '42-10-secret',
+        ]));
+
+        self::assertSame([self::EXCHANGE], array_column(self::$connection->getRequests(), 'path'));
+    }
+
+    public function testEveryRequestGetsItsOwnAssertion(): void
+    {
+        $first = $this->authenticate($this->createRequest(StorageController::class, [
+            'X-StorageApi-Token' => '42-10-first',
+        ]));
+        $second = $this->authenticate($this->createRequest(StorageController::class, [
+            'X-StorageApi-Token' => '42-10-first',
+        ]));
+
+        self::assertNotSame($first->getTokenValue(), $second->getTokenValue());
+        self::assertCount(2, self::$connection->getRequests());
+    }
+
+    public static function provideRefusedExchange(): Generator
+    {
+        yield 'invalid credential' => ['upstream' => 401, 'expected' => 401];
+        yield 'forbidden' => ['upstream' => 403, 'expected' => 403];
+        yield 'server error' => ['upstream' => 500, 'expected' => 502];
+        yield 'maintenance' => ['upstream' => 503, 'expected' => 503];
+    }
+
+    #[DataProvider('provideRefusedExchange')]
+    public function testRefusedExchangeEndsTheRequest(int $upstream, int $expected): void
+    {
+        foreach ([ApplicationFirstController::class, StorageFirstController::class] as $controller) {
+            self::$connection->setScenario(['exchangeFailsAfter' => 0, 'exchangeStatus' => $upstream]);
+
+            // The service identity on the request would satisfy #[ApplicationTokenAuth].
+            $exception = $this->captureFailure($this->createRequest($controller, [
+                'Authorization' => 'Bearer kbc_pat_secret',
+                'X-KBC-ProjectId' => '42',
+                'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
+            ]));
+
+            self::assertInstanceOf(AuthenticationException::class, $exception);
+            self::assertSame($expected, $exception->getCode());
+            self::assertStringNotContainsString('secret upstream text', $exception->getMessage());
+            self::assertSame([self::EXCHANGE], array_column(self::$connection->getRequests(), 'path'));
+        }
+    }
+
+    public function testReceivedAssertionIsVerifiedWithOwnIdentity(): void
+    {
+        $request = $this->createRequest(StorageController::class, $this->assertionHeaders() + [
+            'X-KBC-Client-Ip' => '198.51.100.1',
+        ]);
+        $token = $this->authenticate($request);
+
+        self::assertInstanceOf(AssertionStorageApiToken::class, $token);
+        self::assertSame('42', $token->getProjectId());
+        self::assertArrayNotHasKey('token', $token->getTokenInfo());
+
+        $requests = self::$connection->getRequests();
+        self::assertSame([self::SENDER_CHECK, self::STORAGE_VERIFY], array_column($requests, 'path'));
+        self::assertSame('Bearer caller-jwt', $requests[0]['headers']['x-kubernetes-authorization']);
+        self::assertSame('Bearer own-service-jwt', $requests[1]['headers']['x-kubernetes-authorization']);
+        self::assertSame($this->assertionHeaders()['Authorization'], $requests[1]['headers']['authorization']);
+        self::assertSame('42', $requests[1]['headers']['x-kbc-projectid']);
+        self::assertSame('198.51.100.1', $requests[1]['headers']['x-kbc-client-ip']);
+    }
+
+    public static function provideRefusedSender(): Generator
+    {
+        yield 'no identity' => [
+            'scenario' => [],
+            'headers' => ['X-Kubernetes-Authorization' => null],
+            'expected' => 401,
+            'paths' => [],
+        ];
+        yield 'invalid identity' => [
+            'scenario' => ['senderStatus' => 401],
+            'headers' => [],
+            'expected' => 401,
+            'paths' => [self::SENDER_CHECK],
+        ];
+        yield 'missing scope' => [
+            'scenario' => ['senderScopes' => ['something:else']],
+            'headers' => [],
+            'expected' => 403,
+            'paths' => [self::SENDER_CHECK],
+        ];
+        yield 'sender check unavailable' => [
+            'scenario' => ['senderStatus' => 500],
+            'headers' => [],
+            'expected' => 502,
+            'paths' => [self::SENDER_CHECK],
+        ];
+        yield 'no project' => [
+            'scenario' => [],
+            'headers' => ['X-KBC-ProjectId' => null],
+            'expected' => 400,
+            'paths' => [self::SENDER_CHECK],
+        ];
+        yield 'assertion refused by Storage' => [
+            'scenario' => ['verifyStatus' => 401],
+            'headers' => [],
+            'expected' => 401,
+            'paths' => [self::SENDER_CHECK, self::STORAGE_VERIFY],
+        ];
+        yield 'assertion of another project' => [
+            'scenario' => ['projectId' => 43],
+            'headers' => [],
+            'expected' => 403,
+            'paths' => [self::SENDER_CHECK, self::STORAGE_VERIFY],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $scenario
+     * @param array<string, ?string> $headers
+     * @param list<string> $paths
+     */
+    #[DataProvider('provideRefusedSender')]
+    public function testRefusedAssertionNeverFallsBackToTheSender(
+        array $scenario,
+        array $headers,
+        int $expected,
+        array $paths,
+    ): void {
+        foreach ([ApplicationFirstController::class, StorageFirstController::class] as $controller) {
+            self::$connection->setScenario($scenario);
+
+            $exception = $this->captureFailure($this->createRequest(
+                $controller,
+                array_filter(array_merge($this->assertionHeaders(), $headers), is_string(...)),
+            ));
+
+            self::assertInstanceOf(AuthenticationException::class, $exception);
+            self::assertSame($expected, $exception->getCode());
+            self::assertSame($paths, array_column(self::$connection->getRequests(), 'path'));
+        }
+    }
+
+    public function testAssertionWinsOverApplicationIdentityOfTheSender(): void
+    {
+        foreach ([ApplicationFirstController::class, StorageFirstController::class] as $controller) {
+            $token = $this->authenticate($this->createRequest($controller, $this->assertionHeaders()));
+            self::assertInstanceOf(AssertionStorageApiToken::class, $token);
+        }
+    }
+
+    public function testSenderWithoutCallerCredentialStillAuthenticatesAsApplication(): void
+    {
+        $token = $this->authenticate($this->createRequest(StorageFirstController::class, [
+            'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
+        ]));
+
+        self::assertInstanceOf(ApplicationToken::class, $token);
+    }
+
+    public function testAssertionOutsideBearerIsRefused(): void
+    {
+        $assertion = substr($this->assertionHeaders()['Authorization'], strlen('Bearer '));
+        foreach (['X-StorageApi-Token', 'Authorization'] as $header) {
+            $exception = $this->captureFailure($this->createRequest(StorageController::class, [
+                $header => $assertion,
+            ]));
+
+            self::assertSame(401, $exception->getCode());
+        }
+        self::assertSame([], self::$connection->getRequests());
+    }
+
+    public function testEntryServiceRenewsWithTheCredential(): void
+    {
+        $request = $this->createRequest(StorageController::class, ['X-StorageApi-Token' => '42-10-secret']);
+        $token = $this->authenticate($request);
+        $client = $this->createFactory($request, $token)->createClientWrapper()->getBasicClient();
+
+        TestClock::$now += 239;
+        $client->apiGet('jobs');
+        TestClock::$now += 1;
+        $client->apiGet('jobs');
+
+        $requests = self::$connection->getRequests();
+        self::assertSame(
+            [self::EXCHANGE, '/v2/storage/jobs', self::EXCHANGE, '/v2/storage/jobs'],
+            array_column($requests, 'path'),
+        );
+        self::assertSame('Bearer 42-10-secret', $requests[2]['headers']['x-subject-token']);
+        $this->assertSentWithAssertion($requests[1], 'exchange1');
+        $this->assertSentWithAssertion($requests[3], 'exchange2');
+        self::assertStringEndsWith('.exchange2', $token->getTokenValue());
+    }
+
+    public function testDownstreamServiceReplacesTheAssertion(): void
+    {
+        $headers = $this->assertionHeaders();
+        $token = $this->authenticate($this->createRequest(StorageController::class, $headers));
+
+        TestClock::$now += 90;
+        $token->getTokenValue();
+
+        $requests = self::$connection->getRequests();
+        self::assertSame(
+            [self::SENDER_CHECK, self::STORAGE_VERIFY, self::EXCHANGE],
+            array_column($requests, 'path'),
+        );
+        self::assertSame($headers['Authorization'], $requests[2]['headers']['x-subject-token']);
+    }
+
+    public function testRefusedRenewalEndsTheRequest(): void
+    {
+        self::$connection->setScenario(['exchangeFailsAfter' => 1, 'exchangeStatus' => 401]);
+        $token = $this->authenticate($this->createRequest(StorageController::class, [
+            'X-StorageApi-Token' => '42-10-secret',
+        ]));
+        TestClock::$now += 300;
+
+        for ($i = 0; $i < 2; $i++) {
+            try {
+                $token->getTokenValue();
+                self::fail('The expired assertion must not be used.');
+            } catch (HttpException $e) {
+                self::assertSame(401, $e->getStatusCode());
+            }
+        }
+        self::assertCount(2, self::$connection->getRequests());
+    }
+
+    public function testCredentialsAreNotSentToARedirectTarget(): void
+    {
+        $other = new FakeConnection();
+        try {
+            self::$connection->setScenario(['redirectTo' => $other->url . '/target']);
+            $request = $this->createRequest(StorageController::class, ['X-StorageApi-Token' => '42-10-secret']);
+            $this->createFactory($request, $this->authenticate($request))
+                ->createClientWrapper()
+                ->getBasicClient()
+                ->apiGet('redirect');
+
+            $headers = $other->getRequests()[0]['headers'];
+            self::assertArrayNotHasKey('authorization', $headers);
+            self::assertArrayNotHasKey('x-kubernetes-authorization', $headers);
+        } finally {
+            $other->stop();
+        }
+    }
+
+    public static function provideRoles(): Generator
+    {
+        yield 'read-only is narrowed' => ['role' => 'readOnly', 'canModify' => false];
+        yield 'writable role is not' => ['role' => 'admin', 'canModify' => true];
+    }
+
+    #[DataProvider('provideRoles')]
+    public function testServiceReadingTheRoleNarrowsItsAnswer(string $role, bool $canModify): void
+    {
+        self::$connection->setScenario(['role' => $role]);
+        $checker = new PermissionChecker();
+
+        $tokens = [
+            'exchanged PAT' => $this->authenticate($this->createRequest(StorageController::class, [
+                'Authorization' => 'Bearer kbc_pat_secret',
+                'X-KBC-ProjectId' => '42',
+            ])),
+            'received assertion' => $this->authenticate(
+                $this->createRequest(StorageController::class, $this->assertionHeaders()),
+            ),
+        ];
+
+        foreach ($tokens as $path => $token) {
+            self::assertSame($role, $token->getRole(), $path);
+            try {
+                $checker->checkPermissions($token, new CanModifyVariable(null));
+                $allowed = true;
+            } catch (PermissionDeniedException) {
+                $allowed = false;
+            }
+            self::assertSame($canModify, $allowed, $path);
+        }
+    }
+
+    public function testSwitchOffKeepsTheVerifyAndResolvePaths(): void
+    {
+        // A kbc_txn_ bearer is an ordinary bearer for the bundle: no sender check, no exchange.
+        $request = $this->createRequest(StorageController::class, $this->assertionHeaders());
+        $token = $this->authenticate($request, false);
+
+        self::assertNotInstanceOf(AssertionStorageApiToken::class, $token);
+        self::assertSame([self::STORAGE_VERIFY], array_column(self::$connection->getRequests(), 'path'));
+        self::assertArrayNotHasKey(
+            'x-kubernetes-authorization',
+            self::$connection->getRequests()[0]['headers'],
+        );
+
+        self::$connection->setScenario([]);
+        $token = $this->authenticate($this->createRequest(ApplicationFirstController::class, [
+            'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
+            'Authorization' => 'Bearer oauth-secret',
+        ]), false);
+
+        self::assertInstanceOf(ApplicationToken::class, $token);
+        self::assertSame([self::SENDER_CHECK], array_column(self::$connection->getRequests(), 'path'));
+    }
+
+    public static function provideUnusablePurposes(): Generator
+    {
+        yield 'missing' => ['purpose' => null];
+        yield 'empty' => ['purpose' => ''];
+        yield 'reserved for authorities' => ['purpose' => 'authority:job'];
+    }
+
+    #[DataProvider('provideUnusablePurposes')]
+    public function testUnusablePurposeIsRefused(?string $purpose): void
+    {
+        $factory = new AssertionTokenFactory(
+            $this->createStub(AssertionExchangerInterface::class),
+            $this->createStub(StorageApiTokenFactory::class),
+            $this->createStub(ManageApiClientFactory::class),
+            $this->createStub(RequestAuthenticatorInterface::class),
+            new NullLogger(),
+            $purpose,
+            60,
+            TestClock::now(...),
+        );
+
+        $this->expectException(LogicException::class);
+        new StorageApiTokenAuthenticator($this->createStub(StorageApiTokenFactory::class), false, $factory, true);
+    }
+
+    public function testEnablingWithoutPurposeFailsTheContainerBuild(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('assertion_purpose is required');
+
+        (new Processor())->processConfiguration(new Configuration(), [
+            ['pass_on_bearer_enabled' => false, 'assertion_enabled' => true],
+        ]);
+    }
+
+    /**
+     * @return array{Authorization: string, X-KBC-ProjectId: string, X-Kubernetes-Authorization: string}
+     */
+    private function assertionHeaders(): array
+    {
+        $payload = rtrim(strtr(base64_encode((string) json_encode(['exp' => TestClock::$now + 100])), '+/', '-_'), '=');
+
+        return [
+            'Authorization' => 'Bearer kbc_txn_head.' . $payload . '.signature',
+            'X-KBC-ProjectId' => '42',
+            'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
+        ];
+    }
+
+    /**
+     * @param class-string $controller
+     * @param array<string, string> $headers
+     */
+    private function createRequest(string $controller, array $headers): Request
+    {
+        $request = new Request(server: ['REMOTE_ADDR' => self::CLIENT_IP]);
+        $request->attributes->set('_controller', new $controller());
+        foreach ($headers as $name => $value) {
+            $request->headers->set($name, $value);
+        }
+
+        return $request;
+    }
+
+    private function getContainer(bool $assertionEnabled = true): ContainerInterface
+    {
+        if ($this->kernel === null) {
+            $this->kernel = new AssertionTestingKernel(
+                self::$connection->url,
+                self::$workDir . '/sa-token',
+                $assertionEnabled,
+                self::$workDir . ($assertionEnabled ? '/on' : '/off'),
+            );
+            $this->kernel->boot();
+        }
+
+        $container = $this->kernel->getContainer()->get('test.service_container');
+        assert($container instanceof ContainerInterface);
+
+        return $container;
+    }
+
+    private function authenticate(Request $request, bool $assertionEnabled = true): TokenInterface
+    {
+        $authenticator = $this->getContainer($assertionEnabled)->get(AssertionTestingKernel::AUTHENTICATOR_ID);
+        assert($authenticator instanceof AttributeAuthenticator);
+        $token = $authenticator->authenticate($request)->getUser();
+        assert($token instanceof StorageApiToken || $token instanceof ApplicationToken);
+
+        return $token;
+    }
+
+    private function captureFailure(Request $request): Throwable
+    {
+        try {
+            $this->authenticate($request);
+        } catch (AuthenticationException $e) {
+            return $e;
+        }
+        self::fail('Authentication must fail.');
+    }
+
+    private function createFactory(Request $request, object $token): StorageClientApiFactory
+    {
+        $requestFactory = $this->getContainer()->get(StorageClientRequestFactory::class);
+        assert($requestFactory instanceof StorageClientRequestFactory);
+        assert($token instanceof StorageApiToken);
+
+        return new StorageClientApiFactory($requestFactory, $request, $token);
+    }
+
+    private function callStorage(Request $request, StorageApiToken $token): void
+    {
+        $wrapper = $this->createFactory($request, $token)->createClientWrapper();
+        $wrapper->getBasicClient()->apiGet('jobs');
+        $wrapper->getClientForBranch('456')->apiGet('components');
+    }
+
+    /**
+     * @param array{path: string, headers: array<string, string>, body: string} $call
+     */
+    private function assertSentWithAssertion(array $call, string $expectedSuffix): void
+    {
+        self::assertStringStartsWith('Bearer kbc_txn_', $call['headers']['authorization']);
+        self::assertStringEndsWith('.' . $expectedSuffix, $call['headers']['authorization']);
+        self::assertSame('42', $call['headers']['x-kbc-projectid']);
+        self::assertSame('Bearer own-service-jwt', $call['headers']['x-kubernetes-authorization']);
+        self::assertSame(self::CLIENT_IP, $call['headers']['x-kbc-client-ip']);
+        self::assertArrayNotHasKey('x-storageapi-token', $call['headers']);
+    }
+}

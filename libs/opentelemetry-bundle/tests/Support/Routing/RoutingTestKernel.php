@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Keboola\OpenTelemetryBundle\Tests\Unit\Tracing;
+namespace Keboola\OpenTelemetryBundle\Tests\Support\Routing;
 
 use Keboola\OpenTelemetryBundle\KeboolaOpenTelemetryBundle;
 use Psr\Log\NullLogger;
@@ -78,6 +78,7 @@ class RoutingTestKernel extends Kernel
         $routes->add('repository', '/repos/{name}/')->controller($show);
         $routes->add('item', '/items/{id<\d+>}')->controller($show);
         $routes->add('blog', '/blog/{page?1}')->controller($show);
+        $routes->add('pages', '/pages/{!page?1}')->controller($show);
         $routes->add('prefixed', '/%api_prefix%/things')->controller($show);
         $routes->add('article', ['en' => '/en/article/{id}', 'cs' => '/cs/clanek/{id}'])->controller($show);
         // Symfony takes a list of paths as localized routes with the locales 0 and 1

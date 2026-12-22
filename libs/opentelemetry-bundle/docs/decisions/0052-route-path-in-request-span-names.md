@@ -25,6 +25,9 @@ request has another name and another `http.route` in the two languages.
 - The listener leaves the attribute alone, and the name stays as contrib makes it, when the request has no recorded
   server span, the router does not know the route name, the application has no router, or outside debug the file is
   missing.
+- The warmer catches a failure to load the routes and logs a warning. It is not optional, so it runs at the first boot
+  of any command, and telemetry must not stop one. Symfony's own router warmer is optional.
+- The path is the one Symfony holds, without the `!` of an important placeholder.
 
 ## Why
 
@@ -51,8 +54,9 @@ Limits:
 - An exception that no listener turns into a response ends the span before `kernel.terminate`: its name is the
   method alone, as before.
 - A listener of `kernel.terminate` that throws keeps the later ones from running: the name keeps the route name.
-- After the termination of a traced request `_route` holds the path. A test that terminates a kernel and then reads
-  the route name from the request sees the path while tracing is on.
+- After the termination of a traced request `_route` holds the path. A test that reads the route name after the
+  termination sees the path while tracing is on. That includes `assertRouteSame()` in a `WebTestCase`, whose client
+  terminates the kernel within the request.
 - It depends on contrib reading `_route` and keeping the server span in the request attributes. If either changes,
   names are those of contrib again and the tests of the package fail.
 

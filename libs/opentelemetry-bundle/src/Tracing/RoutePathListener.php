@@ -53,6 +53,7 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
         }
 
         try {
+            // null, and read again for the next request, until the file exists
             $this->paths ??= $this->read();
         } catch (Throwable $e) {
             self::logWarning('The paths of the routes cannot be read', ['exception' => $e]);
@@ -76,8 +77,13 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
      */
     public function warmUp(string $cacheDir, ?string $buildDir = null): array
     {
-        if ($this->router !== null) {
-            $this->write($this->router, $this->cache());
+        // the warmer is not optional, so it runs at the first boot of any command: it must not stop one
+        try {
+            if ($this->router !== null) {
+                $this->write($this->router, $this->cache());
+            }
+        } catch (Throwable $e) {
+            self::logWarning('The paths of the routes cannot be written', ['exception' => $e]);
         }
 
         return [];
@@ -87,16 +93,16 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
      * Loading the routes costs milliseconds, so outside debug no request does it: without the file of the warmer
      * there are no paths.
      *
-     * @return array<string, string>
+     * @return array<string, string>|null
      */
-    private function read(): array
+    private function read(): ?array
     {
         $cache = $this->cache();
         if ($this->debug && $this->router !== null && !$cache->isFresh()) {
             $this->write($this->router, $cache);
         }
         if (!is_file($cache->getPath())) {
-            return [];
+            return null;
         }
 
         /** @var array<string, string> */
@@ -113,7 +119,8 @@ class RoutePathListener implements EventSubscriberInterface, CacheWarmerInterfac
         $routes = $router->getRouteCollection();
         $paths = [];
         foreach ($routes as $name => $route) {
-            $paths[$name] = $route->getPath();
+            // without the mark of an important placeholder, `{!page}`
+            $paths[$name] = str_replace('{!', '{', $route->getPath());
         }
         $cache->write('<?php return ' . var_export($paths, true) . ';', $routes->getResources());
     }

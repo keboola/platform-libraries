@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Keboola\OpenTelemetryBundle\Tests\Unit\Tracing;
+namespace Keboola\OpenTelemetryBundle\Tests\Support\Routing;
 
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Request;

@@ -830,11 +830,12 @@ path, as the [HTTP semantic conventions](https://opentelemetry.io/docs/specs/sem
 
 - The paths are written to the build directory when the container is built. Build it with a warmed cache, as for the
   routes of Symfony itself. Outside debug no request loads the routes: without that file the names keep the route name.
+  Routes that cannot be loaded then log a warning and do not stop the boot.
 - A request that matches no route, such as a 404 or a 405, has the method alone as its name. So does a request whose
   exception no listener turns into a response.
 - A route name that the router does not know stays as it is.
 - After the termination of a traced request, the request attribute `_route` holds the path and no longer the route
-  name.
+  name. A test with tracing on sees this, also through `assertRouteSame()`.
 
 **Upgrade from 0.7:** request spans and `http.route` held the route name, such as `GET app_show`. Change the
 dashboards, alerts and queries that use a route name to the path, such as `GET /apps/{appId}`.

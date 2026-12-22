@@ -8,7 +8,9 @@ a field.
 
 ## Decision
 
-1. Never rename a span that contrib or another library owns. Only add attributes to it.
+1. Never rename a span that contrib or another library owns. Only add attributes to it. The one exception: the
+   server span of a request is named by the path of its route, not by the route name
+   ([record 0052](0052-route-path-in-request-span-names.md)).
 2. When a name per kind is wanted, create our own span at the level where the kind selects the code path.
 3. Only known values become span names: set the name after the lookup, never from raw input.
 4. Custom attributes use the application name (`app_name`) as the prefix, never a semantic-convention namespace.

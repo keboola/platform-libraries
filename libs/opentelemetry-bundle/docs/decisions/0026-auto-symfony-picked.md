@@ -11,7 +11,8 @@ Symfony HttpClient.
 - The package therefore **cannot be installed without the PHP extension `opentelemetry`**. Every image that uses
   the package, its test images included, ships the extension. No `--ignore-platform-req`.
 - The package adds to the contrib spans; it does not rename them
-  (record [0006](0006-span-ownership-and-naming.md)).
+  (record [0006](0006-span-ownership-and-naming.md)), except the span of a request
+  (record [0052](0052-route-path-in-request-span-names.md)).
 
 ## Why
 

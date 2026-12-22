@@ -39,15 +39,22 @@ these checks in every project:
 - `OAuth\CanCreateAuthorization`
 
 The `PermissionDeniedException` has `getReason()` `customRoleTokenWithoutRole`. A token without a role which is not
-marked, such as the one of an automated migration, passes as before.
+marked, such as a machine-created project token, is allowed by `CanMigrateSchedules` in projects without
+`protected-default-branch`.
 
 `EditorService\CanModifySessions` differs: it lets such an identity in, unless the project has
 `protected-default-branch`. The SQL editor serves people with custom roles only, on sessions of their own, and the
 editor service is the only user of this check. That service tells the person's sessions from the others itself.
 
-The other checks decide such an identity by what its custom roles grant (`CanRunJob`, `CanRunAction`,
-`CanResolveConfigVariables`: the components), by its permissions, or read no role at all (`CanViewSchedules`,
-`CanManageApp`).
+The other checks:
+
+- `Scheduler\CanModifySchedules`, `OAuth\CanModifyAuthorization`, `Vault\CanModifyVariable` and
+  `SandboxesService\CanManageAppRepoCredentials` refuse it, as they do any token without a role.
+- `RunnerSyncApi\CanResolveConfigVariables` decides by the components its custom roles grant.
+- `JobQueue\CanRunJob` and `RunnerSyncApi\CanRunAction` decide by the granted components too. With
+  `protected-default-branch`, `CanRunAction` refuses it and `CanRunJob` also needs `canCreateJobs`.
+- `Scheduler\CanViewSchedules` and `SandboxesService\CanManageApp` read no role.
+- `CustomRole\RefuseCustomRoleToken` refuses it, see above.
 
 ## Development
 Prerequisites:

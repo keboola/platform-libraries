@@ -229,10 +229,10 @@ class PodTokenAuthenticationTest extends TestCase
         ];
         $lists = [
             'two pod tokens' => 'Bearer %1$s,%1$s',
-            'a pod token after another token' => 'Bearer oauth-secret,%1$s',
-            'a pod token before another token' => 'Bearer %1$s,oauth-secret',
+            'a pod token after another JWT' => 'Bearer user.jwt.sig,%1$s',
+            'a pod token before another JWT' => 'Bearer %1$s,user.jwt.sig',
             'a pod token after an assertion' => 'Bearer kbc_txn_head.body.sig,%1$s',
-            'a pod token in a list without a scheme' => 'oauth-secret,%1$s',
+            'a pod token in a list without a scheme' => 'user.jwt.sig,%1$s',
         ];
         foreach ($modes as $modeName => $mode) {
             foreach ($lists as $listName => $list) {

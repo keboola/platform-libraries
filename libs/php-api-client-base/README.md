@@ -52,6 +52,8 @@ composer require keboola/php-api-client-base
   `KeboolaServiceAccountAuthenticator` (projected SA token →
   `X-Kubernetes-Authorization`), `BearerTokenAuthenticator`
   (`Authorization: Bearer` + optional `X-KBC-ProjectId`),
+  `BearerTokenProviderAuthenticator` (the same headers, the token asked from a
+  `Closure` on every request, for a token that rotates),
   `NoAuthAuthenticator` (explicit no-op for unauthenticated calls).
 - `ErrorMessageResolverInterface`, `DefaultErrorMessageResolver`, `RetryDecider`,
   `Json`, `ResponseModelInterface`, `Exception\ClientException`.

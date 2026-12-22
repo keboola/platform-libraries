@@ -17,6 +17,7 @@ use Keboola\SandboxesServiceApiClient\Sandboxes\Legacy\Project;
 use Keboola\SandboxesServiceApiClient\Sandboxes\Legacy\Sandbox;
 use Keboola\SandboxesServiceApiClient\SandboxesErrorMessageResolver;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 
 class SandboxesApiClient
 {
@@ -32,6 +33,7 @@ class SandboxesApiClient
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         string|RequestAuthenticatorInterface $storageToken,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = ApiClientOptions::DEFAULT_BACKOFF_MAX_TRIES,

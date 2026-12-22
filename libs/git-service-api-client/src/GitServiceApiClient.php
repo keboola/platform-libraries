@@ -21,6 +21,7 @@ use Keboola\GitServiceApiClient\Model\GitRef;
 use Keboola\GitServiceApiClient\Model\GitRefListWrapper;
 use Keboola\GitServiceApiClient\Model\Repository;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 
 class GitServiceApiClient
 {
@@ -40,6 +41,7 @@ class GitServiceApiClient
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         ?string $manageToken = null,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = ApiClientOptions::DEFAULT_BACKOFF_MAX_TRIES,

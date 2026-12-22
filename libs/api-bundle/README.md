@@ -204,7 +204,7 @@ when called on a `BEARER` token, so a bearer is never silently sent as `X-Storag
 
 With `assertion_enabled: true` a service exchanges every credential from outside the platform (session
 token, PAT, OAuth token, Storage token) for an assertion, once per request, and works only with the
-assertion (RFC decision D100). The switch covers every `#[StorageApiTokenAuth]` route and takes precedence
+assertion. The switch covers every `#[StorageApiTokenAuth]` route and takes precedence
 over `passOnBearer`. It is off by default. **Do not switch it on in production, and not before Connection
 on the stack serves the exchange.**
 

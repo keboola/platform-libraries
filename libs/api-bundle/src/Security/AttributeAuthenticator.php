@@ -120,7 +120,7 @@ class AttributeAuthenticator extends AbstractAuthenticator
     }
 
     /**
-     * A request with the credential or the assertion of a caller is decided by that alone (D100). Where
+     * A request with the credential or the assertion of a caller is decided by that alone. Where
      * a route also accepts the application identity, a refused caller must not get through as the
      * service that sent the request, and neither may the order of the attributes decide that.
      *

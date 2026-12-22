@@ -61,7 +61,7 @@ class KeboolaApiExtension extends Extension
      */
     public const DEFAULT_AUTH_BACKOFF_MAX_TRIES = 3;
 
-    /** An assertion lives 5 minutes and is renewed after 4 (RFC decision D81). */
+    /** An assertion lives 5 minutes and is renewed after 4. */
     public const DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY = 60;
 
     /** Seconds one exchange attempt may take; it is a small call that holds the incoming request. */

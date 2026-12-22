@@ -140,7 +140,7 @@ final class HttpAssertionExchanger implements AssertionExchangerInterface
         }
         assert($assertion !== '');
 
-        // No service acting with an assertion may hold a Storage token value (D100).
+        // No service acting with an assertion may hold a Storage token value.
         unset($tokenDetail['token']);
 
         return new ExchangedAssertion($assertion, $expiresIn, $projectId, $tokenDetail);

@@ -29,7 +29,7 @@ use Throwable;
 use WeakMap;
 
 /**
- * Authenticates a request while `keboola_api.assertion_enabled` is on (D100):
+ * Authenticates a request while `keboola_api.assertion_enabled` is on:
  *
  * - a credential from outside the platform is exchanged for an assertion and is not used further,
  * - an assertion sent by another service is verified at Storage, after the sender is checked.

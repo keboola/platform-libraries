@@ -151,7 +151,7 @@ class StorageApiTokenFactory
         /** @var array<mixed> $tokenInfo */
         $tokenInfo = $this->callVerify(static fn() => (array) $storageApiClient->apiGet('tokens/verify'));
         $this->assertVerifiedInProject($tokenInfo, $credential->projectId);
-        // No service acting with an assertion may hold a Storage token value (D100).
+        // No service acting with an assertion may hold a Storage token value.
         unset($tokenInfo['token']);
 
         return $tokenInfo;

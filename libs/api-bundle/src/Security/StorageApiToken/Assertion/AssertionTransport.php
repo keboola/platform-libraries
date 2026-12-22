@@ -10,7 +10,7 @@ use Psr\Http\Message\RequestInterface;
 use SensitiveParameter;
 
 /**
- * How an assertion travels between services (D100): `Authorization: Bearer kbc_txn_…` with the project,
+ * How an assertion travels between services: `Authorization: Bearer kbc_txn_…` with the project,
  * the sender's own identity in `X-Kubernetes-Authorization` and the end user's IP. This class is the
  * only place that knows the header layout of an outgoing call.
  */

@@ -420,9 +420,15 @@ past the legacy stage, as described in the
   the service, not of the user.
 - A comparison uses the assertion as it is. When the answer decides, an assertion near its end is renewed first; a
   renewal which fails is a 401 or a 503, never a 403.
-- With the switch on, every `PermissionChecker` of the container gets the client, also one the service registers
-  itself. The container build fails for one which cannot take it (own factory, own client, own constructor,
-  synthetic) and when there is none. A checker created with `new` in code is not seen.
+- With the switch on, every service of the container whose class is `PermissionChecker` or extends it gets the
+  client, also one the service registers itself. The container build fails for one which cannot take it (own
+  factory, own client, own constructor, synthetic) and when there is none.
+- Not seen, so such a checker decides by its rules and nothing says so: one created with `new` in code, one a factory
+  builds under a definition which declares an interface or another class, an inline definition in PHP
+  configuration, and a synthetic service without a class.
+- A message handler or a command has no incoming request, so there is nothing to ask about: in a project where the
+  answer decides, a check there is always a 503, and in comparison only the rule decides. Before a service turns the
+  switch on, find the workers and commands which call something that checks permissions.
 - `authz_check_enabled` may be an environment variable (`%env(bool:...)%`).
 
 ## Request mapping

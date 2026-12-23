@@ -28,6 +28,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\AbstractLogger;
+use Psr\Log\NullLogger;
+use ReflectionProperty;
 use RuntimeException;
 use stdClass;
 use Stringable;
@@ -202,6 +204,15 @@ class AuthzCheckTest extends TestCase
         self::assertSame([], self::$connection->getRequests());
     }
 
+    public function testRequestWithoutAnAddressGetsNoAnswer(): void
+    {
+        $requests = new RequestStack();
+        $requests->push(new Request());
+
+        $this->assertNoAnswer($this->token(), requests: $requests);
+        self::assertSame([], self::$connection->getRequests());
+    }
+
     public function testTokenOfAnotherKindGetsNoAnswer(): void
     {
         $this->assertNoAnswer(new BaseStorageApiToken(['owner' => ['id' => 42]], '1-abc', AuthType::STORAGE_TOKEN));
@@ -347,8 +358,42 @@ class AuthzCheckTest extends TestCase
         self::assertContains(self::CHECK, array_column(self::$connection->getRequests(), 'path'));
     }
 
+    public static function provideLoggerRegistrations(): Generator
+    {
+        yield 'none given' => [static function (ContainerBuilder $container): void {
+            $container->register(PermissionChecker::class);
+        }];
+        yield 'set by its name' => [static function (ContainerBuilder $container): void {
+            $container->register(PermissionChecker::class)->setArgument('$logger', new Reference('logger'));
+        }];
+    }
+
+    /**
+     * @param Closure(ContainerBuilder): void $services
+     */
+    #[DataProvider('provideLoggerRegistrations')]
+    public function testCheckerHasTheClientAndALogger(Closure $services): void
+    {
+        self::$connection->setScenario(['detail' => $this->enforcedProject()]);
+        $kernel = $this->kernel(true, services: $services);
+        $token = $this->authenticate($kernel, PassOnController::class, ['Authorization' => 'Bearer ' . self::PAT]);
+        $checker = $this->checker($kernel);
+
+        $checker->checkPermissions($token, $this->updateVariable());
+
+        self::assertContains(self::CHECK, array_column(self::$connection->getRequests(), 'path'));
+        $logger = (new ReflectionProperty(PermissionChecker::class, 'logger'))->getValue($checker);
+        self::assertNotInstanceOf(NullLogger::class, $logger);
+    }
+
     public static function provideCheckersWithoutAPlaceForTheClient(): Generator
     {
+        yield 'own constructor' => [static function (ContainerBuilder $container): void {
+            $container->register(PermissionChecker::class, CheckerWithOwnConstructor::class);
+        }];
+        yield 'a synthetic one next to the usual one' => [static function (ContainerBuilder $container): void {
+            $container->register('app.checker', PermissionChecker::class)->setSynthetic(true)->setPublic(true);
+        }];
         yield 'own factory' => [static function (ContainerBuilder $container): void {
             $container->register(PermissionChecker::class)
                 ->setFactory([OwnPermissionChecker::class, 'create']);

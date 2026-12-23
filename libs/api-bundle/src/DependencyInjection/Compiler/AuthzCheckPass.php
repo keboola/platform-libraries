@@ -67,14 +67,20 @@ final class AuthzCheckPass implements CompilerPassInterface
         }
 
         $arguments[self::CLIENT_ARGUMENT] = new Reference(KeboolaApiExtension::AUTHZ_CLIENT_ID);
-        // Aliases are resolved by this stage of the build, so a new reference has to name the service itself.
-        $logger = 'logger';
-        while ($container->hasAlias($logger)) {
-            $logger = (string) $container->getAlias($logger);
+        // A logger set by its name stays under the name of the parameter, a second one by position would break the
+        // constructor.
+        if (!array_key_exists('logger', $arguments)) {
+            // Aliases are resolved by this stage of the build, so a new reference has to name the service itself.
+            $logger = 'logger';
+            while ($container->hasAlias($logger)) {
+                $logger = (string) $container->getAlias($logger);
+            }
+            $arguments[self::LOGGER_ARGUMENT] ??= new Reference($logger);
         }
-        $arguments[self::LOGGER_ARGUMENT] ??= new Reference($logger);
-        ksort($arguments);
-        $definition->setArguments($arguments);
+        // PHP takes positional arguments only before named ones.
+        $positional = array_filter($arguments, is_int(...), ARRAY_FILTER_USE_KEY);
+        ksort($positional);
+        $definition->setArguments($positional + $arguments);
     }
 
     private function cannotWire(string $reason): LogicException

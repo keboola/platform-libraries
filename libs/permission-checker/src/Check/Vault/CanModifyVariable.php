@@ -18,8 +18,8 @@ class CanModifyVariable implements ServiceActionCheckInterface
 {
     /**
      * @param ?VariableOperation $operation with $branchId, lets Connection answer; give both or neither
-     * @param int|AuthzCheck::DEFAULT_BRANCH|null $branchId the branch of the variable; a variable of no branch
-     *     counts as one of the default branch
+     * @param int|string|null $branchId the branch of the variable, as {@see AuthzCheck} takes it; a variable of no
+     *     branch counts as one of the default branch
      */
     public function __construct(
         private readonly ?BranchType $branchType,

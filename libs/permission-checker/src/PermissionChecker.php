@@ -55,8 +55,7 @@ class PermissionChecker
         $adaptedToken = StorageApiToken::fromTokenInterface($token);
         $stage = $this->authzClient === null ? AuthzStage::LEGACY : $adaptedToken->getAuthzStage();
 
-        $questions = [];
-        $ruleRefusals = [];
+        $asked = [];
         foreach ($checkers as $checker) {
             $checks = $stage !== AuthzStage::LEGACY && $checker instanceof ServiceActionCheckInterface
                 ? $checker->getAuthzChecks()
@@ -67,22 +66,23 @@ class PermissionChecker
                 continue;
             }
 
-            foreach ($checks as $check) {
-                $questions[] = $check;
-                if ($stage === AuthzStage::SHADOW) {
-                    $ruleRefusals[] = $this->refusalOfRule($checker, $adaptedToken);
-                }
-            }
+            $asked[] = [
+                'checks' => $checks,
+                'ruleRefusal' => $stage === AuthzStage::SHADOW
+                    ? $this->refusalOfRule($checker, $adaptedToken)
+                    : null,
+            ];
         }
 
+        $questions = array_merge(...array_column($asked, 'checks'));
         if ($questions === []) {
             return;
         }
 
         if ($stage === AuthzStage::SHADOW) {
-            $this->compare($token, $questions, $ruleRefusals);
+            $this->compare($token, $questions, $asked);
 
-            $refusals = array_filter($ruleRefusals);
+            $refusals = array_filter(array_column($asked, 'ruleRefusal'));
             if ($refusals !== []) {
                 throw reset($refusals);
             }
@@ -139,25 +139,33 @@ class PermissionChecker
      * Records where Connection would decide differently than the rule. Nothing that happens here reaches the caller.
      *
      * @param non-empty-list<AuthzCheck> $checks
-     * @param list<?PermissionDeniedException> $ruleRefusals in the order of the checks
+     * @param list<array{checks: list<AuthzCheck>, ruleRefusal: ?PermissionDeniedException}> $asked the same
+     *     checks grouped by the rule they come from, with its refusal
      */
-    private function compare(BaseStorageApiToken $token, array $checks, array $ruleRefusals): void
+    private function compare(BaseStorageApiToken $token, array $checks, array $asked): void
     {
         try {
             $decisions = $this->ask($token, $checks, true);
 
-            foreach ($decisions as $i => $decision) {
-                $ruleAllowed = $ruleRefusals[$i] === null;
-                if ($decision->allowed === $ruleAllowed) {
+            // A rule answers for all of its checks at once, so it is compared with all of their answers.
+            $offset = 0;
+            foreach ($asked as $rule) {
+                $answers = array_slice($decisions, $offset, count($rule['checks']));
+                $offset += count($rule['checks']);
+
+                $denied = array_values(array_filter($answers, static fn(AuthzDecision $d) => !$d->allowed));
+                $ruleAllowed = $rule['ruleRefusal'] === null;
+                $checkAllowed = $denied === [];
+                if ($checkAllowed === $ruleAllowed) {
                     continue;
                 }
 
                 $this->logger->warning('Authorization check differs from the permission rule', [
                     'projectId' => $token->getProjectId(),
-                    ...$checks[$i]->toArray(),
+                    'checks' => array_map(static fn(AuthzCheck $c) => $c->toArray(), $rule['checks']),
                     'ruleAllowed' => $ruleAllowed,
-                    'checkAllowed' => $decision->allowed,
-                    'deniedBy' => $decision->deniedBy,
+                    'checkAllowed' => $checkAllowed,
+                    'deniedBy' => $denied === [] ? null : $denied[0]->deniedBy,
                 ]);
             }
         } catch (Throwable $e) {

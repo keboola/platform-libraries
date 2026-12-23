@@ -6,9 +6,11 @@ namespace Keboola\PermissionChecker\Tests\Authz;
 
 use Closure;
 use Generator;
+use InvalidArgumentException;
 use Keboola\PermissionChecker\Authz\AuthzCheck;
 use Keboola\PermissionChecker\Authz\AuthzClientInterface;
 use Keboola\PermissionChecker\Authz\AuthzDecision;
+use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Authz\VariableOperation;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
@@ -18,6 +20,7 @@ use Keboola\PermissionChecker\Exception\AuthzUnavailableException;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\PermissionChecker;
 use Keboola\PermissionChecker\PermissionCheckInterface;
+use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\StorageApiToken as BaseStorageApiToken;
@@ -212,8 +215,7 @@ class PermissionCheckerAuthzTest extends TestCase
             'message' => 'Authorization check differs from the permission rule',
             'context' => [
                 'projectId' => '123',
-                'action' => 'vault:variable:update',
-                'branchId' => 456,
+                'checks' => [['action' => 'vault:variable:update', 'branchId' => 456]],
                 'ruleAllowed' => false,
                 'checkAllowed' => true,
                 'deniedBy' => null,
@@ -299,7 +301,100 @@ class PermissionCheckerAuthzTest extends TestCase
         } catch (PermissionDeniedException) {
         }
 
-        self::assertSame(['vault:variable:delete'], array_column(array_column($this->records, 'context'), 'action'));
+        self::assertSame(
+            [[['action' => 'vault:variable:delete', 'branchId' => 'default']]],
+            array_column(array_column($this->records, 'context'), 'checks'),
+        );
+    }
+
+    public static function provideTwoQuestionAnswers(): Generator
+    {
+        yield 'rule allows, both allowed' => ['admin', [true, true], null];
+        yield 'rule allows, one denied' => ['admin', [true, false], [true, false]];
+        yield 'rule refuses, one allowed' => ['readOnly', [true, false], null];
+        yield 'rule refuses, both allowed' => ['readOnly', [true, true], [false, true]];
+    }
+
+    /**
+     * @param array{bool, bool} $answers
+     * @param array{bool, bool}|null $recorded the results of the rule and of Connection, when they differ
+     * @dataProvider provideTwoQuestionAnswers
+     */
+    public function testShadowComparesARuleWithAllItsAnswers(string $role, array $answers, ?array $recorded): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => [
+            new AuthzDecision('first', $answers[0], $answers[0] ? null : 'grants'),
+            new AuthzDecision('second', $answers[1], $answers[1] ? null : 'userRole'),
+        ]), $this->logger());
+
+        try {
+            $checker->checkPermissions($this->token(['authz-shadow'], $role), $this->twoQuestions());
+        } catch (PermissionDeniedException) {
+        }
+
+        self::assertSame(
+            $recorded === null ? [] : [[$recorded[0], $recorded[1], $answers[1] ? null : 'userRole']],
+            array_map(static fn(array $record) => [
+                $record['context']['ruleAllowed'],
+                $record['context']['checkAllowed'],
+                $record['context']['deniedBy'],
+            ], $this->records),
+        );
+    }
+
+    public function testShadowComparesEveryRuleWithItsOwnAnswers(): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => [
+            new AuthzDecision('first', true),
+            new AuthzDecision('second', true),
+            new AuthzDecision('vault:variable:update', true),
+            new AuthzDecision('vault:variable:delete', false, 'userRole'),
+        ]), $this->logger());
+
+        $checker->checkAllPermissions($this->token(['authz-shadow'], 'admin'), [
+            $this->twoQuestions(),
+            $this->updateVariable(),
+            new CanModifyVariable(BranchType::DEV, VariableOperation::DELETE, 456),
+        ]);
+
+        self::assertSame(
+            [[['action' => 'vault:variable:delete', 'branchId' => 456]]],
+            array_column(array_column($this->records, 'context'), 'checks'),
+        );
+    }
+
+    public static function provideBranches(): Generator
+    {
+        yield 'an id' => [456, 456];
+        yield 'an id as a string' => ['456', 456];
+        yield 'the default branch' => ['default', 'default'];
+    }
+
+    /**
+     * @dataProvider provideBranches
+     */
+    public function testBranchIsSentAsANumberOrAsTheDefaultOne(int|string $given, int|string $sent): void
+    {
+        $check = new CanModifyVariable(BranchType::DEV, VariableOperation::CREATE, $given);
+
+        self::assertSame($sent, $check->getAuthzChecks()[0]->branchId);
+    }
+
+    public static function provideBrokenBranches(): Generator
+    {
+        yield 'empty' => [''];
+        yield 'a name' => ['main'];
+        yield 'negative' => ['-1'];
+        yield 'a number with a space' => ['456 '];
+    }
+
+    /**
+     * @dataProvider provideBrokenBranches
+     */
+    public function testAnythingElseIsNoBranch(string $branchId): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        (new CanModifyVariable(BranchType::DEV, VariableOperation::CREATE, $branchId))->getAuthzChecks();
     }
 
     public function testShadowErrorNamesEveryActionOnce(): void
@@ -350,6 +445,26 @@ class PermissionCheckerAuthzTest extends TestCase
             ['action' => 'queue:job:run', 'branchId' => 'default', 'componentId' => 'keboola.component'],
             (new AuthzCheck('queue:job:run', AuthzCheck::DEFAULT_BRANCH, 'keboola.component'))->toArray(),
         );
+    }
+
+    /**
+     * A check which asks two questions and whose rule refuses a read-only token.
+     */
+    private function twoQuestions(): ServiceActionCheckInterface
+    {
+        return new class implements ServiceActionCheckInterface {
+            public function getAuthzChecks(): array
+            {
+                return [new AuthzCheck('first'), new AuthzCheck('second')];
+            }
+
+            public function checkPermissions(StorageApiToken $token): void
+            {
+                if ($token->isRole(Role::READ_ONLY)) {
+                    throw new PermissionDeniedException('Read only');
+                }
+            }
+        };
     }
 
     private function updateVariable(): CanModifyVariable

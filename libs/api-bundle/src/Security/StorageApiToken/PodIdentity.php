@@ -18,12 +18,16 @@ final class PodIdentity
     private const SERVICE_ACCOUNT_SUBJECT_PREFIX = 'system:serviceaccount:';
 
     /**
-     * A list separated by commas is the token of a pod when any of its values is.
+     * A value which holds the token of a pod counts as one: any three neighbouring parts of it, split at dots
+     * and commas, may be that token. So a list, or a token with something appended, is not sent on as an
+     * ordinary credential.
      */
     public static function isPodToken(#[SensitiveParameter] string $token): bool
     {
-        foreach (explode(',', $token) as $value) {
-            if (self::isServiceAccountToken(trim($value))) {
+        $parts = array_map('trim', preg_split('/[.,]/', $token) ?: []);
+        for ($i = 0; $i + 2 < count($parts); $i++) {
+            // The subject of an assertion may name a ServiceAccount too.
+            if (!AssertionTransport::isAssertion($parts[$i]) && self::isServiceAccountPayload($parts[$i + 1])) {
                 return true;
             }
         }
@@ -31,17 +35,9 @@ final class PodIdentity
         return false;
     }
 
-    private static function isServiceAccountToken(#[SensitiveParameter] string $token): bool
+    private static function isServiceAccountPayload(#[SensitiveParameter] string $part): bool
     {
-        // The subject of an assertion may name a ServiceAccount too.
-        if (AssertionTransport::isAssertion($token)) {
-            return false;
-        }
-        $parts = explode('.', $token);
-        if (count($parts) !== 3) {
-            return false;
-        }
-        $payload = json_decode((string) base64_decode(strtr($parts[1], '-_', '+/'), true), true);
+        $payload = json_decode((string) base64_decode(strtr($part, '-_', '+/'), true), true);
         $subject = is_array($payload) ? ($payload['sub'] ?? null) : null;
 
         return is_string($subject) && str_starts_with($subject, self::SERVICE_ACCOUNT_SUBJECT_PREFIX);

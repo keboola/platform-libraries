@@ -177,10 +177,10 @@ explicitly refuses the token. Service PRs should map both codes.
 #### Pod identities
 
 A Kubernetes pod holds a token of its own, a ServiceAccount JWT. The bundle knows it by the `sub` claim, which
-it reads without checking the signature. A list separated by commas counts as the token of a pod when any of its
-values is one. It is taken as `Authorization: Bearer` only, and it reaches the
-controller as described here. The one case where it is used as a Storage credential is the platform pod of a job
-on a route which takes it.
+it reads without checking the signature. A value which holds such a token counts as one too: a list, or a token
+with something appended (any three neighbouring parts of the value, split at dots and commas). It is taken as
+`Authorization: Bearer` only, and it reaches the controller as described here. The one case where it is used as a
+Storage credential is the platform pod of a job on a route which takes it.
 
 | Route | Switches | Data app pod | Platform container of a job | Any other pod |
 |---|---|---|---|---|

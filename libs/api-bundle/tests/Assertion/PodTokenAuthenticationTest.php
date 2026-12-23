@@ -13,6 +13,7 @@ use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangeExcept
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionStorageApiToken;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\PodIdentity;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestToken;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestTokenType;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiToken;
@@ -220,7 +221,7 @@ class PodTokenAuthenticationTest extends TestCase
         self::assertSame([], $this->getPaths());
     }
 
-    public static function provideListsWithAPodToken(): Generator
+    public static function provideValuesHoldingAPodToken(): Generator
     {
         $modes = [
             'switches off' => self::OFF,
@@ -233,6 +234,8 @@ class PodTokenAuthenticationTest extends TestCase
             'a pod token before another JWT' => 'Bearer %1$s,user.jwt.sig',
             'a pod token after an assertion' => 'Bearer kbc_txn_head.body.sig,%1$s',
             'a pod token in a list without a scheme' => 'user.jwt.sig,%1$s',
+            'a pod token with a trailing dot' => 'Bearer %1$s.',
+            'a pod token with a part after it' => 'Bearer %1$s.x',
         ];
         foreach ($modes as $modeName => $mode) {
             foreach ($lists as $listName => $list) {
@@ -241,8 +244,8 @@ class PodTokenAuthenticationTest extends TestCase
         }
     }
 
-    #[DataProvider('provideListsWithAPodToken')]
-    public function testAListWithAPodTokenIsRefusedLikeThePodToken(string $mode, string $list): void
+    #[DataProvider('provideValuesHoldingAPodToken')]
+    public function testAValueHoldingAPodTokenIsRefusedLikeThePodToken(string $mode, string $list): void
     {
         $request = $this->createRequest(StorageController::class, [
             'Authorization' => sprintf($list, $this->podToken()),
@@ -252,15 +255,71 @@ class PodTokenAuthenticationTest extends TestCase
 
         self::assertSame(403, $failure->getCode());
         self::assertSame(['errorCode' => 'auth.podIdentityRefused'], $this->getContext($failure));
+        self::assertNull($failure->getPrevious());
         self::assertSame([], $this->getPaths());
     }
 
-    public static function provideListsSentToTheExchange(): Generator
+    public static function provideValuesInTheStorageTokenHeader(): Generator
+    {
+        $values = [
+            'two pod tokens' => '%1$s,%1$s',
+            'a pod token after another JWT' => 'user.jwt.sig,%1$s',
+            'a pod token with a trailing dot' => '%1$s.',
+            'a pod token with a part after it' => '%1$s.x',
+        ];
+        foreach (self::MODES as $modeName => $mode) {
+            foreach ($values as $valueName => $value) {
+                yield "$valueName, $modeName" => [$mode, $value];
+            }
+        }
+    }
+
+    #[DataProvider('provideValuesInTheStorageTokenHeader')]
+    public function testAValueHoldingAPodTokenInTheStorageTokenHeaderIsRefused(string $mode, string $value): void
+    {
+        $request = $this->createRequest(StorageController::class, [
+            'X-StorageApi-Token' => sprintf($value, $this->podToken()),
+        ]);
+
+        $failure = $this->captureFailure($mode, $request);
+
+        self::assertSame(403, $failure->getCode());
+        self::assertSame(['errorCode' => 'auth.podIdentityRefused'], $this->getContext($failure));
+        self::assertNull($failure->getPrevious());
+        self::assertSame([], $this->getPaths());
+    }
+
+    public static function provideOrdinaryValues(): Generator
+    {
+        $claims = rtrim(strtr(base64_encode((string) json_encode(['sub' => '123'])), '+/', '-_'), '=');
+        $podClaims = rtrim(strtr(base64_encode((string) json_encode([
+            'sub' => 'system:serviceaccount:apps:app-1',
+        ])), '+/', '-_'), '=');
+
+        yield 'Storage token' => ['42-10-secret'];
+        yield 'access token' => ['kbc_at_secret'];
+        yield 'personal access token' => ['kbc_pat_secret'];
+        yield 'opaque bearer' => ['oauth-secret'];
+        yield 'JWT of a user' => ["head.$claims.signature"];
+        yield 'JWT of a user with a trailing dot' => ["head.$claims.signature."];
+        yield 'JWT of a user with a part after it' => ["head.$claims.signature.x"];
+        yield 'assertion which names a ServiceAccount' => ["kbc_txn_head.$podClaims.signature"];
+    }
+
+    #[DataProvider('provideOrdinaryValues')]
+    public function testAnOrdinaryCredentialIsNotTakenAsAPodToken(string $value): void
+    {
+        self::assertFalse(PodIdentity::isPodToken($value));
+    }
+
+    public static function provideValuesSentToTheExchange(): Generator
     {
         $lists = [
             'two pod tokens' => 'Bearer %1$s,%1$s',
             'a pod token after another JWT' => 'Bearer user.jwt.sig,%1$s',
             'a pod token before another JWT' => 'Bearer %1$s,user.jwt.sig',
+            'a pod token with a trailing dot' => 'Bearer %1$s.',
+            'a pod token with a part after it' => 'Bearer %1$s.x',
         ];
         foreach (['pods only' => self::PODS, 'full switch' => self::FULL] as $modeName => $mode) {
             foreach ($lists as $listName => $list) {
@@ -269,8 +328,8 @@ class PodTokenAuthenticationTest extends TestCase
         }
     }
 
-    #[DataProvider('provideListsSentToTheExchange')]
-    public function testAListWithAPodTokenIsExchangedWholeAndWithoutAProject(string $mode, string $list): void
+    #[DataProvider('provideValuesSentToTheExchange')]
+    public function testAValueHoldingAPodTokenIsExchangedWholeAndWithoutAProject(string $mode, string $list): void
     {
         self::$connection->setScenario([
             'exchangeFailsAfter' => 0,
@@ -293,7 +352,7 @@ class PodTokenAuthenticationTest extends TestCase
         self::assertSame(['purpose' => 'vault'], json_decode($exchange['body'], true));
     }
 
-    public static function provideListsRefusedBeforeTheExchange(): Generator
+    public static function provideValuesRefusedBeforeTheExchange(): Generator
     {
         foreach (['pods only' => self::PODS, 'full switch' => self::FULL] as $modeName => $mode) {
             // Taken as a received assertion, which needs the identity of its sender.
@@ -310,8 +369,8 @@ class PodTokenAuthenticationTest extends TestCase
     /**
      * @param ?array<mixed> $context
      */
-    #[DataProvider('provideListsRefusedBeforeTheExchange')]
-    public function testAListWithAPodTokenIsRefusedBeforeTheExchange(
+    #[DataProvider('provideValuesRefusedBeforeTheExchange')]
+    public function testAValueHoldingAPodTokenIsRefusedBeforeTheExchange(
         string $mode,
         string $list,
         int $code,
@@ -603,13 +662,17 @@ class PodTokenAuthenticationTest extends TestCase
         yield 'forbidden' => [403, 403];
         yield 'Storage in maintenance' => [503, 503];
         yield 'Storage failing' => [500, 502];
+        yield 'refused by Storage, a part after the token' => [401, 401, '.x'];
     }
 
     #[DataProvider('provideFailedVerifications')]
-    public function testFailedVerificationOfAPodCarriesNoRequestOfTheHttpClient(int $status, int $expected): void
-    {
+    public function testFailedVerificationOfAPodCarriesNoRequestOfTheHttpClient(
+        int $status,
+        int $expected,
+        string $appended = '',
+    ): void {
         self::$connection->setScenario(['verifyStatus' => $status]);
-        $podToken = $this->podToken();
+        $podToken = $this->podToken() . $appended;
 
         $failure = $this->captureFailure(
             self::PODS,

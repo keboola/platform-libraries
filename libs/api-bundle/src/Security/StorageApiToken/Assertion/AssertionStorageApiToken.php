@@ -15,11 +15,14 @@ class AssertionStorageApiToken extends StorageApiToken
 {
     /**
      * @param array<mixed> $tokenInfo
+     * @param bool $receivedAssertion whether another service sent the assertion, which makes the address of the
+     *     request the one of that service, not of the user
      */
     public function __construct(
         array $tokenInfo,
         private readonly AssertionCredential $credential,
         private readonly ?HiddenSecret $sentCredential = null,
+        private readonly bool $receivedAssertion = false,
     ) {
         parent::__construct($tokenInfo, $credential->held(), AuthType::BEARER, $credential->projectId);
     }
@@ -27,9 +30,15 @@ class AssertionStorageApiToken extends StorageApiToken
     /**
      * What the client sent, and for a pod or a received assertion the current assertion.
      */
-    public function getAuthzSubject(): ?string
+    public function getAuthzSubject(bool $renew = true): ?string
     {
-        return $this->sentCredential?->reveal() ?? $this->credential->current();
+        return $this->sentCredential?->reveal()
+            ?? ($renew ? $this->credential->current() : $this->credential->held());
+    }
+
+    public function holdsReceivedAssertion(): bool
+    {
+        return $this->receivedAssertion;
     }
 
     /**

@@ -9,8 +9,8 @@ use Keboola\ApiBundle\Attribute\ApplicationTokenAuth;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\Authz\AuthzClientFactory;
 use Keboola\ApiBundle\Security\Authz\HttpAuthzCheckClient;
-use Keboola\ApiBundle\Security\Authz\PermissionCheckerFactory;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HttpAssertionExchanger;
@@ -20,6 +20,7 @@ use Keboola\ApiBundle\StorageApiClient\StorageClientApiFactoryResolver;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ApiClientBase\Auth\KeboolaServiceAccountAuthenticator;
 use Keboola\ManageApi\Client as ManageApiClient;
+use Keboola\PermissionChecker\Authz\AuthzClientInterface;
 use Keboola\PermissionChecker\PermissionChecker;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\ServiceClient\ServiceDnsType;
@@ -59,6 +60,9 @@ class KeboolaApiExtension extends Extension
      * legacy Storage tokens. Exposed so functional tests can swap it for a mock.
      */
     public const STORAGE_TOKEN_RESOLVER_CLIENT_ID = 'keboola.api_bundle.storage_token_resolver_client';
+
+    /** The client a PermissionChecker asks Connection with, or null while the switch is off. */
+    public const AUTHZ_CLIENT_ID = 'keboola.api_bundle.authz_client';
 
     /**
      * Retry cap for the authentication clients only, deliberately low so authentication fails fast.
@@ -314,13 +318,10 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$compareTimeout', $config['authz_check_compare_timeout'])
             ->setArgument('$logger', new Reference('logger'));
 
-        $container->getDefinition(PermissionChecker::class)
-            ->setFactory([PermissionCheckerFactory::class, 'create'])
-            ->setArguments([
-                $config['authz_check_enabled'],
-                new Reference(HttpAuthzCheckClient::class),
-                new Reference('logger'),
-            ]);
+        // AuthzCheckPass gives this to every PermissionChecker of the container.
+        $container->register(self::AUTHZ_CLIENT_ID, AuthzClientInterface::class)
+            ->setFactory([AuthzClientFactory::class, 'create'])
+            ->setArguments([$config['authz_check_enabled'], new Reference(HttpAuthzCheckClient::class)]);
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Tests\Assertion;
 
+use Closure;
 use Keboola\ApiBundle\DependencyInjection\KeboolaApiExtension;
 use Keboola\PermissionChecker\PermissionChecker;
 use Symfony\Component\Config\Loader\LoaderInterface;
@@ -23,6 +24,7 @@ class AuthzTestingKernel extends AssertionTestingKernel
         bool $assertionEnabled,
         string $cacheDir,
         private readonly bool|string $authzCheckEnabled,
+        private readonly ?Closure $ownServices = null,
     ) {
         parent::__construct($connectionUrl, $serviceTokenPath, $assertionEnabled, $cacheDir);
     }
@@ -41,7 +43,7 @@ class AuthzTestingKernel extends AssertionTestingKernel
                 {
                     $container->getDefinition(KeboolaApiExtension::STORAGE_TOKEN_RESOLVER_CLIENT_ID)
                         ->setArguments([$this->serviceTokenPath]);
-                    $container->getDefinition(PermissionChecker::class)->setPublic(true);
+                    $container->findDefinition(PermissionChecker::class)->setPublic(true);
                 }
             },
             PassConfig::TYPE_BEFORE_OPTIMIZATION,
@@ -56,6 +58,10 @@ class AuthzTestingKernel extends AssertionTestingKernel
                 'authz_check_enabled' => $this->authzCheckEnabled,
                 'pass_on_bearer_enabled' => true,
             ]);
+            // What the services.yaml of an application would add.
+            if ($this->ownServices !== null) {
+                ($this->ownServices)($container);
+            }
         });
     }
 }

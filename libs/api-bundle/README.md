@@ -414,7 +414,15 @@ past the legacy stage, as described in the
   pod whose token is used directly gets no answer.
 - The address of the user is `Request::getClientIp()`, so trusted proxies have to be configured.
 - A decision is tried twice, a comparison once. In a project in comparison only, the request of the client waits for
-  the call, at most `authz_check_compare_timeout`.
+  its comparisons, together at most `authz_check_compare_timeout`; when that time is used up, the rest of the request
+  is not compared and one warning says so.
+- For an assertion received from another service no `clientIp` is sent: the address of that request is the one of
+  the service, not of the user.
+- A comparison uses the assertion as it is. When the answer decides, an assertion near its end is renewed first; a
+  renewal which fails is a 401 or a 503, never a 403.
+- With the switch on, every `PermissionChecker` of the container gets the client, also one the service registers
+  itself. The container build fails for one which cannot take it (own factory, own client, own constructor,
+  synthetic) and when there is none. A checker created with `new` in code is not seen.
 - `authz_check_enabled` may be an environment variable (`%env(bool:...)%`).
 
 ## Request mapping

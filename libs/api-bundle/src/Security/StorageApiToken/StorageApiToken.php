@@ -77,8 +77,10 @@ class StorageApiToken extends BaseStorageApiToken implements TokenInterface
      * The credential Connection is asked about when it decides what this request may do: what the client sent,
      * not a Storage token it was exchanged for, which may allow more. Null for the token of a pod, which is
      * never sent on. A secret.
+     *
+     * @param bool $renew whether an assertion near its end may be replaced first, which is a call of its own
      */
-    public function getAuthzSubject(): ?string
+    public function getAuthzSubject(bool $renew = true): ?string
     {
         $subject = $this->receivedCredential?->reveal() ?? $this->getTokenValue();
 

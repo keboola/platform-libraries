@@ -7,13 +7,15 @@ namespace Keboola\ApiBundle\Security\Authz;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Psr7\Request;
-use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTransport;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionStorageApiToken;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
 use Keboola\ApiBundle\Security\StorageApiToken\PodIdentity;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiToken;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\PermissionChecker\Authz\AuthzCheck;
 use Keboola\PermissionChecker\Authz\AuthzClientInterface;
 use Keboola\PermissionChecker\Authz\AuthzDecision;
+use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
 use Keboola\PermissionChecker\Exception\AuthzUnavailableException;
 use Keboola\StorageApiBranch\StorageApiToken as BaseStorageApiToken;
@@ -21,7 +23,11 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use SensitiveParameter;
+use Symfony\Component\HttpFoundation\Request as IncomingRequest;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Throwable;
+use WeakMap;
 
 /**
  * `POST /manage/internal/authz/check` of Connection, asked with the identity of this service about the credential
@@ -33,6 +39,15 @@ final class HttpAuthzCheckClient implements AuthzClientInterface
     private const SUBJECT_INVALID_CODE = 'authz.subjectInvalid';
     /** The call changes nothing, so it may be repeated once. */
     private const DECIDING_ATTEMPTS = 2;
+    /** Seconds. curl counts in milliseconds and reads zero as no limit, so less than this is no time at all. */
+    private const SHORTEST_TIMEOUT = 0.005;
+
+    /**
+     * Time the comparisons of an incoming request have taken and whether their end has been recorded.
+     *
+     * @var WeakMap<IncomingRequest, array{spent: float, reported: bool}>
+     */
+    private WeakMap $comparisons;
 
     public function __construct(
         private readonly string $connectionUrl,
@@ -43,14 +58,24 @@ final class HttpAuthzCheckClient implements AuthzClientInterface
         private readonly float $compareTimeout,
         private readonly LoggerInterface $logger,
     ) {
+        $this->comparisons = new WeakMap();
     }
 
+    /**
+     * All comparisons of one incoming request share `$compareTimeout`: a comparison must not be what makes the
+     * request slow.
+     */
     public function check(BaseStorageApiToken $token, array $checks, bool $compareOnly): array
     {
-        $subject = $token instanceof StorageApiToken ? $token->getAuthzSubject() : null;
-        $clientIp = $this->requestStack->getMainRequest()?->getClientIp();
+        $subject = $token instanceof StorageApiToken ? $this->subjectOf($token, $compareOnly) : null;
+        $request = $this->requestStack->getMainRequest();
+        // The address of a request which carries a received assertion is not the one of the user.
+        $isReceivedAssertion = $token instanceof AssertionStorageApiToken && $token->holdsReceivedAssertion();
+        $clientIp = $isReceivedAssertion ? null : $request?->getClientIp();
         $projectId = (int) $token->getProjectId();
-        if ($subject === null || PodIdentity::isPodToken($subject) || $clientIp === null || $projectId <= 0) {
+        if ($subject === null || PodIdentity::isPodToken($subject) || $request === null || $projectId <= 0
+            || (!$isReceivedAssertion && $clientIp === null)
+        ) {
             $this->logger->warning('Authorization cannot be checked for this request.', [
                 'hasCredential' => $subject !== null,
                 'hasClientIp' => $clientIp !== null,
@@ -61,24 +86,71 @@ final class HttpAuthzCheckClient implements AuthzClientInterface
 
         $body = json_encode([
             'projectId' => $projectId,
-            'clientIp' => $clientIp,
+            ...($clientIp === null ? [] : ['clientIp' => $clientIp]),
             'checks' => array_map(static fn(AuthzCheck $check) => $check->toArray(), $checks),
         ], JSON_THROW_ON_ERROR);
 
-        $response = $this->send($subject, $body, $compareOnly);
+        $response = $compareOnly
+            ? $this->sendForComparison($request, $projectId, $subject, $body)
+            : $this->send($subject, $body, self::DECIDING_ATTEMPTS, $this->timeout);
 
         return $this->parse($response, count($checks), $compareOnly);
+    }
+
+    /**
+     * A comparison works with the assertion as it is. When the answer decides, an assertion near its end is
+     * renewed first, and a renewal which fails means no decision, never a refusal of the action.
+     */
+    private function subjectOf(StorageApiToken $token, bool $compareOnly): ?string
+    {
+        try {
+            return $token->getAuthzSubject(!$compareOnly);
+        } catch (Throwable $e) {
+            $this->logger->warning('The assertion for the authorization check cannot be renewed.', [
+                'reason' => $e::class,
+            ]);
+            if ($e instanceof HttpException && $e->getStatusCode() === 401) {
+                throw new AuthzSubjectInvalidException();
+            }
+            throw new AuthzUnavailableException();
+        }
+    }
+
+    private function sendForComparison(
+        IncomingRequest $incoming,
+        int $projectId,
+        #[SensitiveParameter]
+        string $subject,
+        string $body,
+    ): ResponseInterface {
+        $comparisons = $this->comparisons[$incoming] ?? ['spent' => 0.0, 'reported' => false];
+        $timeLeft = $this->compareTimeout - $comparisons['spent'];
+        if ($timeLeft < self::SHORTEST_TIMEOUT) {
+            if (!$comparisons['reported']) {
+                $this->comparisons[$incoming] = ['reported' => true] + $comparisons;
+                $this->logger->warning('No time is left to compare authorization checks of this request.', [
+                    'projectId' => $projectId,
+                ]);
+            }
+            throw new AuthzComparisonSkippedException();
+        }
+
+        $startedAt = hrtime(true);
+        try {
+            return $this->send($subject, $body, 1, $timeLeft);
+        } finally {
+            $comparisons['spent'] += (hrtime(true) - $startedAt) / 1e9;
+            $this->comparisons[$incoming] = $comparisons;
+        }
     }
 
     private function send(
         #[SensitiveParameter]
         string $subject,
         string $body,
-        bool $compareOnly,
+        int $attempts,
+        float $timeout,
     ): ResponseInterface {
-        $attempts = $compareOnly ? 1 : self::DECIDING_ATTEMPTS;
-        $timeout = $compareOnly ? $this->compareTimeout : $this->timeout;
-
         for ($attempt = 1;; $attempt++) {
             try {
                 $request = ($this->serviceIdentity)(new Request(
@@ -128,7 +200,10 @@ final class HttpAuthzCheckClient implements AuthzClientInterface
                 throw new AuthzSubjectInvalidException();
             }
             // Status and code only: the body may echo a credential.
-            $this->logger->warning('Authorization check was refused.', ['status' => $status, 'code' => $code]);
+            $this->logger->warning('Authorization check was refused.', [
+                'status' => $status,
+                'code' => preg_match(AssertionTokenFactory::ERROR_CODE_PATTERN, (string) $code) === 1 ? $code : null,
+            ]);
             throw new AuthzUnavailableException();
         }
 

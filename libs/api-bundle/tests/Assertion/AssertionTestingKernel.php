@@ -26,6 +26,8 @@ class AssertionTestingKernel extends KeboolaApiBundleTestingKernel
         private readonly string $tokenPath,
         private readonly bool $assertionEnabled,
         private readonly string $cacheDir,
+        private readonly bool $assertionPodsEnabled = false,
+        private readonly bool $assertionRefusePods = false,
     ) {
         parent::__construct('test', false);
     }
@@ -71,6 +73,8 @@ class AssertionTestingKernel extends KeboolaApiBundleTestingKernel
         $loader->load(function (ContainerBuilder $container): void {
             $container->loadFromExtension('keboola_api', [
                 'assertion_enabled' => $this->assertionEnabled,
+                'assertion_pods_enabled' => $this->assertionPodsEnabled,
+                'assertion_refuse_pods' => $this->assertionRefusePods,
                 'assertion_purpose' => 'vault',
                 'auth' => ['client_options' => ['backoff_max_tries' => 0]],
             ]);

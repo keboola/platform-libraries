@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Security\StorageApiToken;
 
+use JsonException;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\RefusedAuthentication;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ManageApi\ClientException as ManageApiClientException;
 use Keboola\ManageApi\MaintenanceException;
 use Keboola\StorageApi\ClientException;
+use Keboola\StorageApi\Exception as StorageApiException;
 use Keboola\StorageApi\MaintenanceException as StorageApiMaintenanceException;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\Factory\ClientOptions;
@@ -48,9 +51,9 @@ class StorageApiTokenFactory
     private const STORAGE_MAINTENANCE_CODES = ['manage.project.disabled'];
 
     /**
-     * Connection's refusal — on the auth-bridge resolve as well as on a pass-on bearer verify — of an
-     * identity that acts through custom roles only, when the calling service does not hold the scope for
-     * the token of the role. The code is passed on as the error code of the response; the message is fixed
+     * Connection's refusal on the auth-bridge resolve of an identity that acts through custom roles only, when
+     * the calling service does not hold the scope for the token of the role. Its verify of a passed-on bearer
+     * makes no such check. The code is passed on as the error code of the response; the message is fixed
      * here so the upstream response body is never echoed.
      */
     private const ROLE_TOKEN_SCOPE_REQUIRED_CODE = 'manage.authBridge.roleTokenScopeRequired';
@@ -60,6 +63,16 @@ class StorageApiTokenFactory
     private const PROJECT_REQUIRED_CODE = 'manage.assertion.projectRequired';
 
     private const RETRY_INITIAL_INTERVAL_MS = 1000;
+
+    /**
+     * The verify answer names the kind of a pod identity here and has no such field for any other caller. A
+     * pod acts with less than the person or the job behind it, which a service reading the token detail does
+     * not see, so it is refused.
+     */
+    public const PRINCIPAL_KIND_FIELD = 'principalKind';
+    public const APP_POD_KIND = 'appPod';
+    public const JOB_PLATFORM_POD_KIND = 'jobPlatformPod';
+    private const POD_REFUSED_CODE = 'auth.podIdentityRefused';
 
     /**
      * @param ?ClientOptions $authClientOptions Overrides merged on top of the factory's base options
@@ -91,13 +104,15 @@ class StorageApiTokenFactory
         #[SensitiveParameter]
         string $token,
         AuthType $authType,
+        bool $acceptJobPlatformPod = false,
     ): StorageApiToken {
+        CredentialBytes::assertSendable($token);
         $storageApiClient = $this->clientFactory
             ->createClientWrapper($token, $authType, $request, $this->authClientOptions)
             ->getBasicClient();
 
         /** @var array<mixed> $tokenInfo */
-        $tokenInfo = $this->callVerify(static fn() => $storageApiClient->verifyToken());
+        $tokenInfo = $this->callVerify(static fn() => $storageApiClient->verifyToken(), $acceptJobPlatformPod);
 
         return new StorageApiToken($tokenInfo, $storageApiClient->getTokenString(), $authType);
     }
@@ -117,7 +132,9 @@ class StorageApiTokenFactory
         Request $request,
         #[SensitiveParameter]
         string $bearerToken,
+        bool $acceptJobPlatformPod = false,
     ): StorageApiToken {
+        CredentialBytes::assertSendable($bearerToken);
         $projectId = $this->extractProjectId($request);
 
         $storageApiClient = $this->clientFactory
@@ -129,6 +146,7 @@ class StorageApiTokenFactory
             static fn() => (array) $storageApiClient->apiGet('tokens/verify', null, [
                 'headers' => [self::PROJECT_ID_HEADER => (string) $projectId],
             ]),
+            $acceptJobPlatformPod,
         );
 
         $this->assertVerifiedInProject($tokenInfo, $projectId);
@@ -137,24 +155,82 @@ class StorageApiTokenFactory
     }
 
     /**
+     * Verifies the token of a pod at Storage without judging the pod: the caller decides by
+     * {@see self::PRINCIPAL_KIND_FIELD} of the token detail. No failure carries the exception of the HTTP
+     * client, whose request holds the token.
+     */
+    public function verifyPodToken(
+        Request $request,
+        #[SensitiveParameter]
+        string $podToken,
+    ): StorageApiToken {
+        CredentialBytes::assertSendable($podToken);
+        $tokenInfo = $this->verifyUnchained(
+            fn(): array => (array) $this->clientFactory
+                ->createClientWrapper($podToken, AuthType::BEARER, $request, $this->authClientOptions)
+                ->getBasicClient()
+                ->verifyToken(),
+            false,
+            'The token of a pod could not be verified.',
+        );
+
+        return new StorageApiToken($tokenInfo, $podToken, AuthType::BEARER);
+    }
+
+    /**
      * Verifies an assertion received from another service against Storage's tokens/verify, with this
-     * service's own identity. Error mapping is identical to {@see self::createFromValue()}.
+     * service's own identity. No failure carries the exception of the HTTP client, whose request holds the
+     * assertion.
      *
      * @return array<mixed> the token detail
      */
     public function verifyAssertion(Request $request, AssertionCredential $credential): array
     {
-        $storageApiClient = $this->clientFactory
-            ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)
-            ->getBasicClient();
-
-        /** @var array<mixed> $tokenInfo */
-        $tokenInfo = $this->callVerify(static fn() => (array) $storageApiClient->apiGet('tokens/verify'));
+        // The answer under an assertion does not name the kind of a pod, so one which does is refused.
+        $tokenInfo = $this->verifyUnchained(
+            fn(): array => (array) $this->clientFactory
+                ->createAssertionClientWrapper($credential, $request, $this->authClientOptions)
+                ->getBasicClient()
+                ->apiGet('tokens/verify'),
+            true,
+            'The assertion could not be verified.',
+        );
         $this->assertVerifiedInProject($tokenInfo, $credential->projectId);
         // No service acting with an assertion may hold a Storage token value.
         unset($tokenInfo['token']);
 
         return $tokenInfo;
+    }
+
+    /**
+     * @param callable(): mixed $verifyCall
+     * @return array<mixed>
+     */
+    private function verifyUnchained(callable $verifyCall, bool $refusePod, string $logMessage): array
+    {
+        try {
+            return $this->callVerify($verifyCall, false, $refusePod);
+        } catch (CustomUserMessageAuthenticationException $e) {
+            throw RefusedAuthentication::of($e)->toException();
+        } catch (StorageApiException $e) {
+            $this->logger->warning($logMessage, ['reason' => $e::class, 'status' => $e->getCode()]);
+            if ($e instanceof StorageApiMaintenanceException) {
+                throw new StorageMaintenanceAuthenticationException(
+                    'Token verification is temporarily unavailable.',
+                    null,
+                    $e->getRetryAfter(),
+                );
+            }
+        } catch (RuntimeException | JsonException $e) {
+            // No answer, an unreadable one, or the ServiceAccount token file of this service cannot be read.
+            $this->logger->warning($logMessage, ['reason' => $e::class]);
+        }
+
+        throw new CustomUserMessageAuthenticationException(
+            'Token verification is temporarily unavailable.',
+            [],
+            Response::HTTP_BAD_GATEWAY,
+        );
     }
 
     /**
@@ -183,16 +259,19 @@ class StorageApiTokenFactory
      * authentication exceptions, shared by {@see self::createFromValue()} and
      * {@see self::verifyPassOnBearer()}. 401/403 get fixed messages (the same texts as the exchange
      * path in {@see self::mapResolverError()}) so no upstream verify text is echoed to the client;
-     * other 4xx keep Storage's message.
+     * other 4xx keep Storage's message. A pod identity is refused, see {@see self::refusePod()}.
      *
      * @param callable(): mixed $verifyCall
      * @return array<mixed>
      */
-    private function callVerify(callable $verifyCall): array
+    private function callVerify(callable $verifyCall, bool $acceptJobPlatformPod, bool $refusePod = true): array
     {
         try {
             /** @var array<mixed> $tokenInfo */
             $tokenInfo = $this->createServiceUnavailableRetryProxy()->call($verifyCall);
+            if ($refusePod) {
+                $this->refusePod($tokenInfo, $acceptJobPlatformPod);
+            }
 
             return $tokenInfo;
         } catch (StorageApiMaintenanceException $e) {
@@ -225,6 +304,33 @@ class StorageApiTokenFactory
             }
             throw $e;
         }
+    }
+
+    /**
+     * Only a route which opts in takes a pod, and only the platform containers of a job. Any other value of
+     * the field, a new kind included, is refused.
+     *
+     * @param array<mixed> $tokenInfo
+     */
+    private function refusePod(array $tokenInfo, bool $acceptJobPlatformPod): void
+    {
+        if (!array_key_exists(self::PRINCIPAL_KIND_FIELD, $tokenInfo)) {
+            return;
+        }
+        if ($acceptJobPlatformPod && $tokenInfo[self::PRINCIPAL_KIND_FIELD] === self::JOB_PLATFORM_POD_KIND) {
+            return;
+        }
+
+        throw self::createPodRefusal();
+    }
+
+    public static function createPodRefusal(): ContextualAuthenticationException
+    {
+        return new ContextualAuthenticationException(
+            'A pod identity is not allowed to use this route.',
+            Response::HTTP_FORBIDDEN,
+            ['errorCode' => self::POD_REFUSED_CODE],
+        );
     }
 
     private function createServiceUnavailableRetryProxy(): RetryProxy
@@ -275,6 +381,7 @@ class StorageApiTokenFactory
         #[SensitiveParameter]
         string $subjectToken,
     ): StorageApiToken {
+        CredentialBytes::assertSendable($subjectToken);
         $projectId = $this->extractProjectId($request);
 
         try {

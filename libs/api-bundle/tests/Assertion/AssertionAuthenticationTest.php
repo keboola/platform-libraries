@@ -156,6 +156,45 @@ class AssertionAuthenticationTest extends TestCase
         self::assertStringEndsWith('.exchange1', $token->getTokenValue());
     }
 
+    public static function provideBytesNoHeaderTakes(): Generator
+    {
+        $podClaims = rtrim(strtr(base64_encode('{"sub":"system:serviceaccount:jobs:job"}'), '+/', '-_'), '=');
+        foreach (['switch on' => true, 'switch off' => false] as $switch => $enabled) {
+            $bytes = ['control byte' => "\x01", 'line feed' => "\n", 'space' => ' ', 'non-ASCII' => "\xc3\xa9"];
+            foreach ($bytes as $n => $b) {
+                yield "$n in a bearer, $switch" => [$enabled, 'Authorization', 'Bearer kbc_pat_secret' . $b . 'x'];
+                yield "$n in a Storage token, $switch" => [$enabled, 'X-StorageApi-Token', '42-10-secret' . $b . 'x'];
+                yield "$n in a pod token, $switch" => [$enabled, 'Authorization', "Bearer head.$podClaims.secret{$b}x"];
+            }
+        }
+    }
+
+    #[DataProvider('provideBytesNoHeaderTakes')]
+    public function testCredentialWithOtherBytesIsRefusedBeforeAnyCall(
+        bool $enabled,
+        string $header,
+        string $value,
+    ): void {
+        $exception = $this->captureFailure(
+            $this->createRequest(StorageController::class, [$header => $value, 'X-KBC-ProjectId' => '42']),
+            $enabled,
+        );
+
+        self::assertSame(401, $exception->getCode());
+        self::assertStringNotContainsString('secret', $exception->getMessage());
+        self::assertNull($exception->getPrevious());
+        // The whole trace is not searched: its frames of the test hold the credential as an argument.
+        foreach ($exception->getTrace() as $frame) {
+            if (!str_starts_with($frame['class'] ?? '', 'Keboola\\ApiBundle\\Security\\')) {
+                continue;
+            }
+            foreach (array_filter($frame['args'] ?? [], is_string(...)) as $argument) {
+                self::assertStringNotContainsString('secret', $argument, $frame['function']);
+            }
+        }
+        self::assertSame([], self::$connection->getRequests());
+    }
+
     public function testClientIpSentWithAnOutsideCredentialIsIgnored(): void
     {
         $this->authenticate($this->createRequest(StorageController::class, [
@@ -885,10 +924,10 @@ class AssertionAuthenticationTest extends TestCase
         return $token;
     }
 
-    private function captureFailure(Request $request): Throwable
+    private function captureFailure(Request $request, bool $assertionEnabled = true): Throwable
     {
         try {
-            $this->authenticateAny($request);
+            $this->authenticateAny($request, $assertionEnabled);
         } catch (AuthenticationException $e) {
             return $e;
         }

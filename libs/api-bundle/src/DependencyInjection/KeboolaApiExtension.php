@@ -36,6 +36,8 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  *     pass_on_bearer_enabled: bool,
  *     default_service_dns_type: string,
  *     assertion_enabled: bool,
+ *     assertion_pods_enabled: bool,
+ *     assertion_refuse_pods: bool,
  *     assertion_purpose: ?string,
  *     assertion_renew_before_expiry: int,
  *     assertion_exchange_timeout: int,
@@ -127,7 +129,8 @@ class KeboolaApiExtension extends Extension
         ;
 
         $container->getDefinition('keboola.api_bundle.security.attribute_authenticator')
-            ->setArgument(2, $config['assertion_enabled']);
+            ->setArgument(2, $config['assertion_enabled'])
+            ->setArgument(3, $config['assertion_pods_enabled']);
 
         $authenticators = [];
         $this->setupStorageApiAuthenticator(
@@ -222,6 +225,8 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$passOnBearerEnabled', $config['pass_on_bearer_enabled'])
             ->setArgument('$assertionTokenFactory', new Reference(AssertionTokenFactory::class))
             ->setArgument('$assertionEnabled', $config['assertion_enabled'])
+            ->setArgument('$assertionPodsEnabled', $config['assertion_pods_enabled'])
+            ->setArgument('$assertionRefusePods', $config['assertion_refuse_pods'])
         ;
         $authenticators[StorageApiTokenAuth::class] = new Reference(StorageApiTokenAuthenticator::class);
 

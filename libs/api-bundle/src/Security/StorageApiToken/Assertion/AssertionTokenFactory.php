@@ -5,18 +5,19 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Security\StorageApiToken\Assertion;
 
 use Closure;
-use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
+use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
+use Keboola\ApiBundle\Exception\ContextualHttpException;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationToken;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\CredentialBytes;
+use Keboola\ApiBundle\Security\StorageApiToken\PodIdentity;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestToken;
 use Keboola\ApiBundle\Security\StorageApiToken\RequestTokenType;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ManageApi\ClientException as ManageApiClientException;
 use Keboola\ManageApi\MaintenanceException;
-use Keboola\StorageApi\Exception as StorageApiException;
-use Keboola\StorageApi\MaintenanceException as StorageApiMaintenanceException;
 use LogicException;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -29,10 +30,14 @@ use Throwable;
 use WeakMap;
 
 /**
- * Authenticates a request while `keboola_api.assertion_enabled` is on:
+ * Authenticates a request with an assertion. While `keboola_api.assertion_enabled` is on:
  *
  * - a credential from outside the platform is exchanged for an assertion and is not used further,
  * - an assertion sent by another service is verified at Storage, after the sender is checked.
+ *
+ * `keboola_api.assertion_pods_enabled` does the same for the token of a pod and for a received assertion only.
+ * The exchange of a pod token names no project, Connection takes it from the record of the pod, and its
+ * refusals have their own error codes.
  *
  * The result, success or refusal, is kept per Request object, so one request exchanges once however
  * many auth attributes its controller has.
@@ -41,10 +46,12 @@ class AssertionTokenFactory
 {
     public const SENDER_SCOPE = 'storage:assertion:act';
 
-    private const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
+    private const POD_TOKEN_EXPIRED_CODE = 'auth.podTokenExpired';
+    private const POD_IDENTITY_ENDED_CODE = 'auth.podIdentityEnded';
+    /** What an error code looks like; anything else is kept out of the log, it may echo the credential. */
+    private const ERROR_CODE_PATTERN = '/^(?=.{1,100}$)[A-Za-z]+(\.[A-Za-z]+)*$/D';
 
-    /** Anything else in a header value ends up in the exception message of the HTTP library. */
-    private const VISIBLE_ASCII_PATTERN = '/^[\x21-\x7E]+$/D';
+    private const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
 
     /** The `scope` of the assertion of an authority, which is not a purpose an exchange accepts. */
     private const AUTHORITY_SCOPE_PREFIX = 'authority:';
@@ -73,7 +80,7 @@ class AssertionTokenFactory
         $purpose = AssertionPurpose::tryFrom((string) $this->purpose);
         if ($purpose === null) {
             throw new LogicException(sprintf(
-                'keboola_api.assertion_purpose must be set to one of "%s" while assertion_enabled is on.',
+                'keboola_api.assertion_purpose must be set to one of "%s" while an assertion switch is on.',
                 implode('", "', array_column(AssertionPurpose::cases(), 'value')),
             ));
         }
@@ -104,13 +111,7 @@ class AssertionTokenFactory
     {
         $token = $credential->token;
         assert($token !== '');
-        if (preg_match(self::VISIBLE_ASCII_PATTERN, $token) !== 1) {
-            throw new CustomUserMessageAuthenticationException(
-                'Invalid authentication token.',
-                [],
-                Response::HTTP_UNAUTHORIZED,
-            );
-        }
+        CredentialBytes::assertSendable($token);
 
         if (!AssertionTransport::isAssertion($token)) {
             return $this->exchangeCredential($request, $credential);
@@ -128,27 +129,48 @@ class AssertionTokenFactory
         return $this->acceptAssertion($request, $token);
     }
 
+    /**
+     * Whether a refusal says that the token or the identity of a pod has ended.
+     */
+    public static function isEndOfPod(CustomUserMessageAuthenticationException $e): bool
+    {
+        return $e instanceof ContextualAuthenticationException && in_array(
+            $e->getContext()['errorCode'] ?? null,
+            [self::POD_TOKEN_EXPIRED_CODE, self::POD_IDENTITY_ENDED_CODE],
+            true,
+        );
+    }
+
     private function exchangeCredential(Request $request, RequestToken $credential): AssertionStorageApiToken
     {
         $subjectToken = $credential->token;
         assert($subjectToken !== '');
-        // Without the header Connection takes the project from the credential.
-        $projectId = $request->headers->has(self::PROJECT_ID_HEADER)
-            ? $this->tokenFactory->extractProjectId($request)
-            : null;
+        // Without the header, or with an empty one, Connection takes the project from the credential.
+        $projectId = (string) $request->headers->get(self::PROJECT_ID_HEADER) === ''
+            ? null
+            : $this->tokenFactory->extractProjectId($request);
+        $isPod = PodIdentity::isPodToken($subjectToken);
         $clientIp = $request->getClientIp();
         $purpose = $this->getPurpose()->value;
 
         try {
-            $exchanged = $this->exchanger->exchange($projectId, $subjectToken, $purpose, $clientIp);
+            $exchanged = $this->exchanger->exchange($isPod ? null : $projectId, $subjectToken, $purpose, $clientIp);
         } catch (AssertionExchangeException $e) {
-            throw $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e);
+            throw $this->mapExchangeFailure($e, $isPod);
+        }
+        // The exchange of a pod token is not told the project, so the header is checked here.
+        if ($projectId !== null && $exchanged->projectId !== $projectId) {
+            throw new CustomUserMessageAuthenticationException(
+                'Authentication token is not allowed to access the project.',
+                [],
+                Response::HTTP_FORBIDDEN,
+            );
         }
 
         // The service that holds the credential asks again, with the credential.
         $subject = new HiddenSecret($subjectToken);
         $renew = fn(): ExchangedAssertion => $this->renew(
-            $exchanged->projectId,
+            $isPod ? null : $exchanged->projectId,
             $subject->reveal(),
             $purpose,
             $clientIp,
@@ -196,37 +218,7 @@ class AssertionTokenFactory
         // Without a known lifetime the credential is not renewed: nothing is exchanged before Storage
         // has accepted the assertion.
         $unverified = $this->createCredential($assertion, null, $projectId, $renew);
-        try {
-            $tokenDetail = $this->tokenFactory->verifyAssertion($request, $unverified);
-        } catch (CustomUserMessageAuthenticationException $e) {
-            // The chain ends in an HTTP client exception whose request carries the assertion.
-            throw RefusedAuthentication::of($e)->toException();
-        } catch (StorageApiException $e) {
-            $this->logger->warning('The assertion could not be verified.', [
-                'reason' => $e::class,
-                'status' => $e->getCode(),
-            ]);
-            if ($e instanceof StorageApiMaintenanceException) {
-                throw new StorageMaintenanceAuthenticationException(
-                    'Token verification is temporarily unavailable.',
-                    null,
-                    $e->getRetryAfter(),
-                );
-            }
-            throw new CustomUserMessageAuthenticationException(
-                'Token verification is temporarily unavailable.',
-                [],
-                Response::HTTP_BAD_GATEWAY,
-            );
-        } catch (RuntimeException $e) {
-            // The ServiceAccount token of this service cannot be read.
-            $this->logger->warning('The assertion could not be verified.', ['reason' => $e->getMessage()]);
-            throw new CustomUserMessageAuthenticationException(
-                'Token verification is temporarily unavailable.',
-                [],
-                Response::HTTP_BAD_GATEWAY,
-            );
-        }
+        $tokenDetail = $this->tokenFactory->verifyAssertion($request, $unverified);
 
         return new AssertionStorageApiToken($tokenDetail, $this->createCredential(
             $assertion,
@@ -266,7 +258,7 @@ class AssertionTokenFactory
      * @param non-empty-string $purpose
      */
     private function renew(
-        int $projectId,
+        ?int $projectId,
         #[SensitiveParameter]
         string $subjectToken,
         string $purpose,
@@ -275,9 +267,48 @@ class AssertionTokenFactory
         try {
             return $this->exchanger->exchange($projectId, $subjectToken, $purpose, $clientIp);
         } catch (AssertionExchangeException $e) {
-            $mapped = $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e);
-            throw new HttpException($mapped->getCode(), $mapped->getMessage(), $e);
+            $mapped = $this->mapExchangeFailure($e, PodIdentity::isPodToken($subjectToken));
+            throw $mapped instanceof ContextualAuthenticationException
+                ? new ContextualHttpException($mapped->getCode(), $mapped->getMessage(), $mapped->getContext(), $e)
+                : new HttpException($mapped->getCode(), $mapped->getMessage(), $e);
         }
+    }
+
+    private function mapExchangeFailure(
+        AssertionExchangeException $e,
+        bool $isPod,
+    ): CustomUserMessageAuthenticationException {
+        $callerRefused = in_array(
+            $e->status,
+            [Response::HTTP_BAD_REQUEST, Response::HTTP_UNAUTHORIZED, Response::HTTP_FORBIDDEN],
+            true,
+        );
+        if (!$isPod || !$callerRefused) {
+            return $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e);
+        }
+        if ($e->status === Response::HTTP_UNAUTHORIZED && $e->stringCode === self::POD_TOKEN_EXPIRED_CODE) {
+            return new ContextualAuthenticationException(
+                'The token of the pod has expired.',
+                Response::HTTP_UNAUTHORIZED,
+                ['errorCode' => self::POD_TOKEN_EXPIRED_CODE],
+                $e,
+            );
+        }
+        if ($e->status === Response::HTTP_FORBIDDEN && $e->stringCode === self::POD_IDENTITY_ENDED_CODE) {
+            return new ContextualAuthenticationException(
+                'The identity of the pod has ended.',
+                Response::HTTP_FORBIDDEN,
+                ['errorCode' => self::POD_IDENTITY_ENDED_CODE],
+                $e,
+            );
+        }
+
+        $this->logger->warning('The exchange of a pod token was refused.', [
+            'status' => $e->status,
+            'code' => preg_match(self::ERROR_CODE_PATTERN, (string) $e->stringCode) === 1 ? $e->stringCode : null,
+        ]);
+
+        return StorageApiTokenFactory::createPodRefusal();
     }
 
     /**

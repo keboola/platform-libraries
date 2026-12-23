@@ -1,0 +1,453 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Keboola\PermissionChecker\Tests\Authz;
+
+use Closure;
+use Generator;
+use Keboola\PermissionChecker\Authz\AuthzCheck;
+use Keboola\PermissionChecker\Authz\AuthzClientInterface;
+use Keboola\PermissionChecker\Authz\AuthzDecision;
+use Keboola\PermissionChecker\Authz\VariableOperation;
+use Keboola\PermissionChecker\BranchType;
+use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
+use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
+use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
+use Keboola\PermissionChecker\Exception\AuthzUnavailableException;
+use Keboola\PermissionChecker\Exception\PermissionDeniedException;
+use Keboola\PermissionChecker\PermissionChecker;
+use Keboola\PermissionChecker\PermissionCheckInterface;
+use Keboola\PermissionChecker\StorageApiToken;
+use Keboola\StorageApiBranch\Factory\AuthType;
+use Keboola\StorageApiBranch\StorageApiToken as BaseStorageApiToken;
+use LogicException;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\AbstractLogger;
+use RuntimeException;
+use Stringable;
+use Throwable;
+
+class PermissionCheckerAuthzTest extends TestCase
+{
+    /** @var list<array{message: string, context: array<mixed>}> */
+    private array $records = [];
+
+    /** @var list<array{checks: list<array<string, int|string>>, compareOnly: bool}> */
+    private array $calls = [];
+
+    public static function provideEnforcedFeatures(): Generator
+    {
+        yield 'compatible' => [['authz-compatible']];
+        yield 'fine grained' => [['authz-fine-grained']];
+        yield 'legacy retired' => [['authz-legacy-retired']];
+        yield 'two stages at once' => [['authz-shadow', 'authz-compatible']];
+    }
+
+    public function testLegacyProjectAsksNobody(): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => self::fail('Connection was asked')));
+
+        $checker->checkPermissions($this->token([], 'admin'), $this->updateVariable());
+
+        $this->expectException(PermissionDeniedException::class);
+        $this->expectExceptionMessage('Role "readOnly" is not allowed to modify variable');
+        $checker->checkPermissions($this->token([], 'readOnly'), $this->updateVariable());
+    }
+
+    public function testWithoutClientTheRuleDecidesInEveryStage(): void
+    {
+        $this->expectException(PermissionDeniedException::class);
+        $this->expectExceptionMessage('Role "none" is not allowed to modify variable');
+
+        (new PermissionChecker())->checkPermissions($this->token(['authz-compatible']), $this->updateVariable());
+    }
+
+    /**
+     * @param list<string> $features
+     * @dataProvider provideEnforcedFeatures
+     */
+    public function testAllowOfConnectionBeatsTheRule(array $features): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+
+        // a person with custom roles only has no role, which the rule refuses
+        $checker->checkPermissions($this->token($features), $this->updateVariable());
+
+        self::assertSame(
+            [['checks' => [['action' => 'vault:variable:update', 'branchId' => 456]], 'compareOnly' => false]],
+            $this->calls,
+        );
+    }
+
+    /**
+     * @param list<string> $features
+     * @dataProvider provideEnforcedFeatures
+     */
+    public function testDenyOfConnectionBeatsTheRule(array $features): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(false)));
+
+        try {
+            $checker->checkPermissions($this->token($features, 'admin'), $this->updateVariable());
+            self::fail('The action was allowed');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame('You are not allowed to perform the action "vault:variable:update"', $e->getMessage());
+            self::assertSame(403, $e->getCode());
+            self::assertSame(PermissionDeniedException::REASON_DENIED_BY_AUTHORIZATION, $e->getReason());
+        }
+    }
+
+    public static function provideFailures(): Generator
+    {
+        yield 'no answer' => [new AuthzUnavailableException(), 503];
+        yield 'invalid credential' => [new AuthzSubjectInvalidException(), 401];
+    }
+
+    /**
+     * @dataProvider provideFailures
+     */
+    public function testFailureNeverFallsBackToTheRule(Throwable $failure, int $code): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => throw $failure));
+
+        try {
+            $checker->checkPermissions($this->token(['authz-compatible'], 'admin'), $this->updateVariable());
+            self::fail('The action was allowed');
+        } catch (AuthzUnavailableException|AuthzSubjectInvalidException $e) {
+            self::assertSame($failure, $e);
+            self::assertSame($code, $e->getCode());
+            self::assertNotInstanceOf(PermissionDeniedException::class, $e);
+        }
+    }
+
+    public static function provideBrokenAnswers(): Generator
+    {
+        yield 'none' => [[]];
+        yield 'one too many' => [[
+            new AuthzDecision('vault:variable:update', true),
+            new AuthzDecision('vault:variable:update', true),
+        ]];
+        yield 'another action' => [[new AuthzDecision('vault:variable:delete', true)]];
+        yield 'not a list' => [[1 => new AuthzDecision('vault:variable:update', true)]];
+    }
+
+    /**
+     * @param array<int, AuthzDecision> $answer
+     * @dataProvider provideBrokenAnswers
+     */
+    public function testAnswerWhichDoesNotFitTheQuestionIsNoAnswer(array $answer): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => $answer));
+
+        $this->expectException(AuthzUnavailableException::class);
+        $checker->checkPermissions($this->token(['authz-compatible'], 'admin'), $this->updateVariable());
+    }
+
+    public function testAllChecksAreAskedAtOnceInListsOfHundred(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+        $checks = array_map(
+            static fn(int $branch) => new CanModifyVariable(BranchType::DEV, VariableOperation::UPDATE, $branch),
+            range(1, 101),
+        );
+
+        $checker->checkAllPermissions($this->token(['authz-compatible']), $checks);
+
+        self::assertSame([100, 1], array_map(static fn(array $call) => count($call['checks']), $this->calls));
+        self::assertSame(101, $this->calls[1]['checks'][0]['branchId']);
+    }
+
+    public function testOneDeniedCheckRefusesTheWholeList(): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => [
+            new AuthzDecision('vault:variable:update', true),
+            new AuthzDecision('vault:variable:delete', false, 'userRole'),
+        ]));
+
+        $this->expectException(PermissionDeniedException::class);
+        $this->expectExceptionMessage('"vault:variable:delete"');
+        $checker->checkAllPermissions($this->token(['authz-compatible'], 'admin'), [
+            $this->updateVariable(),
+            new CanModifyVariable(BranchType::DEFAULT, VariableOperation::DELETE, AuthzCheck::DEFAULT_BRANCH),
+        ]);
+    }
+
+    public function testCheckConnectionCannotAnswerKeepsItsRule(): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => self::fail('Connection was asked')));
+        $token = $this->token(['authz-compatible']);
+
+        $checker->checkPermissions($token, new CanViewSchedules());
+
+        $this->expectException(PermissionDeniedException::class);
+        $this->expectExceptionMessage('Role "none" is not allowed to modify variable');
+        $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEV));
+    }
+
+    public function testRuleOfAnotherCheckAppliesNextToTheAnswer(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+        $rule = $this->createMock(PermissionCheckInterface::class);
+        $rule->expects(self::once())->method('checkPermissions')
+            ->willThrowException(new PermissionDeniedException('Refused by the rule'));
+
+        $this->expectExceptionMessage('Refused by the rule');
+        $checker->checkAllPermissions($this->token(['authz-compatible']), [$this->updateVariable(), $rule]);
+    }
+
+    public function testShadowRecordsAnAllowTheRuleRefuses(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
+
+        try {
+            $checker->checkPermissions($this->token(['authz-shadow']), $this->updateVariable());
+            self::fail('The rule was not applied');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame('Role "none" is not allowed to modify variable', $e->getMessage());
+        }
+
+        self::assertTrue($this->calls[0]['compareOnly']);
+        self::assertSame([[
+            'message' => 'Authorization check differs from the permission rule',
+            'context' => [
+                'projectId' => '123',
+                'action' => 'vault:variable:update',
+                'branchId' => 456,
+                'ruleAllowed' => false,
+                'checkAllowed' => true,
+                'deniedBy' => null,
+            ],
+        ]], $this->records);
+    }
+
+    public function testShadowRecordsADenyTheRuleAllows(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(false)), $this->logger());
+
+        $checker->checkPermissions($this->token(['authz-shadow'], 'admin'), $this->updateVariable());
+
+        self::assertCount(1, $this->records);
+        self::assertTrue($this->records[0]['context']['ruleAllowed']);
+        self::assertFalse($this->records[0]['context']['checkAllowed']);
+        self::assertSame('userRole', $this->records[0]['context']['deniedBy']);
+    }
+
+    public function testShadowRecordsNothingWhenBothAgree(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
+
+        $checker->checkPermissions($this->token(['authz-shadow'], 'admin'), $this->updateVariable());
+
+        self::assertCount(1, $this->calls);
+        self::assertSame([], $this->records);
+    }
+
+    public static function provideShadowErrors(): Generator
+    {
+        yield 'no answer' => [new AuthzUnavailableException(new LogicException('secret')), 503, LogicException::class];
+        yield 'invalid credential' => [new AuthzSubjectInvalidException(), 401, null];
+        yield 'a bug of the client' => [new RuntimeException('secret', 7), 7, null];
+    }
+
+    /**
+     * @dataProvider provideShadowErrors
+     */
+    public function testShadowOnlyRecordsAnError(Throwable $error, int $code, ?string $previous): void
+    {
+        $checker = new PermissionChecker($this->client(static fn() => throw $error), $this->logger());
+
+        $checker->checkAllPermissions(
+            $this->token(['authz-shadow'], 'admin'),
+            [$this->updateVariable(), $this->updateVariable()],
+        );
+
+        self::assertSame([[
+            'message' => 'Authorization check for comparison failed',
+            'context' => [
+                'projectId' => '123',
+                'actions' => ['vault:variable:update'],
+                'error' => $error::class,
+                'errorCode' => $code,
+                'previousError' => $previous,
+            ],
+        ]], $this->records);
+    }
+
+    public function testCheckAfterOneKeptByItsRuleIsStillAsked(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+
+        $checker->checkAllPermissions(
+            $this->token(['authz-compatible']),
+            [new CanViewSchedules(), $this->updateVariable()],
+        );
+
+        self::assertCount(1, $this->calls);
+    }
+
+    public function testShadowRecordsADifferenceAfterAnAgreement(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
+
+        try {
+            $checker->checkAllPermissions($this->token(['authz-shadow', 'protected-default-branch'], 'developer'), [
+                $this->updateVariable(),
+                new CanModifyVariable(BranchType::DEFAULT, VariableOperation::DELETE, AuthzCheck::DEFAULT_BRANCH),
+            ]);
+            self::fail('The rule was not applied');
+        } catch (PermissionDeniedException) {
+        }
+
+        self::assertSame(['vault:variable:delete'], array_column(array_column($this->records, 'context'), 'action'));
+    }
+
+    public function testShadowErrorNamesEveryActionOnce(): void
+    {
+        $checker = new PermissionChecker(
+            $this->client(static fn() => throw new AuthzUnavailableException()),
+            $this->logger(),
+        );
+
+        $checker->checkAllPermissions($this->token(['authz-shadow'], 'admin'), [
+            $this->updateVariable(),
+            $this->updateVariable(),
+            new CanModifyVariable(BranchType::DEV, VariableOperation::DELETE, 456),
+        ]);
+
+        self::assertSame(['vault:variable:update', 'vault:variable:delete'], $this->records[0]['context']['actions']);
+    }
+
+    public function testShadowRefusalComesFromTheRuleOfTheRefusedCheck(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+
+        $this->expectExceptionMessage('Role "developer" is not allowed to modify variables on default branch');
+        $checker->checkAllPermissions($this->token(['authz-shadow', 'protected-default-branch'], 'developer'), [
+            $this->updateVariable(),
+            new CanModifyVariable(BranchType::DEFAULT, VariableOperation::UPDATE, AuthzCheck::DEFAULT_BRANCH),
+        ]);
+    }
+
+    public function testVariableCheckNeedsBothTheOperationAndTheBranch(): void
+    {
+        self::assertSame([], (new CanModifyVariable(BranchType::DEV))->getAuthzChecks());
+
+        $this->expectException(LogicException::class);
+        new CanModifyVariable(BranchType::DEV, VariableOperation::CREATE);
+    }
+
+    public function testVariableCheckRefusesABranchWithoutAnOperation(): void
+    {
+        $this->expectException(LogicException::class);
+        new CanModifyVariable(BranchType::DEV, branchId: 1);
+    }
+
+    public function testCheckCarriesOnlyTheFieldsOfItsObject(): void
+    {
+        self::assertSame(['action' => 'queue:job:list'], (new AuthzCheck('queue:job:list'))->toArray());
+        self::assertSame(
+            ['action' => 'queue:job:run', 'branchId' => 'default', 'componentId' => 'keboola.component'],
+            (new AuthzCheck('queue:job:run', AuthzCheck::DEFAULT_BRANCH, 'keboola.component'))->toArray(),
+        );
+    }
+
+    private function updateVariable(): CanModifyVariable
+    {
+        return new CanModifyVariable(BranchType::DEV, VariableOperation::UPDATE, 456);
+    }
+
+    private function answer(bool $allowed): callable
+    {
+        return static fn(array $checks) => array_map(
+            static fn(AuthzCheck $check) => new AuthzDecision($check->action, $allowed, $allowed ? null : 'userRole'),
+            $checks,
+        );
+    }
+
+    private function client(callable $answer): AuthzClientInterface
+    {
+        $client = $this->createMock(AuthzClientInterface::class);
+        $client->method('check')->willReturnCallback(
+            function (BaseStorageApiToken $token, array $checks, bool $compareOnly) use ($answer) {
+                $this->calls[] = [
+                    'checks' => array_map(static fn(AuthzCheck $check) => $check->toArray(), $checks),
+                    'compareOnly' => $compareOnly,
+                ];
+
+                return $answer($checks);
+            },
+        );
+
+        return $client;
+    }
+
+    private function logger(): AbstractLogger
+    {
+        $record = function (string $message, array $context): void {
+            $this->records[] = ['message' => $message, 'context' => $context];
+        };
+
+        return new class ($record) extends AbstractLogger {
+            public function __construct(private readonly Closure $record)
+            {
+            }
+
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                ($this->record)((string) $message, $context);
+            }
+        };
+    }
+
+    /**
+     * @param list<string> $features
+     */
+    private function token(array $features, ?string $role = null): BaseStorageApiToken
+    {
+        return new class ($features, $role) extends BaseStorageApiToken {
+            /** @param list<string> $projectFeatures */
+            public function __construct(
+                private readonly array $projectFeatures,
+                private readonly ?string $userRole,
+            ) {
+                parent::__construct([], '', AuthType::STORAGE_TOKEN);
+            }
+
+            public function getFeatures(): array
+            {
+                return $this->projectFeatures;
+            }
+
+            public function getRole(): ?string
+            {
+                return $this->userRole;
+            }
+
+            public function getAllowedComponents(): ?array
+            {
+                return null;
+            }
+
+            public function getPermissions(): array
+            {
+                return [];
+            }
+
+            public function getProjectId(): string
+            {
+                return '123';
+            }
+
+            public function isAdminToken(): bool
+            {
+                return $this->userRole !== null;
+            }
+
+            public function isCustomRoleToken(): bool
+            {
+                return $this->userRole === null;
+            }
+        };
+    }
+}

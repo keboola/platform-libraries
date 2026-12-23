@@ -59,7 +59,7 @@ class IdentityMatrixTest extends TestCase
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
         ],
         CanRunAction::class => [
-            ['pd', 'pd', '-', 'pd','pd', 'pd', 'pd', 'pd', 'pd', '-', 'pd'],
+            ['pd', 'pd', '-', 'pd', 'pd', 'pd', 'pd', 'pd', 'pd', '-', 'pd'],
             ['-', '-', '-', '-', 'd', 'd', 'p', '-', '-', '-', '-'],
         ],
         CanResolveConfigVariables::class => [

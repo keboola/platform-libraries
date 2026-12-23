@@ -19,8 +19,17 @@ class AssertionStorageApiToken extends StorageApiToken
     public function __construct(
         array $tokenInfo,
         private readonly AssertionCredential $credential,
+        private readonly ?HiddenSecret $sentCredential = null,
     ) {
         parent::__construct($tokenInfo, $credential->held(), AuthType::BEARER, $credential->projectId);
+    }
+
+    /**
+     * What the client sent, and for a pod or a received assertion the current assertion.
+     */
+    public function getAuthzSubject(): ?string
+    {
+        return $this->sentCredential?->reveal() ?? $this->credential->current();
     }
 
     /**

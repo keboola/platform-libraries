@@ -185,6 +185,8 @@ class AssertionTokenFactory
                 $exchanged->projectId,
                 $renew,
             ),
+            // The token of a pod is not sent on.
+            $isPod ? null : $subject,
         );
     }
 

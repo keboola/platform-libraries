@@ -9,6 +9,8 @@ use Keboola\ApiBundle\Attribute\ApplicationTokenAuth;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\Authz\HttpAuthzCheckClient;
+use Keboola\ApiBundle\Security\Authz\PermissionCheckerFactory;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HttpAssertionExchanger;
@@ -18,6 +20,7 @@ use Keboola\ApiBundle\StorageApiClient\StorageClientApiFactoryResolver;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ApiClientBase\Auth\KeboolaServiceAccountAuthenticator;
 use Keboola\ManageApi\Client as ManageApiClient;
+use Keboola\PermissionChecker\PermissionChecker;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\ServiceClient\ServiceDnsType;
 use Keboola\StorageApiBranch\ClientWrapper;
@@ -42,6 +45,9 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  *     assertion_renew_before_expiry: int,
  *     assertion_exchange_timeout: int,
  *     assertion_exchange_deadline: int,
+ *     authz_check_enabled: bool|string,
+ *     authz_check_timeout: float|string,
+ *     authz_check_compare_timeout: float|string,
  *     storage_client_options?: array<string, mixed>,
  *     auth: array{client_options: array{backoff_max_tries: int}},
  * }
@@ -72,7 +78,15 @@ class KeboolaApiExtension extends Extension
     /** Below the request timeout of a usual ingress, which is 60 seconds. */
     public const DEFAULT_ASSERTION_EXCHANGE_DEADLINE = 45;
 
-    /** Service id of the identity this service proves itself with when it works with assertions. */
+    /** Seconds one attempt may take to decide a request. */
+    public const DEFAULT_AUTHZ_CHECK_TIMEOUT = 5.0;
+    /**
+     * Seconds a call made only for comparison may hold a request: several times what a healthy internal call
+     * takes, and short enough not to be felt when Connection is slow.
+     */
+    public const DEFAULT_AUTHZ_CHECK_COMPARE_TIMEOUT = 0.5;
+
+    /** Service id of the identity this service proves itself with to Connection. */
     public const SERVICE_IDENTITY_ID = 'keboola.api_bundle.auth.service_identity';
 
     /** Service id of the `Closure(): int` that dates assertions. */
@@ -219,6 +233,7 @@ class KeboolaApiExtension extends Extension
         );
 
         $this->setupAssertions($container, $config, $connectionUrl, $authBackoffMaxTries);
+        $this->setupAuthzCheck($container, $config, $connectionUrl);
 
         $container->register(StorageApiTokenAuthenticator::class)
             ->setArgument('$tokenFactory', new Reference(StorageApiTokenFactory::class))
@@ -276,6 +291,36 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$purpose', $config['assertion_purpose'])
             ->setArgument('$renewBeforeExpiry', $config['assertion_renew_before_expiry'])
             ->setArgument('$clock', new Reference(self::CLOCK_ID));
+    }
+
+    /**
+     * Gives the PermissionChecker a client of Connection. With the switch from an environment variable the
+     * decision is made when the checker is built.
+     *
+     * @param ProcessedConfig $config
+     */
+    private function setupAuthzCheck(ContainerBuilder $container, array $config, Definition $connectionUrl): void
+    {
+        if ($config['authz_check_enabled'] === false) {
+            return;
+        }
+
+        $container->register(HttpAuthzCheckClient::class)
+            ->setArgument('$connectionUrl', $connectionUrl)
+            ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
+            ->setArgument('$requestStack', new Reference('request_stack'))
+            ->setArgument('$userAgent', $config['app_name'])
+            ->setArgument('$timeout', $config['authz_check_timeout'])
+            ->setArgument('$compareTimeout', $config['authz_check_compare_timeout'])
+            ->setArgument('$logger', new Reference('logger'));
+
+        $container->getDefinition(PermissionChecker::class)
+            ->setFactory([PermissionCheckerFactory::class, 'create'])
+            ->setArguments([
+                $config['authz_check_enabled'],
+                new Reference(HttpAuthzCheckClient::class),
+                new Reference('logger'),
+            ]);
     }
 
     /**

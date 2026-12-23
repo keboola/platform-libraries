@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\Security\StorageApiToken;
 
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HiddenSecret;
 use Keboola\ApiBundle\Security\TokenInterface;
 use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
@@ -28,6 +29,7 @@ class StorageApiToken extends BaseStorageApiToken implements TokenInterface
         #[SensitiveParameter] string $tokenValue,
         AuthType $tokenType,
         private readonly ?int $verifiedProjectId = null,
+        private readonly ?HiddenSecret $receivedCredential = null,
     ) {
         parent::__construct($tokenInfo, $tokenValue, $tokenType);
     }
@@ -69,6 +71,18 @@ class StorageApiToken extends BaseStorageApiToken implements TokenInterface
     {
         $credential = $this->getTokenInfo()['callingCredential'] ?? null;
         return is_array($credential) ? $credential : null;
+    }
+
+    /**
+     * The credential Connection is asked about when it decides what this request may do: what the client sent,
+     * not a Storage token it was exchanged for, which may allow more. Null for the token of a pod, which is
+     * never sent on. A secret.
+     */
+    public function getAuthzSubject(): ?string
+    {
+        $subject = $this->receivedCredential?->reveal() ?? $this->getTokenValue();
+
+        return $subject === '' || PodIdentity::isPodToken($subject) ? null : $subject;
     }
 
     /**

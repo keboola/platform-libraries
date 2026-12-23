@@ -65,6 +65,26 @@ class Configuration implements ConfigurationInterface
                     ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_EXCHANGE_DEADLINE)
                     ->info('Seconds one assertion exchange may take over all its attempts.')
                 ->end()
+                ->booleanNode('authz_check_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Let the PermissionChecker ask Connection in projects past the legacy stage. Off: the rule '
+                        . 'of each check decides. The service needs the right to ask in Connection.',
+                    )
+                ->end()
+                ->floatNode('authz_check_timeout')
+                    ->min(0.1)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_AUTHZ_CHECK_TIMEOUT)
+                    ->info('Seconds one attempt may take when the answer decides.')
+                ->end()
+                ->floatNode('authz_check_compare_timeout')
+                    ->min(0.05)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_AUTHZ_CHECK_COMPARE_TIMEOUT)
+                    ->info(
+                        'Seconds the call may take when the answer is only compared with the rule. The request '
+                        . 'of the client waits for it.',
+                    )
+                ->end()
                 ->scalarNode('app_name')
                     ->cannotBeEmpty()
                     ->defaultValue('%app_name%')

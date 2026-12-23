@@ -9,6 +9,7 @@ use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HiddenSecret;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\RefusedAuthentication;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
@@ -468,7 +469,14 @@ class StorageApiTokenFactory
         }
 
         // The exchange resolves the programmatic token to a legacy Storage token.
-        return new StorageApiToken($tokenDetail, $storageToken, AuthType::STORAGE_TOKEN);
+        assert($subjectToken !== '');
+
+        return new StorageApiToken(
+            $tokenDetail,
+            $storageToken,
+            AuthType::STORAGE_TOKEN,
+            receivedCredential: new HiddenSecret($subjectToken),
+        );
     }
 
     public function extractProjectId(Request $request): int

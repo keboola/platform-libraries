@@ -285,8 +285,10 @@ There is no admin id, e-mail or name of a person to record as the author. `keboo
 | `SandboxesService\CanManageAppRepoCredentials`, `CustomRole\RefuseCustomRoleToken` | refused | refused |
 
 The token detail of an account without any component grant has no `componentAccess`.
-`keboola/permission-checker` up to 3.7.0 reads that as no restriction, so such an account passes the three
-checks above for every component. A later version reads it as no component for a custom-role token.
+`keboola/permission-checker` up to 3.7.0 reads that as no restriction, so for such an account the component
+condition of the three checks above holds for every component. Their other conditions, those of
+`protected-default-branch` among them, still apply. A later version reads it as no component for a custom-role
+token.
 
 Without `protected-default-branch`, the answer of `CanModifySubscriptions`, `CanCreateAuthorization` and
 `CanMigrateSchedules` depends on the installed `keboola/permission-checker`: a version with the refusal reason

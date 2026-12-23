@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker;
 
+use Closure;
 use Keboola\PermissionChecker\Authz\AuthzCheck;
 use Keboola\PermissionChecker\Authz\AuthzClientInterface;
 use Keboola\PermissionChecker\Authz\AuthzDecision;
 use Keboola\PermissionChecker\Authz\AuthzStage;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
+use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
 use Keboola\PermissionChecker\Exception\AuthzUnavailableException;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
@@ -24,6 +26,9 @@ use Throwable;
 class PermissionChecker
 {
     private readonly LoggerInterface $logger;
+
+    /** @var list<class-string> check classes whose rule has been recorded as deciding */
+    private array $recordedRules = [];
 
     public function __construct(
         private readonly ?AuthzClientInterface $authzClient = null,
@@ -55,38 +60,29 @@ class PermissionChecker
         $adaptedToken = StorageApiToken::fromTokenInterface($token);
         $stage = $this->authzClient === null ? AuthzStage::LEGACY : $adaptedToken->getAuthzStage();
 
-        $asked = [];
+        if ($stage === AuthzStage::SHADOW) {
+            $this->checkByRules($token, $adaptedToken, $checkers);
+            return;
+        }
+
+        $questions = [];
         foreach ($checkers as $checker) {
-            $checks = $stage !== AuthzStage::LEGACY && $checker instanceof ServiceActionCheckInterface
+            $checks = $stage === AuthzStage::ENFORCED && $checker instanceof ServiceActionCheckInterface
                 ? $checker->getAuthzChecks()
                 : [];
 
             if ($checks === []) {
+                if ($stage === AuthzStage::ENFORCED && $checker instanceof ServiceActionCheckInterface) {
+                    $this->recordDecidingRule($token, $checker);
+                }
                 $checker->checkPermissions($adaptedToken);
                 continue;
             }
 
-            $asked[] = [
-                'checks' => $checks,
-                'ruleRefusal' => $stage === AuthzStage::SHADOW
-                    ? $this->refusalOfRule($checker, $adaptedToken)
-                    : null,
-            ];
+            array_push($questions, ...$checks);
         }
 
-        $questions = array_merge(...array_column($asked, 'checks'));
         if ($questions === []) {
-            return;
-        }
-
-        if ($stage === AuthzStage::SHADOW) {
-            $this->compare($token, $questions, $asked);
-
-            $refusals = array_filter(array_column($asked, 'ruleRefusal'));
-            if ($refusals !== []) {
-                throw reset($refusals);
-            }
-
             return;
         }
 
@@ -97,17 +93,97 @@ class PermissionChecker
         }
     }
 
-    private function refusalOfRule(
-        PermissionCheckInterface $checker,
-        StorageApiToken $token,
-    ): ?PermissionDeniedException {
-        try {
-            $checker->checkPermissions($token);
-        } catch (PermissionDeniedException $e) {
-            return $e;
+    /**
+     * Shadow: the rules decide, in their order, and Connection is only compared with them. Building a question or
+     * asking it must not change what the caller gets.
+     *
+     * @param list<PermissionCheckInterface> $checkers
+     * @throws PermissionDeniedException
+     */
+    private function checkByRules(
+        BaseStorageApiToken $token,
+        StorageApiToken $adaptedToken,
+        array $checkers,
+    ): void {
+        $asked = [];
+        $refusal = null;
+        foreach ($checkers as $checker) {
+            $checks = [];
+            if ($checker instanceof ServiceActionCheckInterface) {
+                try {
+                    $checks = $checker->getAuthzChecks();
+                } catch (Throwable $e) {
+                    $this->recordFailure($token, ['check' => $checker::class], $e);
+                }
+            }
+
+            $ruleRefusal = null;
+            try {
+                $checker->checkPermissions($adaptedToken);
+            } catch (PermissionDeniedException $e) {
+                $ruleRefusal = $e;
+                $refusal ??= $e;
+            }
+
+            if ($checks !== []) {
+                $asked[] = ['checks' => $checks, 'ruleRefusal' => $ruleRefusal];
+            }
         }
 
-        return null;
+        $questions = array_merge(...array_column($asked, 'checks'));
+        if ($questions !== []) {
+            $this->compare($token, $questions, $asked);
+        }
+
+        if ($refusal !== null) {
+            throw $refusal;
+        }
+    }
+
+    /**
+     * The answer should decide, but the check was not given what the question needs. Once for each check class,
+     * so that the call which misses it can be found.
+     */
+    private function recordDecidingRule(BaseStorageApiToken $token, PermissionCheckInterface $checker): void
+    {
+        if (in_array($checker::class, $this->recordedRules, true)) {
+            return;
+        }
+        $this->recordedRules[] = $checker::class;
+
+        $this->record('Permission rule decides where Connection should', static fn() => [
+            'projectId' => $token->getProjectId(),
+            'check' => $checker::class,
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $subject what was to be asked
+     */
+    private function recordFailure(BaseStorageApiToken $token, array $subject, Throwable $e): void
+    {
+        // The class and code only: a message or a trace of a transport may hold a credential.
+        $this->record('Authorization check for comparison failed', static fn() => [
+            'projectId' => $token->getProjectId(),
+            ...$subject,
+            'error' => $e::class,
+            'errorCode' => $e->getCode(),
+            'previousError' => $e->getPrevious() === null ? null : $e->getPrevious()::class,
+        ]);
+    }
+
+    /**
+     * A record must not change the result of a check, so neither a logger nor the token may throw from here.
+     *
+     * @param Closure(): array<string, mixed> $context
+     */
+    private function record(string $message, Closure $context): void
+    {
+        try {
+            $this->logger->warning($message, $context());
+        } catch (Throwable) {
+            // there is nowhere left to report it
+        }
     }
 
     /**
@@ -160,7 +236,7 @@ class PermissionChecker
                     continue;
                 }
 
-                $this->logger->warning('Authorization check differs from the permission rule', [
+                $this->record('Authorization check differs from the permission rule', static fn() => [
                     'projectId' => $token->getProjectId(),
                     'checks' => array_map(static fn(AuthzCheck $c) => $c->toArray(), $rule['checks']),
                     'ruleAllowed' => $ruleAllowed,
@@ -168,15 +244,11 @@ class PermissionChecker
                     'deniedBy' => $denied === [] ? null : $denied[0]->deniedBy,
                 ]);
             }
+        } catch (AuthzComparisonSkippedException) {
+            // the client has recorded it
         } catch (Throwable $e) {
-            // The class and code only: a message or a trace of a transport may hold a credential.
-            $this->logger->warning('Authorization check for comparison failed', [
-                'projectId' => $token->getProjectId(),
-                'actions' => array_values(array_unique(array_map(static fn(AuthzCheck $c) => $c->action, $checks))),
-                'error' => $e::class,
-                'errorCode' => $e->getCode(),
-                'previousError' => $e->getPrevious() === null ? null : $e->getPrevious()::class,
-            ]);
+            $actions = array_values(array_unique(array_map(static fn(AuthzCheck $c) => $c->action, $checks)));
+            $this->recordFailure($token, ['actions' => $actions], $e);
         }
     }
 }

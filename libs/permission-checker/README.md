@@ -40,7 +40,11 @@ The features of the project say who decides:
   `deniedByAuthorization`. The rule is never the fallback: without an answer the check throws
   `AuthzUnavailableException` (503), and for a credential Connection does not accept
   `AuthzSubjectInvalidException` (401). Neither of the two is a `PermissionDeniedException`.
-- In `authz-shadow` an error of the call is only logged, with no message of the error.
+- In `authz-shadow` nothing of the comparison reaches the caller: an error of building the question or of the call is
+  only logged, with no message of the error, and a logger which throws is ignored. A client which skips a comparison
+  on purpose throws `AuthzComparisonSkippedException`, which is not logged again.
+- When the answer should decide and a check which Connection can answer was not given what the question needs, its
+  rule decides and the checker logs it, once for each check class.
 - Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
   about, at present `Vault\CanModifyVariable` with its operation and branch. Every other check keeps its rule.
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.

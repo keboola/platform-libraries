@@ -123,6 +123,9 @@ class PermissionChecker
             } catch (PermissionDeniedException $e) {
                 $ruleRefusal = $e;
                 $refusal ??= $e;
+            } catch (Throwable $e) {
+                // Without this stage no rule after a refusal would run, so its error must not replace the refusal.
+                throw $refusal ?? $e;
             }
 
             if ($checks !== []) {

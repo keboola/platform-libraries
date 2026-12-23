@@ -506,6 +506,25 @@ class PermissionCheckerAuthzTest extends TestCase
         ]);
     }
 
+    public function testShadowKeepsARefusalWhenALaterRuleFails(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+        $token = $this->token(['authz-shadow'], 'readOnly');
+        $failing = $this->createMock(PermissionCheckInterface::class);
+        $failing->method('checkPermissions')->willThrowException(new LogicException('broken rule'));
+
+        try {
+            $checker->checkAllPermissions($token, [$this->updateVariable(), $failing]);
+            self::fail('The action was allowed');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame('Role "readOnly" is not allowed to modify variable', $e->getMessage());
+        }
+
+        // with no refusal before it the error is the result, as in every stage
+        $this->expectException(LogicException::class);
+        $checker->checkAllPermissions($token, [$failing, $this->updateVariable()]);
+    }
+
     public function testShadowDoesNotRecordASkippedComparison(): void
     {
         $checker = new PermissionChecker(

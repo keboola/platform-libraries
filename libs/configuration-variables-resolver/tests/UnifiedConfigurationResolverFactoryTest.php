@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\ConfigurationVariablesResolver\Tests;
 
 use Generator;
+use Keboola\ApiClientBase\Auth\BearerTokenAuthenticator;
 use Keboola\ConfigurationVariablesResolver\UnifiedConfigurationResolverFactory;
 use Keboola\ConfigurationVariablesResolver\VaultVariablesApiClientConfiguration;
 use Keboola\ServiceClient\ServiceClient;
@@ -281,6 +282,35 @@ class UnifiedConfigurationResolverFactoryTest extends TestCase
         $results = $this->getFactory()->createResolver($clientWrapperMock)->resolveConfiguration(
             ['parameters' => ['p' => '{{ vault.vaultVariable }}']],
         );
+
+        self::assertSame('vaultVariableValue', $results->configuration['parameters']['p']);
+    }
+
+    public function testVaultRequestUsesInjectedAuthenticator(): void
+    {
+        $this->variablesApiMock->expect([
+            'httpRequest' => [
+                'method' => 'GET',
+                'path' => '/variables/scoped/branch/branch-id',
+                'headers' => ['Authorization' => 'Bearer injected', '!X-StorageApi-Token' => ''],
+            ],
+            'httpResponse' => [
+                'statusCode' => 200,
+                'body' => json_encode([
+                    ['key' => 'vaultVariable', 'value' => 'vaultVariableValue', 'hash' => 'abcdef'],
+                ], JSON_THROW_ON_ERROR),
+            ],
+        ]);
+
+        $clientWrapperMock = $this->createMock(ClientWrapper::class);
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchId')->willReturn('branch-id');
+        $clientWrapperMock->expects(self::atLeastOnce())->method('getBranchClient')
+            ->willReturn($this->createMock(BranchAwareClient::class));
+        $clientWrapperMock->expects(self::never())->method('getToken');
+
+        $results = $this->getFactory()
+            ->createResolver($clientWrapperMock, vaultAuthenticator: new BearerTokenAuthenticator('injected'))
+            ->resolveConfiguration(['parameters' => ['p' => '{{ vault.vaultVariable }}']]);
 
         self::assertSame('vaultVariableValue', $results->configuration['parameters']['p']);
     }

@@ -25,16 +25,20 @@ class UnifiedConfigurationResolverFactory
 
     /**
      * Creates a new instance of UnifiedConfigurationResolver.
+     *
+     * @param ?RequestAuthenticatorInterface $vaultAuthenticator credential for vault requests in place of
+     *     the client wrapper's token. It does not apply to the Storage API reads of the client wrapper.
      */
     public function createResolver(
         ClientWrapper $clientWrapper,
         ?string $variableValuesId = null,
         ?array $variableValuesData = null,
+        ?RequestAuthenticatorInterface $vaultAuthenticator = null,
     ): UnifiedConfigurationResolver {
         $config = $this->vaultVariablesApiClientConfiguration;
         $vaultVariablesApiClient = new VariablesApiClient(
             baseUrl: $this->serviceClient->getVaultUrl(),
-            token: $this->createVaultAuthenticator($clientWrapper->getToken()),
+            token: $vaultAuthenticator ?? $this->createVaultAuthenticator($clientWrapper->getToken()),
             logger: $this->logger,
             backoffMaxTries: $config->backoffMaxTries,
             userAgent: 'Keboola Vault PHP Client' . ($config->userAgent !== null ? ' - ' . $config->userAgent : ''),

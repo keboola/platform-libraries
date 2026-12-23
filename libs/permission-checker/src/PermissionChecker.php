@@ -9,6 +9,7 @@ use Keboola\PermissionChecker\Authz\AuthzCheck;
 use Keboola\PermissionChecker\Authz\AuthzClientInterface;
 use Keboola\PermissionChecker\Authz\AuthzDecision;
 use Keboola\PermissionChecker\Authz\AuthzStage;
+use Keboola\PermissionChecker\Authz\ConditionalServiceActionCheckInterface;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
@@ -79,6 +80,11 @@ class PermissionChecker
                 continue;
             }
 
+            if ($checker instanceof ConditionalServiceActionCheckInterface) {
+                foreach ($checker->getRequiredChecks() as $required) {
+                    $required->checkPermissions($adaptedToken);
+                }
+            }
             array_push($questions, ...$checks);
         }
 

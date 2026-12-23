@@ -4,26 +4,52 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker\Check\JobQueue;
 
+use Keboola\PermissionChecker\Authz\AuthzCheck;
+use Keboola\PermissionChecker\Authz\ConditionalServiceActionCheckInterface;
+use Keboola\PermissionChecker\Authz\JobOperation;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\Feature;
-use Keboola\PermissionChecker\PermissionCheckInterface;
 use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
 use Keboola\PermissionChecker\TokenPermission;
+use LogicException;
 
-class CanRunJob implements PermissionCheckInterface
+class CanRunJob implements ConditionalServiceActionCheckInterface
 {
+    /**
+     * @param ?JobOperation $operation with $branchId, lets Connection answer; give both or neither
+     * @param int|string|null $branchId the branch of the job, as {@see AuthzCheck} takes it
+     */
     public function __construct(
         private readonly BranchType $branchType,
         private readonly string $componentId,
+        private readonly ?JobOperation $operation = null,
+        private readonly int|string|null $branchId = null,
     ) {
+        if (($operation === null) !== ($branchId === null)) {
+            throw new LogicException('Give both the operation and the branch of the job, or neither.');
+        }
+    }
+
+    public function getAuthzChecks(): array
+    {
+        if ($this->operation === null) {
+            return [];
+        }
+
+        return [new AuthzCheck($this->operation->value, $this->branchId, $this->componentId)];
+    }
+
+    public function getRequiredChecks(): array
+    {
+        return [new HasQueueFeature()];
     }
 
     public function checkPermissions(StorageApiToken $token): void
     {
-        if (!$token->hasFeature(Feature::QUEUE_V2)) {
-            throw PermissionDeniedException::missingFeature(Feature::QUEUE_V2);
+        foreach ($this->getRequiredChecks() as $required) {
+            $required->checkPermissions($token);
         }
 
         if (!$token->hasAllowedComponent($this->componentId)) {

@@ -36,7 +36,8 @@ The features of the project say who decides:
 | `authz-shadow` | the rule of the check; Connection is asked too and a difference is logged |
 | `authz-compatible`, `authz-fine-grained`, `authz-legacy-retired` | the answer of Connection |
 
-- When the answer decides, it replaces the whole rule. A refusal is `PermissionDeniedException` with `getReason()`
+- When the answer decides, it replaces the rule, except the tests no right of a role says (see
+  `Authz\ConditionalServiceActionCheckInterface` below). A refusal is `PermissionDeniedException` with `getReason()`
   `deniedByAuthorization`. The rule is never the fallback: without an answer the check throws
   `AuthzUnavailableException` (503), and for a credential Connection does not accept
   `AuthzSubjectInvalidException` (401). Neither of the two is a `PermissionDeniedException`.
@@ -46,7 +47,16 @@ The features of the project say who decides:
 - When the answer should decide and a check which Connection can answer was not given what the question needs, its
   rule decides and the checker logs it, once for each check class.
 - Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
-  about, at present `Vault\CanModifyVariable` with its operation and branch. Every other check keeps its rule.
+  about. Every other check keeps its rule. At present:
+
+  | Check | Given | Action |
+  |---|---|---|
+  | `Vault\CanModifyVariable` | operation and branch | `vault:variable:create`, `update`, `delete` |
+  | `JobQueue\CanRunJob` | `Authz\JobOperation` and branch | `queue:job:run`, `queue:job:cancel` |
+  | `RunnerSyncApi\CanRunAction` | branch | `sync-actions:action:run` |
+
+- `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every
+  stage, before Connection is asked: a check names such tests through `Authz\ConditionalServiceActionCheckInterface`.
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.
 - Without a client, as in `new PermissionChecker()`, the rule of the check decides in every project.
 

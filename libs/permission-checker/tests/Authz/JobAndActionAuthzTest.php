@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 class JobAndActionAuthzTest extends TestCase
 {
-    /** @var list<list<array<string, int|string>>> */
+    /** @var list<list<array<string, int|string|bool>>> */
     private array $calls = [];
 
     public static function provideQuestions(): Generator
@@ -35,6 +35,15 @@ class JobAndActionAuthzTest extends TestCase
             new CanRunJob(BranchType::DEFAULT, 'keboola.component', JobOperation::CANCEL, AuthzCheck::DEFAULT_BRANCH),
             ['action' => 'queue:job:cancel', 'branchId' => 'default', 'componentId' => 'keboola.component'],
         ];
+        yield 'cancel on a stored branch' => [
+            new CanRunJob(BranchType::DEV, 'keboola.component', JobOperation::CANCEL, '456'),
+            [
+                'action' => 'queue:job:cancel',
+                'branchId' => 456,
+                'componentId' => 'keboola.component',
+                'storedBranch' => true,
+            ],
+        ];
         yield 'sync action' => [
             new CanRunAction(BranchType::DEV, 'keboola.component', 456),
             ['action' => 'sync-actions:action:run', 'branchId' => 456, 'componentId' => 'keboola.component'],
@@ -42,7 +51,7 @@ class JobAndActionAuthzTest extends TestCase
     }
 
     /**
-     * @param array<string, int|string> $question
+     * @param array<string, int|string|bool> $question
      * @dataProvider provideQuestions
      */
     public function testAnswerOfConnectionReplacesTheRule(PermissionCheckInterface $check, array $question): void

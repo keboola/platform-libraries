@@ -19,7 +19,9 @@ class CanRunJob implements ConditionalServiceActionCheckInterface
 {
     /**
      * @param ?JobOperation $operation with $branchId, lets Connection answer; give both or neither
-     * @param int|string|null $branchId the branch of the job, as {@see AuthzCheck} takes it
+     * @param int|string|null $branchId the branch of the job, as {@see AuthzCheck} takes it. For
+     *     {@see JobOperation::CANCEL} it has to be the branch stored in the job, never a value of the request: the
+     *     job of a deleted branch is then still cancellable.
      */
     public function __construct(
         private readonly BranchType $branchType,
@@ -38,7 +40,10 @@ class CanRunJob implements ConditionalServiceActionCheckInterface
             return [];
         }
 
-        return [new AuthzCheck($this->operation->value, $this->branchId, $this->componentId)];
+        // only a cancel takes its branch from a stored job, a job to run gets it from the caller
+        $storedBranch = $this->operation === JobOperation::CANCEL && $this->branchId !== AuthzCheck::DEFAULT_BRANCH;
+
+        return [new AuthzCheck($this->operation->value, $this->branchId, $this->componentId, $storedBranch)];
     }
 
     public function getRequiredChecks(): array

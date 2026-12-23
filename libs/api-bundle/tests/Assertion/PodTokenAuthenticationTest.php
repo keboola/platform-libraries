@@ -120,6 +120,80 @@ class PodTokenAuthenticationTest extends TestCase
         }
     }
 
+    public static function providePlatformPodProjectHeaders(): Generator
+    {
+        $headers = [
+            'no header' => [null, null],
+            'project of the pod' => ['42', null],
+            'empty header' => ['', null],
+            'another project' => ['43', 403],
+            'not a project' => ['nonsense', 400],
+        ];
+        foreach (self::MODES as $mode) {
+            foreach ($headers as $name => [$header, $code]) {
+                yield "$mode, $name" => [$mode, $header, $code];
+            }
+        }
+    }
+
+    #[DataProvider('providePlatformPodProjectHeaders')]
+    public function testProjectHeaderOfAPlatformPodHasToNameItsProject(string $mode, ?string $header, ?int $code): void
+    {
+        self::$connection->setScenario(['detail' => ['principalKind' => 'jobPlatformPod']]);
+        $podToken = $this->podToken();
+        $headers = ['Authorization' => 'Bearer ' . $podToken];
+        if ($header !== null) {
+            $headers['X-KBC-ProjectId'] = $header;
+        }
+        $request = $this->createRequest(JobPlatformPodController::class, $headers);
+
+        if ($code === null) {
+            self::assertSame($podToken, $this->authenticate($mode, $request)->getTokenValue());
+        } else {
+            self::assertSame($code, $this->captureFailure($mode, $request)->getCode());
+        }
+        self::assertSame([self::STORAGE_VERIFY], $this->getPaths());
+    }
+
+    /**
+     * The other attribute of these controllers does not take the platform pod, so nothing is left to try.
+     */
+    #[DataProvider('provideModes')]
+    public function testPlatformPodOfAnotherProjectIsRefusedBesideAnotherAttribute(string $mode): void
+    {
+        self::$connection->setScenario(['detail' => ['principalKind' => 'jobPlatformPod']]);
+
+        foreach ([PodFirstAttributeController::class, PodSecondAttributeController::class] as $controller) {
+            $failure = $this->captureFailure($mode, $this->createRequest($controller, [
+                'Authorization' => 'Bearer ' . $this->podToken(),
+                'X-KBC-ProjectId' => '43',
+            ]));
+
+            self::assertSame(403, $failure->getCode(), $controller);
+        }
+    }
+
+    /**
+     * A bearer which is not recognised as the token of a pod reaches the ordinary verification.
+     */
+    public function testProjectHeaderHoldsWhereOnlyTheVerificationNamesThePlatformPod(): void
+    {
+        self::$connection->setScenario(['detail' => ['principalKind' => 'jobPlatformPod']]);
+        $headers = ['Authorization' => 'Bearer opaque-pod-credential'];
+
+        $failure = $this->captureFailure(self::OFF, $this->createRequest(
+            JobPlatformPodController::class,
+            $headers + ['X-KBC-ProjectId' => '43'],
+        ));
+        $token = $this->authenticate(self::OFF, $this->createRequest(
+            JobPlatformPodController::class,
+            $headers + ['X-KBC-ProjectId' => '42'],
+        ));
+
+        self::assertSame(403, $failure->getCode());
+        self::assertSame('opaque-pod-credential', $token->getTokenValue());
+    }
+
     #[DataProvider('provideExchangingModes')]
     public function testAppPodIsExchangedOnARouteWhichTakesThePlatformPod(string $mode): void
     {

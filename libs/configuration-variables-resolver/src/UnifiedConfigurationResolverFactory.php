@@ -28,6 +28,8 @@ class UnifiedConfigurationResolverFactory
      *
      * @param ?RequestAuthenticatorInterface $vaultAuthenticator credential for vault requests in place of
      *     the client wrapper's token. It does not apply to the Storage API reads of the client wrapper.
+     *     The vault client logs and rethrows what the authenticator throws, so its exception message must
+     *     not contain the token.
      */
     public function createResolver(
         ClientWrapper $clientWrapper,

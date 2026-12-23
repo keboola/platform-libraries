@@ -113,6 +113,10 @@ class StorageApiTokenFactory
 
         /** @var array<mixed> $tokenInfo */
         $tokenInfo = $this->callVerify(static fn() => $storageApiClient->verifyToken(), $acceptJobPlatformPod);
+        // Of the pods only the platform pod of a job gets this far.
+        if (array_key_exists(self::PRINCIPAL_KIND_FIELD, $tokenInfo)) {
+            $this->assertProjectHeaderNames($request, $tokenInfo);
+        }
 
         return new StorageApiToken($tokenInfo, $storageApiClient->getTokenString(), $authType);
     }
@@ -231,6 +235,20 @@ class StorageApiTokenFactory
             [],
             Response::HTTP_BAD_GATEWAY,
         );
+    }
+
+    /**
+     * A token which carries its own project needs no project header, but a header which is sent has to name
+     * that project.
+     *
+     * @param array<mixed> $tokenInfo
+     */
+    public function assertProjectHeaderNames(Request $request, array $tokenInfo): void
+    {
+        if ((string) $request->headers->get(self::PROJECT_ID_HEADER) === '') {
+            return;
+        }
+        $this->assertVerifiedInProject($tokenInfo, $this->extractProjectId($request));
     }
 
     /**

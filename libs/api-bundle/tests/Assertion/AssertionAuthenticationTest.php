@@ -338,6 +338,53 @@ class AssertionAuthenticationTest extends TestCase
         self::assertSame([], $this->findStoredExceptions($request));
     }
 
+    public static function provideRenewingRequests(): Generator
+    {
+        yield 'entry service' => [false, 1];
+        yield 'service further down' => [true, 0];
+    }
+
+    #[DataProvider('provideRenewingRequests')]
+    public function testTraceOfAFailedRenewalHoldsNoAssertion(bool $received, int $exchangesBeforeFailure): void
+    {
+        $ignoreArgs = ini_set('zend.exception_ignore_args', '0');
+        assert($ignoreArgs !== false);
+        try {
+            self::$connection->setScenario(['exchangeFailsAfter' => $exchangesBeforeFailure]);
+            $token = $this->authenticate($this->createRequest(
+                StorageController::class,
+                $received ? $this->assertionHeaders() : ['X-StorageApi-Token' => '42-10-secret'],
+            ));
+            TestClock::$now += 300;
+
+            try {
+                $token->getTokenValue();
+                self::fail('The expired assertion must not be used.');
+            } catch (HttpException $e) {
+                $this->assertNoAssertionInTheTrace($e);
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', $ignoreArgs);
+        }
+    }
+
+    private function assertNoAssertionInTheTrace(Throwable $e): void
+    {
+        $frames = 0;
+        for ($exception = $e; $exception !== null; $exception = $exception->getPrevious()) {
+            foreach ($exception->getTrace() as $frame) {
+                if (!str_starts_with($frame['class'] ?? '', 'Keboola\\ApiBundle\\Security\\')) {
+                    continue;
+                }
+                $frames++;
+                foreach (array_filter($frame['args'] ?? [], is_string(...)) as $argument) {
+                    self::assertStringNotContainsString('kbc_txn_', $argument, $frame['function']);
+                }
+            }
+        }
+        self::assertGreaterThan(0, $frames);
+    }
+
     public function testCredentialWithControlBytesIsRefusedBeforeAnyCall(): void
     {
         $exception = $this->captureFailure($this->createRequest(StorageController::class, [

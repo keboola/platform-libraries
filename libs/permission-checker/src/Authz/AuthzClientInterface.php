@@ -22,6 +22,8 @@ interface AuthzClientInterface
      * @return list<AuthzDecision> one per check, in the order of the checks
      * @throws AuthzSubjectInvalidException the credential of the user is not valid
      * @throws AuthzUnavailableException there is no answer
+     * @throws \Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException only with $compareOnly: the
+     *     client did not ask on purpose and has recorded that itself
      */
     public function check(StorageApiToken $token, array $checks, bool $compareOnly): array;
 }

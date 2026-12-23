@@ -15,6 +15,7 @@ use Keboola\PermissionChecker\Authz\VariableOperation;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
+use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
 use Keboola\PermissionChecker\Exception\AuthzUnavailableException;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
@@ -445,6 +446,157 @@ class PermissionCheckerAuthzTest extends TestCase
             ['action' => 'queue:job:run', 'branchId' => 'default', 'componentId' => 'keboola.component'],
             (new AuthzCheck('queue:job:run', AuthzCheck::DEFAULT_BRANCH, 'keboola.component'))->toArray(),
         );
+    }
+
+    public static function provideShadowAnswersForAThrowingLogger(): Generator
+    {
+        yield 'a difference' => [static fn(array $checks) => array_map(
+            static fn(AuthzCheck $check) => new AuthzDecision($check->action, $check->branchId === 456, null),
+            $checks,
+        )];
+        yield 'a failed call' => [static fn() => throw new AuthzUnavailableException()];
+    }
+
+    /**
+     * @dataProvider provideShadowAnswersForAThrowingLogger
+     */
+    public function testShadowIsNotChangedByAThrowingLogger(callable $answer): void
+    {
+        $checker = new PermissionChecker($this->client($answer), $this->throwingLogger());
+        $update = new CanModifyVariable(BranchType::DEV, VariableOperation::UPDATE, 1);
+
+        $checker->checkPermissions($this->token(['authz-shadow'], 'admin'), $update);
+
+        $this->expectException(PermissionDeniedException::class);
+        $checker->checkPermissions($this->token(['authz-shadow'], 'readOnly'), $this->updateVariable());
+    }
+
+    public function testShadowKeepsTheRuleWhenTheQuestionCannotBeBuilt(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
+        $broken = new CanModifyVariable(BranchType::DEV, VariableOperation::UPDATE, 'main');
+
+        $checker->checkPermissions($this->token(['authz-shadow'], 'admin'), $broken);
+
+        self::assertSame([], $this->calls);
+        self::assertSame([[
+            'message' => 'Authorization check for comparison failed',
+            'context' => [
+                'projectId' => '123',
+                'check' => CanModifyVariable::class,
+                'error' => InvalidArgumentException::class,
+                'errorCode' => 0,
+                'previousError' => null,
+            ],
+        ]], $this->records);
+
+        $this->expectException(PermissionDeniedException::class);
+        $this->expectExceptionMessage('Role "readOnly" is not allowed to modify variable');
+        $checker->checkPermissions($this->token(['authz-shadow'], 'readOnly'), $broken);
+    }
+
+    public function testShadowRefusesByTheFirstRuleInOrder(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)));
+
+        $this->expectExceptionMessage('Role "developer" is not allowed to modify variables on default branch');
+        $checker->checkAllPermissions($this->token(['authz-shadow', 'protected-default-branch'], 'developer'), [
+            new CanModifyVariable(BranchType::DEFAULT, VariableOperation::UPDATE, AuthzCheck::DEFAULT_BRANCH),
+            new CanModifyVariable(null),
+        ]);
+    }
+
+    public function testShadowDoesNotRecordASkippedComparison(): void
+    {
+        $checker = new PermissionChecker(
+            $this->client(static fn() => throw new AuthzComparisonSkippedException()),
+            $this->logger(),
+        );
+
+        $checker->checkPermissions($this->token(['authz-shadow'], 'admin'), $this->updateVariable());
+
+        self::assertCount(1, $this->calls);
+        self::assertSame([], $this->records);
+    }
+
+    public function testRuleDecidingInsteadOfConnectionIsRecordedOncePerCheck(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
+        $token = $this->token(['authz-legacy-retired'], 'admin');
+
+        $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEV));
+        $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEFAULT));
+        // a check which Connection cannot answer at all is not a missed one
+        $checker->checkPermissions($token, new CanViewSchedules());
+
+        self::assertSame([[
+            'message' => 'Permission rule decides where Connection should',
+            'context' => ['projectId' => '123', 'check' => CanModifyVariable::class],
+        ]], $this->records);
+    }
+
+    public static function provideStagesDecidedByTheRule(): Generator
+    {
+        yield 'legacy' => [[]];
+        yield 'shadow' => [['authz-shadow']];
+    }
+
+    /**
+     * @param list<string> $features
+     * @dataProvider provideStagesDecidedByTheRule
+     */
+    public function testRuleDecidingWhereItShouldIsNotRecorded(array $features): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
+
+        $checker->checkAllPermissions(
+            $this->token($features, 'admin'),
+            [new CanModifyVariable(BranchType::DEV), new CanViewSchedules()],
+        );
+
+        self::assertSame([], $this->records);
+    }
+
+    public function testDenyInTheSecondListRefuses(): void
+    {
+        $checker = new PermissionChecker($this->client(fn(array $checks) => array_map(
+            static fn(AuthzCheck $check) => new AuthzDecision($check->action, $check->branchId !== 101, 'userRole'),
+            $checks,
+        )));
+
+        $this->expectException(PermissionDeniedException::class);
+        $checker->checkAllPermissions($this->token(['authz-compatible']), $this->updatesOfBranches(101));
+    }
+
+    public function testFailureOfTheSecondListIsNoAnswer(): void
+    {
+        $checker = new PermissionChecker($this->client(fn(array $checks) => count($checks) === 1
+            ? throw new AuthzUnavailableException()
+            : ($this->answer(true))($checks)));
+
+        $this->expectException(AuthzUnavailableException::class);
+        $checker->checkAllPermissions($this->token(['authz-compatible'], 'admin'), $this->updatesOfBranches(101));
+    }
+
+    /**
+     * @return list<CanModifyVariable>
+     */
+    private function updatesOfBranches(int $count): array
+    {
+        return array_map(
+            static fn(int $branch) => new CanModifyVariable(BranchType::DEV, VariableOperation::UPDATE, $branch),
+            range(1, $count),
+        );
+    }
+
+    private function throwingLogger(): AbstractLogger
+    {
+        return new class extends AbstractLogger {
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                throw new RuntimeException('The log cannot be written');
+            }
+        };
     }
 
     /**

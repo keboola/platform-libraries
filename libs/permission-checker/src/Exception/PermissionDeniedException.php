@@ -13,6 +13,7 @@ use Throwable;
 class PermissionDeniedException extends RuntimeException implements UserExceptionInterface
 {
     public const REASON_CUSTOM_ROLE_TOKEN_NOT_SUPPORTED = 'customRoleTokenNotSupported';
+    public const REASON_CUSTOM_ROLE_TOKEN_WITHOUT_ROLE = 'customRoleTokenWithoutRole';
 
     public function __construct(
         string $message = '',
@@ -37,6 +38,17 @@ class PermissionDeniedException extends RuntimeException implements UserExceptio
         return new self(
             'This service does not support an identity that acts through custom roles only.',
             reason: self::REASON_CUSTOM_ROLE_TOKEN_NOT_SUPPORTED,
+        );
+    }
+
+    /**
+     * No role of the identity allows the action, and its custom roles have no grant which would.
+     */
+    public static function customRoleTokenWithoutRole(string $action): self
+    {
+        return new self(
+            sprintf('An identity that acts through custom roles only is not allowed to %s', $action),
+            reason: self::REASON_CUSTOM_ROLE_TOKEN_WITHOUT_ROLE,
         );
     }
 

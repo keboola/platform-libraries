@@ -20,6 +20,10 @@ class CanModifySubscriptions implements PermissionCheckInterface
 
     public function checkPermissions(StorageApiToken $token): void
     {
+        if ($token->isCustomRoleTokenWithoutRole()) {
+            throw PermissionDeniedException::customRoleTokenWithoutRole('modify subscriptions');
+        }
+
         if ($token->hasFeature(Feature::PROTECTED_DEFAULT_BRANCH)) {
             $isRoleAllowed = match ($token->getRole()) {
                 Role::PRODUCTION_MANAGER => $this->branchType === BranchType::DEFAULT,

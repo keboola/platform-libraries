@@ -65,7 +65,8 @@ class Configuration implements ConfigurationInterface
                     ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_EXCHANGE_DEADLINE)
                     ->info('Seconds one assertion exchange may take over all its attempts.')
                 ->end()
-                ->booleanNode('authz_check_enabled')
+                // Not a boolean node: the value of an environment variable has to arrive as it is written.
+                ->scalarNode('authz_check_enabled')
                     ->defaultFalse()
                     ->info(
                         'Let the PermissionChecker ask Connection in projects past the legacy stage. Off: the rule '

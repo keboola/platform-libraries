@@ -83,6 +83,28 @@ class AuthzCheckTest extends TestCase
         $this->kernels = [];
     }
 
+    public static function provideSwitchesWithATypo(): Generator
+    {
+        yield 'through the bool processor' => ['%env(bool:AUTHZ_CHECK_TEST_SWITCH)%', 'tru'];
+        yield 'as it is' => ['%env(AUTHZ_CHECK_TEST_SWITCH)%', 'enabled'];
+        yield 'written into the configuration' => ['tru', 'unused'];
+    }
+
+    #[DataProvider('provideSwitchesWithATypo')]
+    public function testSwitchWhichIsNotABooleanIsRefused(string $setting, string $value): void
+    {
+        $_ENV['AUTHZ_CHECK_TEST_SWITCH'] = $value;
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('keboola_api.authz_check_enabled must be a boolean');
+
+        try {
+            $this->checker($this->kernel($setting));
+        } finally {
+            unset($_ENV['AUTHZ_CHECK_TEST_SWITCH']);
+        }
+    }
+
     public static function provideReceivedCredentials(): Generator
     {
         yield 'a PAT passed on' => [PassOnController::class, ['Authorization' => 'Bearer ' . self::PAT], self::PAT];
@@ -164,16 +186,18 @@ class AuthzCheckTest extends TestCase
 
     public static function provideEnvironmentSwitches(): Generator
     {
-        yield 'on' => ['true', 1];
-        yield 'off' => ['false', 0];
+        yield 'on' => ['%env(bool:AUTHZ_CHECK_TEST_SWITCH)%', 'true', 1];
+        yield 'off' => ['%env(bool:AUTHZ_CHECK_TEST_SWITCH)%', 'false', 0];
+        yield 'on, without a processor' => ['%env(AUTHZ_CHECK_TEST_SWITCH)%', '1', 1];
+        yield 'empty' => ['%env(AUTHZ_CHECK_TEST_SWITCH)%', '', 0];
     }
 
     #[DataProvider('provideEnvironmentSwitches')]
-    public function testSwitchMayComeFromTheEnvironment(string $value, int $calls): void
+    public function testSwitchMayComeFromTheEnvironment(string $setting, string $value, int $calls): void
     {
         $_ENV['AUTHZ_CHECK_TEST_SWITCH'] = $value;
         self::$connection->setScenario(['detail' => $this->enforcedProject(['role' => 'admin'])]);
-        $kernel = $this->kernel('%env(bool:AUTHZ_CHECK_TEST_SWITCH)%');
+        $kernel = $this->kernel($setting);
         $token = $this->authenticate($kernel, PassOnController::class, ['Authorization' => 'Bearer ' . self::PAT]);
 
         try {

@@ -305,8 +305,12 @@ class KeboolaApiExtension extends Extension
      */
     private function setupAuthzCheck(ContainerBuilder $container, array $config, Definition $connectionUrl): void
     {
-        if ($config['authz_check_enabled'] === false) {
+        $enabled = $config['authz_check_enabled'];
+        if ($enabled === false) {
             return;
+        }
+        if (is_string($enabled)) {
+            $enabled = $this->readSwitch($container, $enabled);
         }
 
         $container->register(HttpAuthzCheckClient::class)
@@ -321,7 +325,22 @@ class KeboolaApiExtension extends Extension
         // AuthzCheckPass gives this to every PermissionChecker of the container.
         $container->register(self::AUTHZ_CLIENT_ID, AuthzClientInterface::class)
             ->setFactory([AuthzClientFactory::class, 'create'])
-            ->setArguments([$config['authz_check_enabled'], new Reference(HttpAuthzCheckClient::class)]);
+            ->setArguments([$enabled, new Reference(HttpAuthzCheckClient::class)]);
+    }
+
+    /**
+     * The `bool` processor of Symfony reads a typo as false, so it is taken out of the variable and
+     * {@see AuthzClientFactory} reads the value. A value written into the configuration is read now.
+     */
+    private function readSwitch(ContainerBuilder $container, string $value): bool|string
+    {
+        $expression = $container->resolveEnvPlaceholders($value);
+        assert(is_string($expression));
+        if (preg_match('/^%env\((?:bool:)?(.+)\)%$/', $expression, $matches) === 1) {
+            return sprintf('%%env(%s)%%', $matches[1]);
+        }
+
+        return AuthzClientFactory::isEnabled($value);
     }
 
     /**

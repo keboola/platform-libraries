@@ -429,7 +429,9 @@ past the legacy stage, as described in the
 - A message handler or a command has no incoming request, so there is nothing to ask about: in a project where the
   answer decides, a check there is always a 503, and in comparison only the rule decides. Before a service turns the
   switch on, find the workers and commands which call something that checks permissions.
-- `authz_check_enabled` may be an environment variable (`%env(bool:...)%`).
+- `authz_check_enabled` may be an environment variable (`%env(bool:...)%` or `%env(...)%`). A value which is not a
+  boolean (`true`, `false`, `1`, `0`, `on`, `off`, `yes`, `no`, empty) is refused with an error: the `bool`
+  processor of Symfony, which reads a typo as `false`, is not used for this setting.
 
 ## Request mapping
 

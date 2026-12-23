@@ -57,6 +57,7 @@ The features of the project say who decides:
 
 - `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every
   stage, before Connection is asked: a check names such tests through `Authz\ConditionalServiceActionCheckInterface`.
+  A check which fails one of them is not asked about, in `authz-shadow` neither.
 - For `JobOperation::CANCEL` give `JobQueue\CanRunJob` the branch stored in the job, never a value of the request.
   Unless it is the default branch, the question carries `storedBranch`, so Connection counts an id it no longer knows
   as a development branch and the job of a deleted branch can still be cancelled.

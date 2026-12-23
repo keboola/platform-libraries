@@ -117,7 +117,14 @@ class PermissionChecker
             $checks = [];
             if ($checker instanceof ServiceActionCheckInterface) {
                 try {
+                    if ($checker instanceof ConditionalServiceActionCheckInterface) {
+                        foreach ($checker->getRequiredChecks() as $required) {
+                            $required->checkPermissions($adaptedToken);
+                        }
+                    }
                     $checks = $checker->getAuthzChecks();
+                } catch (PermissionDeniedException) {
+                    // no deciding stage asks about such a check, and its rule below refuses it
                 } catch (Throwable $e) {
                     $this->recordFailure($token, ['check' => $checker::class], $e);
                 }

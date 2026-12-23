@@ -83,6 +83,29 @@ class JobAndActionAuthzTest extends TestCase
         self::assertSame([], $this->calls);
     }
 
+    public function testShadowDoesNotAskAboutAProjectWithoutQueue(): void
+    {
+        $check = new CanRunJob(BranchType::DEV, 'keboola.component', JobOperation::RUN, 456);
+
+        try {
+            $this->checker(true)->checkPermissions($this->token(['authz-shadow'], 'admin'), $check);
+            self::fail('A project without the queue passed');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame('Project does not have feature "queuev2" enabled', $e->getMessage());
+        }
+
+        self::assertSame([], $this->calls);
+    }
+
+    public function testShadowAsksAboutAProjectWithQueue(): void
+    {
+        $check = new CanRunJob(BranchType::DEV, 'keboola.component', JobOperation::RUN, 456);
+
+        $this->checker(true)->checkPermissions($this->token(['queuev2', 'authz-shadow'], 'admin'), $check);
+
+        self::assertCount(1, $this->calls);
+    }
+
     public function testChecksWithoutTheirBranchKeepTheirRules(): void
     {
         $run = new CanRunJob(BranchType::DEV, 'keboola.component');

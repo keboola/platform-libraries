@@ -169,7 +169,8 @@ class AssertionTokenFactory
 
         // The service that holds the credential asks again, with the credential.
         $subject = new HiddenSecret($subjectToken);
-        $renew = fn(): ExchangedAssertion => $this->renew(
+        // The credential passes its current assertion, which must not show in a trace.
+        $renew = fn(#[SensitiveParameter] string $current): ExchangedAssertion => $this->renew(
             $isPod ? null : $exchanged->projectId,
             $subject->reveal(),
             $purpose,
@@ -209,7 +210,7 @@ class AssertionTokenFactory
 
         // A service further down replaces the assertion itself and repeats its purpose. An assertion
         // that names none cannot be replaced, so it is used until it ends.
-        $renew = function (string $current) use ($projectId, $purpose): ExchangedAssertion {
+        $renew = function (#[SensitiveParameter] string $current) use ($projectId, $purpose): ExchangedAssertion {
             assert($current !== '' && $purpose !== null);
             // A replacement carries no address of the end user, Connection does not read one there.
             return $this->renew($projectId, $current, $purpose, null);

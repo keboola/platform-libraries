@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Keboola\PermissionChecker\Tests\Check;
 
 use FilesystemIterator;
+use Generator;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken;
 use Keboola\PermissionChecker\Check\EditorService\CanModifySessions;
@@ -124,7 +125,7 @@ class IdentityMatrixTest extends TestCase
         CanCreateAuthorization::class,
     ];
 
-    public static function provideCells(): iterable
+    public static function provideCells(): Generator
     {
         foreach (self::TABLE as $check => $projects) {
             foreach ($projects as $protected => $row) {

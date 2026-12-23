@@ -204,6 +204,9 @@ There the token is first verified at `tokens/verify`, whose answer names the kin
 other kind gets `403` and an answer without the field `401`. An answer with `principalKind` to any other
 credential is refused with `403` `auth.podIdentityRefused` as well.
 
+The platform pod of a job needs no `X-KBC-ProjectId`. A header which is sent has to name the project of its token:
+another project gets `403`, a value which is no project id `400`.
+
 Because that verification comes first, and Storage does not say why it refuses, a `401` or `403` there with a
 switch on asks the exchange once: `auth.podTokenExpired` and `auth.podIdentityEnded` are the answer then, as on
 any other route. Whatever else the exchange says, the refusal of Storage stands, without a pod error code. On a
@@ -271,15 +274,19 @@ There is no admin id, e-mail or name of a person to record as the author. `keboo
 
 | Check | Without `protected-default-branch` | With it |
 |---|---|---|
-| `JobQueue\CanRunJob` | with a grant of the component | also needs `canCreateJobs` |
-| `RunnerSyncApi\CanRunAction` | with a grant of the component | refused |
-| `RunnerSyncApi\CanResolveConfigVariables` | with grants of both components | the same |
+| `JobQueue\CanRunJob` | with a grant of the component, see below | also needs `canCreateJobs` |
+| `RunnerSyncApi\CanRunAction` | with a grant of the component, see below | refused |
+| `RunnerSyncApi\CanResolveConfigVariables` | with grants of both components, see below | the same |
 | `EditorService\CanModifySessions` | allowed | refused |
 | `Notification\CanModifySubscriptions`, `OAuth\CanCreateAuthorization` | see below | refused |
 | `Scheduler\CanMigrateSchedules` | see below | refused |
 | `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` (own project) | allowed | allowed |
 | `Scheduler\CanModifySchedules`, `Vault\CanModifyVariable`, `OAuth\CanModifyAuthorization` | refused | refused |
 | `SandboxesService\CanManageAppRepoCredentials`, `CustomRole\RefuseCustomRoleToken` | refused | refused |
+
+The token detail of an account without any component grant has no `componentAccess`.
+`keboola/permission-checker` up to 3.7.0 reads that as no restriction, so such an account passes the three
+checks above for every component. A later version reads it as no component for a custom-role token.
 
 Without `protected-default-branch`, the answer of `CanModifySubscriptions`, `CanCreateAuthorization` and
 `CanMigrateSchedules` depends on the installed `keboola/permission-checker`: a version with the refusal reason

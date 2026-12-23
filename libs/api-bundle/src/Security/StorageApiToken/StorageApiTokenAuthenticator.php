@@ -149,6 +149,8 @@ class StorageApiTokenAuthenticator implements TokenAuthenticatorInterface
             }
             $kind = $tokenInfo[StorageApiTokenFactory::PRINCIPAL_KIND_FIELD];
             if ($kind === StorageApiTokenFactory::JOB_PLATFORM_POD_KIND) {
+                $this->tokenFactory->assertProjectHeaderNames($request, $tokenInfo);
+
                 return $token;
             }
             if ($kind !== StorageApiTokenFactory::APP_POD_KIND) {

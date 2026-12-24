@@ -10,6 +10,7 @@ use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken;
 use Keboola\PermissionChecker\Check\EditorService\CanModifySessions;
 use Keboola\PermissionChecker\Check\JobQueue\CanRunJob;
+use Keboola\PermissionChecker\Check\JobQueue\HasQueueFeature;
 use Keboola\PermissionChecker\Check\Notification\CanModifySubscriptions;
 use Keboola\PermissionChecker\Check\Notification\CanViewSubscriptions;
 use Keboola\PermissionChecker\Check\OAuth\CanCreateAuthorization;
@@ -54,6 +55,10 @@ class IdentityMatrixTest extends TestCase
         CanRunJob::class => [
             ['pd', 'pd', '-', 'pd', 'pd', 'pd', 'pd', 'pd', 'pd', '-', 'pd'],
             ['-', '-', '-', '-', 'd', 'd', 'p', '-', '-', '-', '-'],
+        ],
+        HasQueueFeature::class => [
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
         ],
         CanRunAction::class => [
             ['pd', 'pd', '-', 'pd', 'pd', 'pd', 'pd', 'pd', 'pd', '-', 'pd'],
@@ -125,6 +130,7 @@ class IdentityMatrixTest extends TestCase
         CanManageApp::class,
         CanManageAppRepoCredentials::class,
         RefuseCustomRoleToken::class,
+        HasQueueFeature::class,
     ];
 
     /** Checks which need a branch type: they have no `a` cell. */
@@ -222,6 +228,7 @@ class IdentityMatrixTest extends TestCase
             CanViewSubscriptions::class => new CanViewSubscriptions(),
             RefuseCustomRoleToken::class => new RefuseCustomRoleToken(),
             CanResolveConfigVariables::class => new CanResolveConfigVariables(),
+            HasQueueFeature::class => new HasQueueFeature(),
             default => new $check($branchType),
         };
     }

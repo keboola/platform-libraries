@@ -36,7 +36,8 @@ The features of the project say who decides:
 | `authz-shadow` | the rule of the check; Connection is asked too and a difference is logged |
 | `authz-compatible`, `authz-fine-grained`, `authz-legacy-retired` | the answer of Connection |
 
-- When the answer decides, it replaces the whole rule. A refusal is `PermissionDeniedException` with `getReason()`
+- When the answer decides, it replaces the rule, except the tests no right of a role says (see
+  `Authz\ConditionalServiceActionCheckInterface` below). A refusal is `PermissionDeniedException` with `getReason()`
   `deniedByAuthorization`. The rule is never the fallback: without an answer the check throws
   `AuthzUnavailableException` (503), and for a credential Connection does not accept
   `AuthzSubjectInvalidException` (401). Neither of the two is a `PermissionDeniedException`.
@@ -59,7 +60,15 @@ The features of the project say who decides:
   | `OAuth\CanModifyAuthorization` | component and branch | `oauth:credential:delete` |
   | `Notification\CanViewSubscriptions` | nothing more | `notification:subscription:list` |
   | `Notification\CanModifySubscriptions` | `Authz\SubscriptionOperation` and branch | `notification:subscription:create`, `delete` |
+  | `JobQueue\CanRunJob` | `Authz\JobOperation` and branch | `queue:job:run`, `queue:job:cancel` |
+  | `RunnerSyncApi\CanRunAction` | branch | `sync-actions:action:run` |
 
+- `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every
+  stage, before Connection is asked: a check names such tests through `Authz\ConditionalServiceActionCheckInterface`.
+  A check which fails one of them is not asked about, in `authz-shadow` neither.
+- For `JobOperation::CANCEL` give `JobQueue\CanRunJob` the branch stored in the job, never a value of the request.
+  Unless it is the default branch, the question carries `storedBranch`, so Connection counts an id it no longer knows
+  as a development branch and the job of a deleted branch can still be cancelled.
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.
 - Without a client, as in `new PermissionChecker()`, the rule of the check decides in every project.
 

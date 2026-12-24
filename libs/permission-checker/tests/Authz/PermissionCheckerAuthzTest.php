@@ -13,6 +13,7 @@ use Keboola\PermissionChecker\Authz\AuthzDecision;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Authz\VariableOperation;
 use Keboola\PermissionChecker\BranchType;
+use Keboola\PermissionChecker\Check\OAuth\CanStoreAuthorization;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
@@ -36,7 +37,7 @@ class PermissionCheckerAuthzTest extends TestCase
     /** @var list<array{message: string, context: array<mixed>}> */
     private array $records = [];
 
-    /** @var list<array{checks: list<array<string, int|string>>, compareOnly: bool}> */
+    /** @var list<array{checks: list<array<string, int|string|bool>>, compareOnly: bool}> */
     private array $calls = [];
 
     public static function provideEnforcedFeatures(): Generator
@@ -535,6 +536,45 @@ class PermissionCheckerAuthzTest extends TestCase
 
         self::assertCount(1, $this->calls);
         self::assertSame([], $this->records);
+    }
+
+    public static function provideStagesDecidedByConnection(): Generator
+    {
+        yield 'compatible' => [['authz-compatible']];
+        yield 'fine-grained' => [['authz-fine-grained']];
+        yield 'legacy retired' => [['authz-legacy-retired']];
+    }
+
+    /**
+     * The rule of the check lets every identity, so only the answer can refuse.
+     *
+     * @param list<string> $features
+     * @dataProvider provideStagesDecidedByConnection
+     */
+    public function testCredentialStorageIsDecidedByConnectionPastTheLegacyStage(array $features): void
+    {
+        $asked = [];
+        $checker = new PermissionChecker($this->client(function (array $checks) use (&$asked): array {
+            /** @var list<AuthzCheck> $checks */
+            $asked[] = array_map(static fn(AuthzCheck $check) => $check->toArray(), $checks);
+
+            return array_map(static fn(AuthzCheck $check) => new AuthzDecision($check->action, false), $checks);
+        }));
+
+        try {
+            $checker->checkPermissions(
+                $this->token($features, 'readOnly'),
+                new CanStoreAuthorization('keboola.component', '456'),
+            );
+            self::fail('A refusal of Connection must be passed on.');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame(PermissionDeniedException::REASON_DENIED_BY_AUTHORIZATION, $e->getReason());
+        }
+
+        self::assertSame(
+            [[['action' => 'oauth:credential:create', 'branchId' => 456, 'componentId' => 'keboola.component']]],
+            $asked,
+        );
     }
 
     public function testRuleDecidingInsteadOfConnectionIsRecordedOncePerCheck(): void

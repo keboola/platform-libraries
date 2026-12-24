@@ -394,6 +394,45 @@ which the bundle requires directly, so no extra installation is needed.
 > If you forget to install appropriate client, you will get exception like
 > `Service "Keboola\ApiBundle\Attribute\ApplicationTokenAuth" not found: the container inside "Symfony\Component\DependencyInjection\Argument\ServiceLocator" is a smaller service locator`
 
+## Asking Connection whether an action is allowed
+
+```yaml
+keboola_api:
+  authz_check_enabled: true            # default false
+  authz_check_timeout: 5.0             # seconds, when the answer decides
+  authz_check_compare_timeout: 0.5     # seconds, when the answer is only compared
+```
+
+With the switch on, the `PermissionChecker` service asks Connection (`POST /manage/internal/authz/check`) in projects
+past the legacy stage, as described in the
+[permission-checker README](../permission-checker/README.md#asking-connection). Off, the rule of each check decides.
+
+- The service needs the right to ask: a ServiceAccount Connection knows, with the scope `internal:authz:check` and
+  the actions it may ask about.
+- Connection is asked about what the client sent: its session token, personal access token, Storage token or
+  assertion, never a Storage token one of them was exchanged for. For a pod it is the assertion obtained for it; a
+  pod whose token is used directly gets no answer.
+- The address of the user is `Request::getClientIp()`, so trusted proxies have to be configured.
+- A decision is tried twice, a comparison once. In a project in comparison only, the request of the client waits for
+  its comparisons, together at most `authz_check_compare_timeout`; when that time is used up, the rest of the request
+  is not compared and one warning says so.
+- For an assertion received from another service no `clientIp` is sent: the address of that request is the one of
+  the service, not of the user.
+- A comparison uses the assertion as it is. When the answer decides, an assertion near its end is renewed first; a
+  renewal which fails is a 401 or a 503, never a 403.
+- With the switch on, every service of the container whose class is `PermissionChecker` or extends it gets the
+  client, also one the service registers itself. The container build fails for one which cannot take it (own
+  factory, own client, own constructor, synthetic) and when there is none.
+- Not seen, so such a checker decides by its rules and nothing says so: one created with `new` in code, one a factory
+  builds under a definition which declares an interface or another class, an inline definition in PHP
+  configuration, and a synthetic service without a class.
+- A message handler or a command has no incoming request, so there is nothing to ask about: in a project where the
+  answer decides, a check there is always a 503, and in comparison only the rule decides. Before a service turns the
+  switch on, find the workers and commands which call something that checks permissions.
+- `authz_check_enabled` may be an environment variable (`%env(bool:...)%` or `%env(...)%`). A value which is not a
+  boolean (`true`, `false`, `1`, `0`, `on`, `off`, `yes`, `no`, empty) is refused with an error: the `bool`
+  processor of Symfony, which reads a typo as `false`, is not used for this setting.
+
 ## Request mapping
 
 Type-hint a payload object on a controller argument and annotate it with

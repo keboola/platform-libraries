@@ -6,6 +6,7 @@ namespace Keboola\PermissionChecker\Tests\Check;
 
 use FilesystemIterator;
 use Generator;
+use Keboola\PermissionChecker\Authz\AppAction;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken;
 use Keboola\PermissionChecker\Check\EditorService\CanModifySessions;
@@ -15,6 +16,7 @@ use Keboola\PermissionChecker\Check\OAuth\CanCreateAuthorization;
 use Keboola\PermissionChecker\Check\OAuth\CanModifyAuthorization;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanResolveConfigVariables;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
+use Keboola\PermissionChecker\Check\SandboxesService\CanAccessApps;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageApp;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageAppRepoCredentials;
 use Keboola\PermissionChecker\Check\Scheduler\CanMigrateSchedules;
@@ -93,6 +95,10 @@ class IdentityMatrixTest extends TestCase
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
         ],
+        CanAccessApps::class => [
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+        ],
         CanManageApp::class => [
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
@@ -110,6 +116,7 @@ class IdentityMatrixTest extends TestCase
     /** Checks which take no branch type: their cells are `a` or `-`. */
     private const WITHOUT_BRANCH = [
         CanViewSchedules::class,
+        CanAccessApps::class,
         CanManageApp::class,
         CanManageAppRepoCredentials::class,
         RefuseCustomRoleToken::class,
@@ -202,6 +209,7 @@ class IdentityMatrixTest extends TestCase
             CanRunJob::class => new CanRunJob($branchType ?? BranchType::DEFAULT, self::COMPONENT),
             CanRunAction::class => new CanRunAction($branchType ?? BranchType::DEFAULT, self::COMPONENT),
             CanModifySessions::class => new CanModifySessions($branchType ?? BranchType::DEFAULT),
+            CanAccessApps::class => new CanAccessApps(AppAction::DELETE),
             CanManageApp::class => new CanManageApp(1, '123'),
             CanManageAppRepoCredentials::class => new CanManageAppRepoCredentials(1, '123'),
             CanViewSchedules::class => new CanViewSchedules(),

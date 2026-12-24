@@ -46,7 +46,9 @@ The features of the project say who decides:
 - When the answer should decide and a check which Connection can answer was not given what the question needs, its
   rule decides and the checker logs it, once for each check class.
 - Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
-  about, at present `Vault\CanModifyVariable` with its operation and branch. Every other check keeps its rule.
+  about, at present `Vault\CanModifyVariable` with its operation and branch, `SandboxesService\CanAccessApps`
+  and `SandboxesService\CanManageAppRepoCredentials` with `askConnection`. Every other check keeps its rule.
+  `CanAccessApps` has no rule: where the rules decide, it lets everybody through.
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.
 - Without a client, as in `new PermissionChecker()`, the rule of the check decides in every project.
 
@@ -83,7 +85,7 @@ The other checks:
 - `RunnerSyncApi\CanResolveConfigVariables` decides by the components its custom roles grant.
 - `JobQueue\CanRunJob` and `RunnerSyncApi\CanRunAction` decide by the granted components too. With
   `protected-default-branch`, `CanRunAction` refuses it and `CanRunJob` also needs `canCreateJobs`.
-- `Scheduler\CanViewSchedules` and `SandboxesService\CanManageApp` read no role.
+- `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` and `SandboxesService\CanAccessApps` read no role.
 - `CustomRole\RefuseCustomRoleToken` refuses it, see above.
 
 ## Development

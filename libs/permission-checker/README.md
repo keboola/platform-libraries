@@ -62,7 +62,10 @@ The features of the project say who decides:
   | `Notification\CanModifySubscriptions` | `Authz\SubscriptionOperation` and branch | `notification:subscription:create`, `delete` |
   | `JobQueue\CanRunJob` | `Authz\JobOperation` and branch | `queue:job:run`, `queue:job:cancel` |
   | `RunnerSyncApi\CanRunAction` | branch | `sync-actions:action:run` |
+  | `EditorService\CanModifySessions` | branch id | `editor:session:manage` |
+  | `EditorService\CanReadSessionCredentials` | branch id | `editor:session:manage` |
 
+- `EditorService\CanReadSessionCredentials` has no rule: where the rules decide, it lets everybody through.
 - `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every
   stage, before Connection is asked: a check names such tests through `Authz\ConditionalServiceActionCheckInterface`.
   A check which fails one of them is not asked about, in `authz-shadow` neither.
@@ -105,7 +108,8 @@ The other checks:
 - `RunnerSyncApi\CanResolveConfigVariables` decides by the components its custom roles grant.
 - `JobQueue\CanRunJob` and `RunnerSyncApi\CanRunAction` decide by the granted components too. With
   `protected-default-branch`, `CanRunAction` refuses it and `CanRunJob` also needs `canCreateJobs`.
-- `Scheduler\CanViewSchedules` and `SandboxesService\CanManageApp` read no role.
+- `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` and `EditorService\CanReadSessionCredentials`
+  read no role.
 - `CustomRole\RefuseCustomRoleToken` refuses it, see above.
 
 ## Development

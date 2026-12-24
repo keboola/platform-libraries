@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker;
 
+use Keboola\PermissionChecker\Authz\AuthzStage;
 use Keboola\StorageApiBranch\StorageApiToken as BaseStorageApiToken;
 
 class StorageApiToken
@@ -35,6 +36,11 @@ class StorageApiToken
     public function hasFeature(Feature $feature): bool
     {
         return in_array($feature->value, $this->features, true);
+    }
+
+    public function getAuthzStage(): AuthzStage
+    {
+        return AuthzStage::fromProjectFeatures($this->features);
     }
 
     public function getRole(): Role

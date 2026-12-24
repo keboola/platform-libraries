@@ -20,6 +20,36 @@ $checker = new PermissionChecker();
 $checker->checkPermissions($storageToken, new CanRunJob(BranchType::DEFAULT, 'keboola.component-id'));
 ```
 
+## Asking Connection
+A role of a user is a list of rights which only Connection can evaluate. With a client the library asks it:
+
+```php
+$checker = new PermissionChecker($authzClient, $logger); // $authzClient implements Authz\AuthzClientInterface
+$checker->checkPermissions($storageToken, new CanModifyVariable($branchType, VariableOperation::UPDATE, $branchId));
+```
+
+The features of the project say who decides:
+
+| Project feature | Who decides |
+|---|---|
+| none of those below | the rule of the check, Connection is not asked |
+| `authz-shadow` | the rule of the check; Connection is asked too and a difference is logged |
+| `authz-compatible`, `authz-fine-grained`, `authz-legacy-retired` | the answer of Connection |
+
+- When the answer decides, it replaces the whole rule. A refusal is `PermissionDeniedException` with `getReason()`
+  `deniedByAuthorization`. The rule is never the fallback: without an answer the check throws
+  `AuthzUnavailableException` (503), and for a credential Connection does not accept
+  `AuthzSubjectInvalidException` (401). Neither of the two is a `PermissionDeniedException`.
+- In `authz-shadow` nothing of the comparison reaches the caller: an error of building the question or of the call is
+  only logged, with no message of the error, and a logger which throws is ignored. A client which skips a comparison
+  on purpose throws `AuthzComparisonSkippedException`, which is not logged again.
+- When the answer should decide and a check which Connection can answer was not given what the question needs, its
+  rule decides and the checker logs it, once for each check class.
+- Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
+  about, at present `Vault\CanModifyVariable` with its operation and branch. Every other check keeps its rule.
+- `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.
+- Without a client, as in `new PermissionChecker()`, the rule of the check decides in every project.
+
 ## Components of a token
 Connection leaves `componentAccess` out of a token detail that grants no component. For a custom-role token
 (`isCustomRoleToken`) the checks read that as no component, for any other token as no restriction.

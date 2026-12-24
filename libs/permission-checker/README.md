@@ -47,8 +47,9 @@ The features of the project say who decides:
   rule decides and the checker logs it, once for each check class.
 - Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
   about, at present `Vault\CanModifyVariable` with its operation and branch (`vault:variable:create`, `update`,
-  `delete`) and `EditorService\CanModifySessions` with the branch id (`editor:session:manage`). Every other check
-  keeps its rule.
+  `delete`), `EditorService\CanModifySessions` with the branch id and `EditorService\CanReadSessionCredentials`
+  (both `editor:session:manage`). Every other check keeps its rule. `CanReadSessionCredentials` has no rule: without
+  an answer of Connection it lets everybody through.
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.
 - Without a client, as in `new PermissionChecker()`, the rule of the check decides in every project.
 
@@ -85,7 +86,8 @@ The other checks:
 - `RunnerSyncApi\CanResolveConfigVariables` decides by the components its custom roles grant.
 - `JobQueue\CanRunJob` and `RunnerSyncApi\CanRunAction` decide by the granted components too. With
   `protected-default-branch`, `CanRunAction` refuses it and `CanRunJob` also needs `canCreateJobs`.
-- `Scheduler\CanViewSchedules` and `SandboxesService\CanManageApp` read no role.
+- `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` and `EditorService\CanReadSessionCredentials`
+  read no role.
 - `CustomRole\RefuseCustomRoleToken` refuses it, see above.
 
 ## Development

@@ -13,7 +13,7 @@ use Keboola\PermissionChecker\Authz\AuthzDecision;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Authz\VariableOperation;
 use Keboola\PermissionChecker\BranchType;
-use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
+use Keboola\PermissionChecker\Check\OAuth\CanStoreAuthorization;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
@@ -182,7 +182,7 @@ class PermissionCheckerAuthzTest extends TestCase
         $checker = new PermissionChecker($this->client(static fn() => self::fail('Connection was asked')));
         $token = $this->token(['authz-compatible']);
 
-        $checker->checkPermissions($token, new CanViewSchedules());
+        $checker->checkPermissions($token, $this->createStub(PermissionCheckInterface::class));
 
         $this->expectException(PermissionDeniedException::class);
         $this->expectExceptionMessage('Role "none" is not allowed to modify variable');
@@ -283,7 +283,7 @@ class PermissionCheckerAuthzTest extends TestCase
 
         $checker->checkAllPermissions(
             $this->token(['authz-compatible']),
-            [new CanViewSchedules(), $this->updateVariable()],
+            [$this->createStub(PermissionCheckInterface::class), $this->updateVariable()],
         );
 
         self::assertCount(1, $this->calls);
@@ -538,6 +538,45 @@ class PermissionCheckerAuthzTest extends TestCase
         self::assertSame([], $this->records);
     }
 
+    public static function provideStagesDecidedByConnection(): Generator
+    {
+        yield 'compatible' => [['authz-compatible']];
+        yield 'fine-grained' => [['authz-fine-grained']];
+        yield 'legacy retired' => [['authz-legacy-retired']];
+    }
+
+    /**
+     * The rule of the check lets every identity, so only the answer can refuse.
+     *
+     * @param list<string> $features
+     * @dataProvider provideStagesDecidedByConnection
+     */
+    public function testCredentialStorageIsDecidedByConnectionPastTheLegacyStage(array $features): void
+    {
+        $asked = [];
+        $checker = new PermissionChecker($this->client(function (array $checks) use (&$asked): array {
+            /** @var list<AuthzCheck> $checks */
+            $asked[] = array_map(static fn(AuthzCheck $check) => $check->toArray(), $checks);
+
+            return array_map(static fn(AuthzCheck $check) => new AuthzDecision($check->action, false), $checks);
+        }));
+
+        try {
+            $checker->checkPermissions(
+                $this->token($features, 'readOnly'),
+                new CanStoreAuthorization('keboola.component', '456'),
+            );
+            self::fail('A refusal of Connection must be passed on.');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame(PermissionDeniedException::REASON_DENIED_BY_AUTHORIZATION, $e->getReason());
+        }
+
+        self::assertSame(
+            [[['action' => 'oauth:credential:create', 'branchId' => 456, 'componentId' => 'keboola.component']]],
+            $asked,
+        );
+    }
+
     public function testRuleDecidingInsteadOfConnectionIsRecordedOncePerCheck(): void
     {
         $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
@@ -546,7 +585,7 @@ class PermissionCheckerAuthzTest extends TestCase
         $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEV));
         $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEFAULT));
         // a check which Connection cannot answer at all is not a missed one
-        $checker->checkPermissions($token, new CanViewSchedules());
+        $checker->checkPermissions($token, $this->createStub(PermissionCheckInterface::class));
 
         self::assertSame([[
             'message' => 'Permission rule decides where Connection should',
@@ -570,7 +609,7 @@ class PermissionCheckerAuthzTest extends TestCase
 
         $checker->checkAllPermissions(
             $this->token($features, 'admin'),
-            [new CanModifyVariable(BranchType::DEV), new CanViewSchedules()],
+            [new CanModifyVariable(BranchType::DEV), $this->createStub(PermissionCheckInterface::class)],
         );
 
         self::assertSame([], $this->records);

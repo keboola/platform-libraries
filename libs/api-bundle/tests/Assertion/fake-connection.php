@@ -98,6 +98,30 @@ switch ($path) {
     case '/v2/storage/dev-branches/':
         $respond(200, [['id' => 456, 'name' => 'Main', 'isDefault' => true, 'created' => '2026-01-01']]);
         return;
+    case '/manage/internal/auth-bridge/resolve-storage-token':
+        $respond(200, ['storageToken' => 'resolved-storage-token', 'tokenDetail' => $detail]);
+        return;
+    case '/manage/internal/authz/check':
+        if (is_int($scenario['authzDelayMs'])) {
+            usleep($scenario['authzDelayMs'] * 1000);
+        }
+        $asked = json_decode($body, true);
+        $results = [];
+        foreach (is_array($asked) && is_array($asked['checks']) ? $asked['checks'] : [] as $check) {
+            assert(is_array($check));
+            $results[] = ['action' => $check['action'], 'decision' => 'allow', 'somethingNew' => 1];
+        }
+        $status = $scenario['authzStatus'];
+        assert(is_int($status));
+        if ($status === 302) {
+            header('Location: ' . $redirectTo, true, 302);
+            return;
+        }
+        $answer = $scenario['authzAnswer']
+            ?? ['catalogRevision' => 1, 'enforced' => true, 'results' => $results];
+        assert(is_array($answer));
+        $respond($status, $answer);
+        return;
     case '/v2/storage/redirect':
         header('Location: ' . $redirectTo, true, 302);
         return;

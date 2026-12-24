@@ -49,7 +49,7 @@ class AssertionTokenFactory
     private const POD_TOKEN_EXPIRED_CODE = 'auth.podTokenExpired';
     private const POD_IDENTITY_ENDED_CODE = 'auth.podIdentityEnded';
     /** What an error code looks like; anything else is kept out of the log, it may echo the credential. */
-    private const ERROR_CODE_PATTERN = '/^(?=.{1,100}$)[A-Za-z]+(\.[A-Za-z]+)*$/D';
+    public const ERROR_CODE_PATTERN = '/^(?=.{1,100}$)[A-Za-z]+(\.[A-Za-z]+)*$/D';
 
     private const PROJECT_ID_HEADER = 'X-KBC-ProjectId';
 
@@ -185,6 +185,8 @@ class AssertionTokenFactory
                 $exchanged->projectId,
                 $renew,
             ),
+            // The token of a pod is not sent on.
+            $isPod ? null : $subject,
         );
     }
 
@@ -221,12 +223,16 @@ class AssertionTokenFactory
         $unverified = $this->createCredential($assertion, null, $projectId, $renew);
         $tokenDetail = $this->tokenFactory->verifyAssertion($request, $unverified);
 
-        return new AssertionStorageApiToken($tokenDetail, $this->createCredential(
-            $assertion,
-            $purpose === null ? null : $expiresIn,
-            $projectId,
-            $renew,
-        ));
+        return new AssertionStorageApiToken(
+            $tokenDetail,
+            $this->createCredential(
+                $assertion,
+                $purpose === null ? null : $expiresIn,
+                $projectId,
+                $renew,
+            ),
+            receivedAssertion: true,
+        );
     }
 
     /**
@@ -285,7 +291,7 @@ class AssertionTokenFactory
             true,
         );
         if (!$isPod || !$callerRefused) {
-            return $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e);
+            return $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e, forAssertion: true);
         }
         if ($e->status === Response::HTTP_UNAUTHORIZED && $e->stringCode === self::POD_TOKEN_EXPIRED_CODE) {
             return new ContextualAuthenticationException(

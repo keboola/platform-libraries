@@ -14,6 +14,7 @@ use Keboola\PermissionChecker\Check\Notification\CanModifySubscriptions;
 use Keboola\PermissionChecker\Check\Notification\CanViewSubscriptions;
 use Keboola\PermissionChecker\Check\OAuth\CanCreateAuthorization;
 use Keboola\PermissionChecker\Check\OAuth\CanModifyAuthorization;
+use Keboola\PermissionChecker\Check\OAuth\CanStoreAuthorization;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanResolveConfigVariables;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageApp;
@@ -94,6 +95,10 @@ class IdentityMatrixTest extends TestCase
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', 'a'],
         ],
+        CanStoreAuthorization::class => [
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+        ],
         CanViewSchedules::class => [
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
@@ -116,6 +121,7 @@ class IdentityMatrixTest extends TestCase
     private const WITHOUT_BRANCH = [
         CanViewSchedules::class,
         CanViewSubscriptions::class,
+        CanStoreAuthorization::class,
         CanManageApp::class,
         CanManageAppRepoCredentials::class,
         RefuseCustomRoleToken::class,
@@ -212,6 +218,7 @@ class IdentityMatrixTest extends TestCase
             CanManageApp::class => new CanManageApp(1, '123'),
             CanManageAppRepoCredentials::class => new CanManageAppRepoCredentials(1, '123'),
             CanViewSchedules::class => new CanViewSchedules(),
+            CanStoreAuthorization::class => new CanStoreAuthorization(self::COMPONENT, 'default'),
             CanViewSubscriptions::class => new CanViewSubscriptions(),
             RefuseCustomRoleToken::class => new RefuseCustomRoleToken(),
             CanResolveConfigVariables::class => new CanResolveConfigVariables(),

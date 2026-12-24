@@ -54,6 +54,9 @@ The features of the project say who decides:
   | `Scheduler\CanModifySchedules` | `Authz\ScheduleOperation` | `scheduler:schedule:create`, `update`, `delete` |
   | `Scheduler\CanViewSchedules` | nothing more | `scheduler:schedule:list` |
   | `Scheduler\CanMigrateSchedules` | nothing more | `scheduler:schedule:migrate` |
+  | `OAuth\CanCreateAuthorization` | component and branch | `oauth:credential:create` |
+  | `OAuth\CanStoreAuthorization` | component and branch | `oauth:credential:create` |
+  | `OAuth\CanModifyAuthorization` | component and branch | `oauth:credential:delete` |
   | `Notification\CanViewSubscriptions` | nothing more | `notification:subscription:list` |
   | `Notification\CanModifySubscriptions` | `Authz\SubscriptionOperation` and branch | `notification:subscription:create`, `delete` |
 

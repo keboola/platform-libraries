@@ -13,7 +13,7 @@ use Keboola\PermissionChecker\Authz\AuthzDecision;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Authz\VariableOperation;
 use Keboola\PermissionChecker\BranchType;
-use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
+use Keboola\PermissionChecker\Check\OAuth\CanStoreAuthorization;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
@@ -185,7 +185,7 @@ class PermissionCheckerAuthzTest extends TestCase
         $rule->expects(self::once())->method('checkPermissions')
             ->willThrowException(new PermissionDeniedException('Refused by the rule'));
 
-        $checker->checkPermissions($token, new CanViewSchedules());
+        $checker->checkPermissions($token, $this->createStub(PermissionCheckInterface::class));
 
         $this->expectExceptionMessage('Refused by the rule');
         $checker->checkPermissions($token, $rule);
@@ -285,7 +285,7 @@ class PermissionCheckerAuthzTest extends TestCase
 
         $checker->checkAllPermissions(
             $this->token(['authz-compatible']),
-            [new CanViewSchedules(), $this->updateVariable()],
+            [$this->createStub(PermissionCheckInterface::class), $this->updateVariable()],
         );
 
         self::assertCount(1, $this->calls);
@@ -540,6 +540,45 @@ class PermissionCheckerAuthzTest extends TestCase
         self::assertSame([], $this->records);
     }
 
+    public static function provideStagesDecidedByConnection(): Generator
+    {
+        yield 'compatible' => [['authz-compatible']];
+        yield 'fine-grained' => [['authz-fine-grained']];
+        yield 'legacy retired' => [['authz-legacy-retired']];
+    }
+
+    /**
+     * The rule of the check lets every identity, so only the answer can refuse.
+     *
+     * @param list<string> $features
+     * @dataProvider provideStagesDecidedByConnection
+     */
+    public function testCredentialStorageIsDecidedByConnectionPastTheLegacyStage(array $features): void
+    {
+        $asked = [];
+        $checker = new PermissionChecker($this->client(function (array $checks) use (&$asked): array {
+            /** @var list<AuthzCheck> $checks */
+            $asked[] = array_map(static fn(AuthzCheck $check) => $check->toArray(), $checks);
+
+            return array_map(static fn(AuthzCheck $check) => new AuthzDecision($check->action, false), $checks);
+        }));
+
+        try {
+            $checker->checkPermissions(
+                $this->token($features, 'readOnly'),
+                new CanStoreAuthorization('keboola.component', '456'),
+            );
+            self::fail('A refusal of Connection must be passed on.');
+        } catch (PermissionDeniedException $e) {
+            self::assertSame(PermissionDeniedException::REASON_DENIED_BY_AUTHORIZATION, $e->getReason());
+        }
+
+        self::assertSame(
+            [[['action' => 'oauth:credential:create', 'branchId' => 456, 'componentId' => 'keboola.component']]],
+            $asked,
+        );
+    }
+
     public static function provideUnaskedChecks(): Generator
     {
         foreach (['authz-compatible', 'authz-fine-grained', 'authz-legacy-retired'] as $feature) {
@@ -664,7 +703,7 @@ class PermissionCheckerAuthzTest extends TestCase
 
         $checker->checkAllPermissions(
             $this->token($features, 'admin'),
-            [new CanModifyVariable(BranchType::DEV), new CanViewSchedules()],
+            [new CanModifyVariable(BranchType::DEV), $this->createStub(PermissionCheckInterface::class)],
         );
 
         self::assertSame([], $this->records);

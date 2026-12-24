@@ -37,15 +37,6 @@ class CanManageAppRepoCredentialsTest extends TestCase
         ));
     }
 
-    public function testAsksConnectionOnlyWhenToldTo(): void
-    {
-        self::assertSame([], (new CanManageAppRepoCredentials(1, '123'))->getAuthzChecks());
-
-        $checks = (new CanManageAppRepoCredentials(1, '123', askConnection: true))->getAuthzChecks();
-        self::assertCount(1, $checks);
-        self::assertSame(['action' => 'sandboxes:app:credential:manage'], $checks[0]->toArray());
-    }
-
     public static function provideDeniedRoles(): iterable
     {
         yield 'no role' => [

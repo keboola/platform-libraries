@@ -55,7 +55,7 @@ The features of the project say who decides:
   | `JobQueue\CanRunJob` | `Authz\JobOperation` and branch | `queue:job:run`, `queue:job:cancel` |
   | `RunnerSyncApi\CanRunAction` | branch | `sync-actions:action:run` |
   | `SandboxesService\CanAccessApps` | one or more `Authz\AppAction` | the given `sandboxes:app:*` actions |
-  | `SandboxesService\CanManageAppRepoCredentials` | `askConnection` | `sandboxes:app:credential:manage` |
+  | `SandboxesService\CanManageAppRepoCredentialsByConnection` | app id and project | `sandboxes:app:credential:manage` |
 
 - `SandboxesService\CanAccessApps` has no rule: where the rules decide, it lets everybody through.
 - `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every

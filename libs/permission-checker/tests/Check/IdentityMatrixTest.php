@@ -20,6 +20,7 @@ use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
 use Keboola\PermissionChecker\Check\SandboxesService\CanAccessApps;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageApp;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageAppRepoCredentials;
+use Keboola\PermissionChecker\Check\SandboxesService\CanManageAppRepoCredentialsByConnection;
 use Keboola\PermissionChecker\Check\Scheduler\CanMigrateSchedules;
 use Keboola\PermissionChecker\Check\Scheduler\CanModifySchedules;
 use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
@@ -112,6 +113,10 @@ class IdentityMatrixTest extends TestCase
             ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
             ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
         ],
+        CanManageAppRepoCredentialsByConnection::class => [
+            ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
+            ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
+        ],
         RefuseCustomRoleToken::class => [
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', '-'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', '-'],
@@ -124,6 +129,7 @@ class IdentityMatrixTest extends TestCase
         CanAccessApps::class,
         CanManageApp::class,
         CanManageAppRepoCredentials::class,
+        CanManageAppRepoCredentialsByConnection::class,
         RefuseCustomRoleToken::class,
         HasQueueFeature::class,
     ];
@@ -218,6 +224,7 @@ class IdentityMatrixTest extends TestCase
             CanAccessApps::class => new CanAccessApps(AppAction::DELETE),
             CanManageApp::class => new CanManageApp(1, '123'),
             CanManageAppRepoCredentials::class => new CanManageAppRepoCredentials(1, '123'),
+            CanManageAppRepoCredentialsByConnection::class => new CanManageAppRepoCredentialsByConnection(1, '123'),
             CanViewSchedules::class => new CanViewSchedules(),
             RefuseCustomRoleToken::class => new RefuseCustomRoleToken(),
             CanResolveConfigVariables::class => new CanResolveConfigVariables(),

@@ -4,29 +4,17 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker\Check\SandboxesService;
 
-use Keboola\PermissionChecker\Authz\AppAction;
-use Keboola\PermissionChecker\Authz\AuthzCheck;
-use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
+use Keboola\PermissionChecker\PermissionCheckInterface;
 use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
 
-class CanManageAppRepoCredentials implements ServiceActionCheckInterface
+class CanManageAppRepoCredentials implements PermissionCheckInterface
 {
-    /**
-     * @param bool $askConnection lets Connection answer. The answer replaces the whole rule, the project of the app
-     *     included, so the caller has to compare the project itself.
-     */
     public function __construct(
         private readonly int $appId,
         private readonly string $appProjectId,
-        private readonly bool $askConnection = false,
     ) {
-    }
-
-    public function getAuthzChecks(): array
-    {
-        return $this->askConnection ? [new AuthzCheck(AppAction::CREDENTIAL_MANAGE->value)] : [];
     }
 
     public function checkPermissions(StorageApiToken $token): void

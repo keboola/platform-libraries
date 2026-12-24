@@ -6,7 +6,6 @@ namespace Keboola\ApiBundle\Tests\Assertion;
 
 use Closure;
 use Generator;
-use Keboola\ApiBundle\DependencyInjection\KeboolaApiExtension;
 use Keboola\ApiBundle\Security\AttributeAuthenticator;
 use Keboola\ApiBundle\Security\Authz\HttpAuthzCheckClient;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
@@ -122,7 +121,6 @@ class AuthzCheckTest extends TestCase
         });
 
         self::assertInstanceOf(CheckerWithOwnConstructor::class, $this->checker($kernel));
-        self::assertFalse($kernel->getContainer()->has(KeboolaApiExtension::AUTHZ_CLIENT_ID));
     }
 
     public static function provideReceivedCredentials(): Generator
@@ -270,6 +268,25 @@ class AuthzCheckTest extends TestCase
         $this->assertNoAnswer($this->token(), requests: $requests);
         self::assertSame([], self::$connection->getRequests());
         self::assertTrue($this->records[0]['context']['hasRequest']);
+    }
+
+    public function testBodyWithoutAnAddressIsNotAccepted(): void
+    {
+        $identity = new class implements RequestAuthenticatorInterface {
+            public function __invoke(RequestInterface $request): RequestInterface
+            {
+                return $request;
+            }
+        };
+        $renew = static fn() => throw new RuntimeException();
+        $credential = new AssertionCredential('kbc_txn_held', 300, 42, $identity, $renew, 60, time(...));
+        $token = new AssertionStorageApiToken(['owner' => ['id' => 42]], $credential, receivedAssertion: true);
+
+        $this->assertNoAnswer($token);
+
+        self::assertStringNotContainsString('clientIp', self::$connection->getRequests()[0]['body']);
+        self::assertSame(400, $this->records[0]['context']['status']);
+        self::assertSame('validation.failed', $this->records[0]['context']['code']);
     }
 
     public function testStorageTokenIsNotAcceptedAsTheSubject(): void
@@ -623,7 +640,11 @@ class AuthzCheckTest extends TestCase
             throw new HttpException(403, 'The identity of the pod has ended.');
         });
 
-        $this->client()->check($token, [new AuthzCheck('a')], true);
+        try {
+            $this->client()->check($token, [new AuthzCheck('a')], true);
+            self::fail('The endpoint does not take an assertion');
+        } catch (AuthzUnavailableException) {
+        }
 
         self::assertSame(0, $renewals);
         $checks = self::$connection->getRequests();

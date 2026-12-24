@@ -291,7 +291,7 @@ class AssertionTokenFactory
             true,
         );
         if (!$isPod || !$callerRefused) {
-            return $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e);
+            return $this->tokenFactory->mapExchangeError($e->status, $e->stringCode, $e, forAssertion: true);
         }
         if ($e->status === Response::HTTP_UNAUTHORIZED && $e->stringCode === self::POD_TOKEN_EXPIRED_CODE) {
             return new ContextualAuthenticationException(

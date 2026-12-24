@@ -13,7 +13,6 @@ use Keboola\PermissionChecker\Authz\AuthzDecision;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Authz\VariableOperation;
 use Keboola\PermissionChecker\BranchType;
-use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
 use Keboola\PermissionChecker\Check\Vault\CanModifyVariable;
 use Keboola\PermissionChecker\Exception\AuthzComparisonSkippedException;
 use Keboola\PermissionChecker\Exception\AuthzSubjectInvalidException;
@@ -182,7 +181,7 @@ class PermissionCheckerAuthzTest extends TestCase
         $checker = new PermissionChecker($this->client(static fn() => self::fail('Connection was asked')));
         $token = $this->token(['authz-compatible']);
 
-        $checker->checkPermissions($token, new CanViewSchedules());
+        $checker->checkPermissions($token, $this->createStub(PermissionCheckInterface::class));
 
         $this->expectException(PermissionDeniedException::class);
         $this->expectExceptionMessage('Role "none" is not allowed to modify variable');
@@ -283,7 +282,7 @@ class PermissionCheckerAuthzTest extends TestCase
 
         $checker->checkAllPermissions(
             $this->token(['authz-compatible']),
-            [new CanViewSchedules(), $this->updateVariable()],
+            [$this->createStub(PermissionCheckInterface::class), $this->updateVariable()],
         );
 
         self::assertCount(1, $this->calls);
@@ -546,7 +545,7 @@ class PermissionCheckerAuthzTest extends TestCase
         $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEV));
         $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEFAULT));
         // a check which Connection cannot answer at all is not a missed one
-        $checker->checkPermissions($token, new CanViewSchedules());
+        $checker->checkPermissions($token, $this->createStub(PermissionCheckInterface::class));
 
         self::assertSame([[
             'message' => 'Permission rule decides where Connection should',
@@ -570,7 +569,7 @@ class PermissionCheckerAuthzTest extends TestCase
 
         $checker->checkAllPermissions(
             $this->token($features, 'admin'),
-            [new CanModifyVariable(BranchType::DEV), new CanViewSchedules()],
+            [new CanModifyVariable(BranchType::DEV), $this->createStub(PermissionCheckInterface::class)],
         );
 
         self::assertSame([], $this->records);

@@ -9,6 +9,7 @@ use Keboola\PermissionChecker\Authz\ScheduleOperation;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\Check\Scheduler\CanMigrateSchedules;
 use Keboola\PermissionChecker\Check\Scheduler\CanModifySchedules;
+use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
 use PHPUnit\Framework\TestCase;
 
 class ScheduleAuthzTest extends TestCase
@@ -18,6 +19,7 @@ class ScheduleAuthzTest extends TestCase
         yield 'create' => [new CanModifySchedules(null, ScheduleOperation::CREATE), 'scheduler:schedule:create'];
         yield 'update' => [new CanModifySchedules(null, ScheduleOperation::UPDATE), 'scheduler:schedule:update'];
         yield 'delete' => [new CanModifySchedules(null, ScheduleOperation::DELETE), 'scheduler:schedule:delete'];
+        yield 'list' => [new CanViewSchedules(), 'scheduler:schedule:list'];
         yield 'migrate' => [new CanMigrateSchedules(null), 'scheduler:schedule:migrate'];
     }
 

@@ -4,19 +4,33 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker\Check\RunnerSyncApi;
 
+use Keboola\PermissionChecker\Authz\AuthzCheck;
+use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\Feature;
-use Keboola\PermissionChecker\PermissionCheckInterface;
 use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
 
-class CanRunAction implements PermissionCheckInterface
+class CanRunAction implements ServiceActionCheckInterface
 {
+    /**
+     * @param int|string|null $branchId the branch of the action, as {@see AuthzCheck} takes it; lets Connection answer
+     */
     public function __construct(
         private readonly BranchType $branchType,
         private readonly string $componentId,
+        private readonly int|string|null $branchId = null,
     ) {
+    }
+
+    public function getAuthzChecks(): array
+    {
+        if ($this->branchId === null) {
+            return [];
+        }
+
+        return [new AuthzCheck('sync-actions:action:run', $this->branchId, $this->componentId)];
     }
 
     public function checkPermissions(StorageApiToken $token): void

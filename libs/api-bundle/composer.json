@@ -8,7 +8,7 @@
             "url": "../../libs/*",
             "options": {
                 "versions": {
-                    "keboola/permission-checker": "3.5.0",
+                    "keboola/permission-checker": "3.9.0",
                     "keboola/php-api-client-base": "1.3.0",
                     "keboola/service-client": "1.7.0"
                 }
@@ -22,7 +22,7 @@
         "keboola/common-exceptions": "^1.1",
         "keboola/kbc-manage-api-php-client": "^v10.2",
         "keboola/php-api-client-base": "^1.3",
-        "keboola/permission-checker": "^2.0|^3.0",
+        "keboola/permission-checker": "^3.9",
         "keboola/retry": "^0.5.1",
         "keboola/service-client": "^1.0",
         "keboola/storage-api-php-client-branch-wrapper": "^7.3",

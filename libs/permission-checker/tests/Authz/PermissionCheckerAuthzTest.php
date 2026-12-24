@@ -37,7 +37,7 @@ class PermissionCheckerAuthzTest extends TestCase
     /** @var list<array{message: string, context: array<mixed>}> */
     private array $records = [];
 
-    /** @var list<array{checks: list<array<string, int|string>>, compareOnly: bool}> */
+    /** @var list<array{checks: list<array<string, int|string|bool>>, compareOnly: bool}> */
     private array $calls = [];
 
     public static function provideEnforcedFeatures(): Generator

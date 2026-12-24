@@ -46,7 +46,14 @@ The features of the project say who decides:
 - When the answer should decide and a check which Connection can answer was not given what the question needs, its
   rule decides and the checker logs it, once for each check class.
 - Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
-  about, at present `Vault\CanModifyVariable` with its operation and branch. Every other check keeps its rule.
+  about. Every other check keeps its rule. At present:
+
+  | Check | Given | Action |
+  |---|---|---|
+  | `Vault\CanModifyVariable` | operation and branch | `vault:variable:create`, `update`, `delete` |
+  | `Scheduler\CanModifySchedules` | `Authz\ScheduleOperation` | `scheduler:schedule:create`, `update`, `delete` |
+  | `Scheduler\CanMigrateSchedules` | nothing more | `scheduler:schedule:migrate` |
+
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.
 - Without a client, as in `new PermissionChecker()`, the rule of the check decides in every project.
 

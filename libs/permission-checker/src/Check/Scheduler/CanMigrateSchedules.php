@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker\Check\Scheduler;
 
+use Keboola\PermissionChecker\Authz\AuthzCheck;
+use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\Feature;
-use Keboola\PermissionChecker\PermissionCheckInterface;
 use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
 
@@ -16,11 +17,16 @@ use Keboola\PermissionChecker\StorageApiToken;
  * {@see CanModifySchedules} it is also allowed for role-less tokens, which is what automated migrations run with.
  * An identity of custom roles only has no role either and is refused.
  */
-class CanMigrateSchedules implements PermissionCheckInterface
+class CanMigrateSchedules implements ServiceActionCheckInterface
 {
     public function __construct(
         private readonly ?BranchType $branchType,
     ) {
+    }
+
+    public function getAuthzChecks(): array
+    {
+        return [new AuthzCheck('scheduler:schedule:migrate')];
     }
 
     public function checkPermissions(StorageApiToken $token): void

@@ -24,6 +24,9 @@ final class FakeConnection
         'verifyStatus' => 200,
         'retryAfter' => null,
         'redirectTo' => '',
+        'authzStatus' => 200,
+        'authzAnswer' => null,
+        'authzDelayMs' => null,
     ];
 
     public readonly string $url;

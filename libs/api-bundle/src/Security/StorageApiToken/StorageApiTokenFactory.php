@@ -9,6 +9,7 @@ use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Exception\ContextualAuthenticationException;
 use Keboola\ApiBundle\Exception\StorageMaintenanceAuthenticationException;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HiddenSecret;
 use Keboola\ApiBundle\Security\StorageApiToken\Assertion\RefusedAuthentication;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ManageApi\Client as ManageApiClient;
@@ -276,7 +277,7 @@ class StorageApiTokenFactory
      * Runs one token-verification call through the 503 retry proxy and maps Storage errors to
      * authentication exceptions, shared by {@see self::createFromValue()} and
      * {@see self::verifyPassOnBearer()}. 401/403 get fixed messages (the same texts as the exchange
-     * path in {@see self::mapResolverError()}) so no upstream verify text is echoed to the client;
+     * path in {@see self::mapExchangeError()}) so no upstream verify text is echoed to the client;
      * other 4xx keep Storage's message. A pod identity is refused, see {@see self::refusePod()}.
      *
      * @param callable(): mixed $verifyCall
@@ -301,7 +302,7 @@ class StorageApiTokenFactory
             if ($e->getCode() === Response::HTTP_FORBIDDEN
                 && $e->getStringCode() === self::ROLE_TOKEN_SCOPE_REQUIRED_CODE
             ) {
-                // Same refusal as on the exchange path ({@see self::mapResolverError()}): the identity
+                // Same refusal as on the exchange path ({@see self::mapExchangeError()}): the identity
                 // acts through custom roles only and the service does not hold the scope for the role's
                 // Storage token. Forwarded with a fixed message and a stable errorCode - Storage's raw
                 // response body is never echoed.
@@ -468,7 +469,14 @@ class StorageApiTokenFactory
         }
 
         // The exchange resolves the programmatic token to a legacy Storage token.
-        return new StorageApiToken($tokenDetail, $storageToken, AuthType::STORAGE_TOKEN);
+        assert($subjectToken !== '');
+
+        return new StorageApiToken(
+            $tokenDetail,
+            $storageToken,
+            AuthType::STORAGE_TOKEN,
+            receivedCredential: new HiddenSecret($subjectToken),
+        );
     }
 
     public function extractProjectId(Request $request): int
@@ -493,14 +501,18 @@ class StorageApiTokenFactory
     /**
      * Turns a refused token or assertion exchange into the response for the client. The messages are
      * fixed, so the Connection response body is never echoed.
+     *
+     * @param bool $forAssertion whether an assertion was asked for: only that exchange names a missing project and
+     *     passes a 503 on, every other failure which is not the caller's is a 502
      */
     public function mapExchangeError(
         int $status,
         ?string $stringCode,
         Throwable $e,
+        bool $forAssertion = false,
     ): CustomUserMessageAuthenticationException {
         return match ($status) {
-            Response::HTTP_BAD_REQUEST => $stringCode === self::PROJECT_REQUIRED_CODE
+            Response::HTTP_BAD_REQUEST => $forAssertion && $stringCode === self::PROJECT_REQUIRED_CODE
                 ? new ContextualAuthenticationException(
                     'The credential is not bound to one project: send the "X-KBC-ProjectId" header.',
                     Response::HTTP_BAD_REQUEST,
@@ -536,7 +548,7 @@ class StorageApiTokenFactory
             default => new CustomUserMessageAuthenticationException(
                 'Token exchange is temporarily unavailable.',
                 [],
-                $status === Response::HTTP_SERVICE_UNAVAILABLE
+                $forAssertion && $status === Response::HTTP_SERVICE_UNAVAILABLE
                     ? Response::HTTP_SERVICE_UNAVAILABLE
                     : Response::HTTP_BAD_GATEWAY,
                 $e,

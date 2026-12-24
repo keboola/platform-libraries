@@ -21,7 +21,6 @@ use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ApiClientBase\Auth\KeboolaServiceAccountAuthenticator;
 use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\PermissionChecker\Authz\AuthzClientInterface;
-use Keboola\PermissionChecker\PermissionChecker;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\ServiceClient\ServiceDnsType;
 use Keboola\StorageApiBranch\ClientWrapper;
@@ -46,7 +45,7 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
  *     assertion_renew_before_expiry: int,
  *     assertion_exchange_timeout: int,
  *     assertion_exchange_deadline: int,
- *     authz_check_enabled: bool|string,
+ *     authz_check_enabled: bool|int|string|null,
  *     authz_check_timeout: float|string,
  *     authz_check_compare_timeout: float|string,
  *     storage_client_options?: array<string, mixed>,
@@ -306,11 +305,12 @@ class KeboolaApiExtension extends Extension
     private function setupAuthzCheck(ContainerBuilder $container, array $config, Definition $connectionUrl): void
     {
         $enabled = $config['authz_check_enabled'];
-        if ($enabled === false) {
-            return;
-        }
         if (is_string($enabled)) {
             $enabled = $this->readSwitch($container, $enabled);
+        }
+        // A string is an environment variable, read when the checker is built. Anything else is known now.
+        if (!is_string($enabled) && !AuthzClientFactory::isEnabled($enabled)) {
+            return;
         }
 
         $container->register(HttpAuthzCheckClient::class)

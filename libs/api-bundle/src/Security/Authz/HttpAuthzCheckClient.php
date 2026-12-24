@@ -78,6 +78,7 @@ final class HttpAuthzCheckClient implements AuthzClientInterface
         ) {
             $this->logger->warning('Authorization cannot be checked for this request.', [
                 'hasCredential' => $subject !== null,
+                'hasRequest' => $request !== null,
                 'hasClientIp' => $clientIp !== null,
                 'projectId' => $projectId,
             ]);
@@ -223,8 +224,22 @@ final class HttpAuthzCheckClient implements AuthzClientInterface
             if (!is_string($action) || ($decision !== 'allow' && $decision !== 'deny')) {
                 $this->unusableAnswer();
             }
+            // What the answer names is compared with the question by the PermissionChecker.
+            $branchId = $result['branchId'] ?? null;
+            $componentId = $result['componentId'] ?? null;
+            if (($branchId !== null && !is_int($branchId) && !is_string($branchId))
+                || ($componentId !== null && !is_string($componentId))
+            ) {
+                $this->unusableAnswer();
+            }
             $deniedBy = $result['deniedBy'] ?? null;
-            $decisions[] = new AuthzDecision($action, $decision === 'allow', is_string($deniedBy) ? $deniedBy : null);
+            $decisions[] = new AuthzDecision(
+                $action,
+                $decision === 'allow',
+                is_string($deniedBy) ? $deniedBy : null,
+                $branchId,
+                $componentId,
+            );
         }
 
         return $decisions;

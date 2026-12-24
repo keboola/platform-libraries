@@ -12,6 +12,7 @@ use Keboola\PermissionChecker\Authz\JobOperation;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\JobQueue\CanRunJob;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
+use Keboola\PermissionChecker\Exception\AuthzUnavailableException;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\PermissionChecker;
 use Keboola\PermissionChecker\PermissionCheckInterface;
@@ -106,17 +107,21 @@ class JobAndActionAuthzTest extends TestCase
         self::assertCount(1, $this->calls);
     }
 
-    public function testChecksWithoutTheirBranchKeepTheirRules(): void
+    public function testChecksWithoutTheirBranchAreRefusedWhereTheAnswerDecides(): void
     {
         $run = new CanRunJob(BranchType::DEV, 'keboola.component');
         $action = new CanRunAction(BranchType::DEV, 'keboola.component');
         self::assertSame([], $run->getAuthzChecks());
         self::assertSame([], $action->getAuthzChecks());
 
-        $this->checker(false)->checkAllPermissions(
-            $this->token(['queuev2', 'authz-compatible'], 'admin'),
-            [$run, $action],
-        );
+        $token = $this->token(['queuev2', 'authz-compatible'], 'admin');
+        foreach ([$run, $action] as $check) {
+            try {
+                $this->checker(true)->checkPermissions($token, $check);
+                self::fail('There is no answer');
+            } catch (AuthzUnavailableException) {
+            }
+        }
         self::assertSame([], $this->calls);
     }
 

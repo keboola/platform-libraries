@@ -181,12 +181,14 @@ class PermissionCheckerAuthzTest extends TestCase
     {
         $checker = new PermissionChecker($this->client(static fn() => self::fail('Connection was asked')));
         $token = $this->token(['authz-compatible']);
+        $rule = $this->createMock(PermissionCheckInterface::class);
+        $rule->expects(self::once())->method('checkPermissions')
+            ->willThrowException(new PermissionDeniedException('Refused by the rule'));
 
         $checker->checkPermissions($token, new CanViewSchedules());
 
-        $this->expectException(PermissionDeniedException::class);
-        $this->expectExceptionMessage('Role "none" is not allowed to modify variable');
-        $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEV));
+        $this->expectExceptionMessage('Refused by the rule');
+        $checker->checkPermissions($token, $rule);
     }
 
     public function testRuleOfAnotherCheckAppliesNextToTheAnswer(): void
@@ -538,20 +540,112 @@ class PermissionCheckerAuthzTest extends TestCase
         self::assertSame([], $this->records);
     }
 
-    public function testRuleDecidingInsteadOfConnectionIsRecordedOncePerCheck(): void
+    public static function provideUnaskedChecks(): Generator
+    {
+        foreach (['authz-compatible', 'authz-fine-grained', 'authz-legacy-retired'] as $feature) {
+            yield $feature => [$feature];
+        }
+    }
+
+    /**
+     * @dataProvider provideUnaskedChecks
+     */
+    public function testCheckWithoutItsQuestionIsRefusedWhereTheAnswerDecides(string $feature): void
     {
         $checker = new PermissionChecker($this->client($this->answer(true)), $this->logger());
-        $token = $this->token(['authz-legacy-retired'], 'admin');
+        // the rule of each of these checks allows an admin
+        $token = $this->token([$feature], 'admin');
 
-        $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEV));
-        $checker->checkPermissions($token, new CanModifyVariable(BranchType::DEFAULT));
-        // a check which Connection cannot answer at all is not a missed one
-        $checker->checkPermissions($token, new CanViewSchedules());
+        foreach ([1, 2] as $ignored) {
+            try {
+                $checker->checkAllPermissions(
+                    $token,
+                    [$this->updateVariable(), new CanModifyVariable(BranchType::DEV)],
+                );
+                self::fail('There is no answer');
+            } catch (AuthzUnavailableException $e) {
+                self::assertSame(503, $e->getCode());
+            }
+        }
 
-        self::assertSame([[
-            'message' => 'Permission rule decides where Connection should',
+        self::assertSame([], $this->calls);
+        $record = [
+            'message' => 'Permission check cannot be asked of Connection',
             'context' => ['projectId' => '123', 'check' => CanModifyVariable::class],
-        ]], $this->records);
+        ];
+        self::assertSame([$record, $record], $this->records);
+    }
+
+    public function testRefusalOfAnUnaskedCheckSurvivesAThrowingLogger(): void
+    {
+        $checker = new PermissionChecker($this->client($this->answer(true)), $this->throwingLogger());
+
+        $this->expectException(AuthzUnavailableException::class);
+        $checker->checkPermissions($this->token(['authz-compatible'], 'admin'), new CanModifyVariable(BranchType::DEV));
+    }
+
+    public static function provideAnswersAboutTheQuestion(): Generator
+    {
+        yield 'names nothing' => [456, 'keboola.component', null, null];
+        yield 'the same branch and component' => [456, 'keboola.component', 456, 'keboola.component'];
+        yield 'the same branch as digits' => [456, null, '456', null];
+        yield 'the default branch' => ['default', null, 'default', null];
+        yield 'the default branch by its id' => ['default', null, 123, null];
+        yield 'the default branch by its id as digits' => ['default', null, '123', null];
+        yield 'the id of what turns out to be the default branch' => [456, null, 'default', null];
+    }
+
+    /**
+     * @dataProvider provideAnswersAboutTheQuestion
+     */
+    public function testAnswerWhichNamesWhatWasAskedIsTaken(
+        int|string $askedBranch,
+        ?string $askedComponent,
+        int|string|null $branch,
+        ?string $component,
+    ): void {
+        $checker = new PermissionChecker($this->client(
+            static fn() => [new AuthzDecision('first', true, null, $branch, $component)],
+        ));
+
+        $checker->checkPermissions(
+            $this->token(['authz-compatible'], 'admin'),
+            $this->oneQuestion(new AuthzCheck('first', $askedBranch, $askedComponent)),
+        );
+
+        self::assertCount(1, $this->calls);
+    }
+
+    public static function provideAnswersAboutSomethingElse(): Generator
+    {
+        yield 'another branch' => [456, null, 457, null];
+        yield 'another branch as digits' => [456, null, '457', null];
+        yield 'no branch was asked' => [null, null, 456, null];
+        yield 'no branch was asked, the default one answered' => [null, null, 'default', null];
+        yield 'no branch at all' => [456, null, 'main', null];
+        yield 'no branch at all for the default one' => ['default', null, 'main', null];
+        yield 'another component' => [456, 'keboola.component', null, 'keboola.other'];
+        yield 'no component was asked' => [456, null, null, 'keboola.component'];
+    }
+
+    /**
+     * @dataProvider provideAnswersAboutSomethingElse
+     */
+    public function testAnswerAboutSomethingElseIsNoAnswer(
+        int|string|null $askedBranch,
+        ?string $askedComponent,
+        int|string|null $branch,
+        ?string $component,
+    ): void {
+        $checker = new PermissionChecker($this->client(
+            static fn() => [new AuthzDecision('first', true, null, $branch, $component)],
+        ));
+
+        $this->expectException(AuthzUnavailableException::class);
+        $checker->checkPermissions(
+            $this->token(['authz-compatible'], 'admin'),
+            $this->oneQuestion(new AuthzCheck('first', $askedBranch, $askedComponent)),
+        );
     }
 
     public static function provideStagesDecidedByTheRule(): Generator
@@ -614,6 +708,24 @@ class PermissionCheckerAuthzTest extends TestCase
             public function log($level, string|Stringable $message, array $context = []): void
             {
                 throw new RuntimeException('The log cannot be written');
+            }
+        };
+    }
+
+    private function oneQuestion(AuthzCheck $check): ServiceActionCheckInterface
+    {
+        return new class ($check) implements ServiceActionCheckInterface {
+            public function __construct(private readonly AuthzCheck $check)
+            {
+            }
+
+            public function getAuthzChecks(): array
+            {
+                return [$this->check];
+            }
+
+            public function checkPermissions(StorageApiToken $token): void
+            {
             }
         };
     }

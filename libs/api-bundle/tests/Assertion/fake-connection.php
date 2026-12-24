@@ -106,6 +106,24 @@ switch ($path) {
             usleep($scenario['authzDelayMs'] * 1000);
         }
         $asked = json_decode($body, true);
+        // Unless the scenario says what to answer, what the endpoint refuses is refused here too.
+        if ($scenario['authzAnswer'] === null && $scenario['authzStatus'] === 200) {
+            if (!is_array($asked) || !is_string($asked['clientIp'] ?? null)) {
+                $respond(400, [
+                    'error' => 'secret upstream text',
+                    'code' => 'validation.failed',
+                    'errors' => [['key' => 'clientIp']],
+                ]);
+                return;
+            }
+            $subjectToken = $headers['x-subject-token'] ?? '';
+            assert(is_string($subjectToken));
+            // only a personal access token or a session token can be asked about
+            if (preg_match('/^Bearer kbc_(pat|at)_/', $subjectToken) !== 1) {
+                $respond(400, ['error' => 'secret upstream text', 'code' => 'authz.subjectNotSupported']);
+                return;
+            }
+        }
         $results = [];
         foreach (is_array($asked) && is_array($asked['checks']) ? $asked['checks'] : [] as $check) {
             assert(is_array($check));

@@ -44,14 +44,25 @@ The features of the project say who decides:
 - In `authz-shadow` nothing of the comparison reaches the caller: an error of building the question or of the call is
   only logged, with no message of the error, and a logger which throws is ignored. A client which skips a comparison
   on purpose throws `AuthzComparisonSkippedException`, which is not logged again.
-- When the answer should decide and a check which Connection can answer was not given what the question needs, its
-  rule decides and the checker logs it, once for each check class.
-- Only a check which implements `Authz\ServiceActionCheckInterface` and was given what the question needs is asked
-  about. Every other check keeps its rule. At present:
+- When the answer should decide and a check which Connection can answer was not given what the question needs, the
+  check throws `AuthzUnavailableException` (503) and the checker logs its class, on every call. A case Connection
+  cannot decide takes a check class which does not implement `Authz\ServiceActionCheckInterface`.
+- An answer need not name the branch and the component of a check. One which names another than was asked is no
+  answer.
+- Only a check which implements `Authz\ServiceActionCheckInterface` is asked about. Every other check keeps its
+  rule. At present:
 
   | Check | Given | Action |
   |---|---|---|
   | `Vault\CanModifyVariable` | operation and branch | `vault:variable:create`, `update`, `delete` |
+  | `Scheduler\CanModifySchedules` | `Authz\ScheduleOperation` | `scheduler:schedule:create`, `update`, `delete` |
+  | `Scheduler\CanViewSchedules` | nothing more | `scheduler:schedule:list` |
+  | `Scheduler\CanMigrateSchedules` | nothing more | `scheduler:schedule:migrate` |
+  | `OAuth\CanCreateAuthorization` | component and branch | `oauth:credential:create` |
+  | `OAuth\CanStoreAuthorization` | component and branch | `oauth:credential:create` |
+  | `OAuth\CanModifyAuthorization` | component and branch | `oauth:credential:delete` |
+  | `Notification\CanViewSubscriptions` | nothing more | `notification:subscription:list` |
+  | `Notification\CanModifySubscriptions` | `Authz\SubscriptionOperation` and branch | `notification:subscription:create`, `delete` |
   | `JobQueue\CanRunJob` | `Authz\JobOperation` and branch | `queue:job:run`, `queue:job:cancel` |
   | `RunnerSyncApi\CanRunAction` | branch | `sync-actions:action:run` |
   | `EditorService\CanModifySessions` | branch id | `editor:session:manage` |

@@ -105,15 +105,39 @@ class AuthzCheckTest extends TestCase
         }
     }
 
+    public static function provideSwitchesLeftOff(): Generator
+    {
+        foreach ([false, 'false', '0', 'off', 'no', '', 0, null] as $value) {
+            yield var_export($value, true) => [$value];
+        }
+    }
+
+    #[DataProvider('provideSwitchesLeftOff')]
+    public function testSwitchOffInTheConfigurationRegistersNothing(bool|int|string|null $value): void
+    {
+        // a checker which cannot take the client stops the build of a service with the switch on
+        $kernel = $this->kernel($value, services: static function (ContainerBuilder $container): void {
+            $container->register(PermissionChecker::class, CheckerWithOwnConstructor::class);
+        });
+
+        self::assertInstanceOf(CheckerWithOwnConstructor::class, $this->checker($kernel));
+    }
+
     public static function provideReceivedCredentials(): Generator
     {
-        yield 'a PAT passed on' => [PassOnController::class, ['Authorization' => 'Bearer ' . self::PAT], self::PAT];
+        yield 'a PAT passed on' => [
+            PassOnController::class,
+            ['Authorization' => 'Bearer ' . self::PAT],
+            self::PAT,
+            true,
+        ];
         yield 'a PAT exchanged for a Storage token' => [
             StorageController::class,
             ['Authorization' => 'Bearer ' . self::PAT],
             self::PAT,
+            true,
         ];
-        yield 'a Storage token' => [StorageController::class, ['X-StorageApi-Token' => '1-abc'], '1-abc'];
+        yield 'a Storage token' => [StorageController::class, ['X-StorageApi-Token' => '1-abc'], '1-abc', false];
     }
 
     /**
@@ -125,12 +149,19 @@ class AuthzCheckTest extends TestCase
         string $controller,
         array $headers,
         string $sent,
+        bool $answered,
     ): void {
         self::$connection->setScenario(['detail' => $this->enforcedProject()]);
         $kernel = $this->kernel(true);
         $token = $this->authenticate($kernel, $controller, $headers);
 
-        $this->checker($kernel)->checkPermissions($token, $this->updateVariable());
+        try {
+            $this->checker($kernel)->checkPermissions($token, $this->updateVariable());
+            self::assertTrue($answered);
+        } catch (AuthzUnavailableException $e) {
+            self::assertFalse($answered);
+            self::assertSame(503, $e->getCode());
+        }
 
         $checks = array_values(array_filter(
             self::$connection->getRequests(),
@@ -226,6 +257,7 @@ class AuthzCheckTest extends TestCase
     {
         $this->assertNoAnswer($this->token(), requests: new RequestStack());
         self::assertSame([], self::$connection->getRequests());
+        self::assertFalse($this->records[0]['context']['hasRequest']);
     }
 
     public function testRequestWithoutAnAddressGetsNoAnswer(): void
@@ -235,6 +267,34 @@ class AuthzCheckTest extends TestCase
 
         $this->assertNoAnswer($this->token(), requests: $requests);
         self::assertSame([], self::$connection->getRequests());
+        self::assertTrue($this->records[0]['context']['hasRequest']);
+    }
+
+    public function testBodyWithoutAnAddressIsNotAccepted(): void
+    {
+        $identity = new class implements RequestAuthenticatorInterface {
+            public function __invoke(RequestInterface $request): RequestInterface
+            {
+                return $request;
+            }
+        };
+        $renew = static fn() => throw new RuntimeException();
+        $credential = new AssertionCredential('kbc_txn_held', 300, 42, $identity, $renew, 60, time(...));
+        $token = new AssertionStorageApiToken(['owner' => ['id' => 42]], $credential, receivedAssertion: true);
+
+        $this->assertNoAnswer($token);
+
+        self::assertStringNotContainsString('clientIp', self::$connection->getRequests()[0]['body']);
+        self::assertSame(400, $this->records[0]['context']['status']);
+        self::assertSame('validation.failed', $this->records[0]['context']['code']);
+    }
+
+    public function testStorageTokenIsNotAcceptedAsTheSubject(): void
+    {
+        $this->assertNoAnswer($this->token());
+
+        self::assertSame(400, $this->records[0]['context']['status']);
+        self::assertSame('authz.subjectNotSupported', $this->records[0]['context']['code']);
     }
 
     public function testTokenOfAnotherKindGetsNoAnswer(): void
@@ -247,14 +307,17 @@ class AuthzCheckTest extends TestCase
     {
         self::$connection->setScenario(['authzAnswer' => ['catalogRevision' => 3, 'enforced' => true, 'results' => [
             ['action' => 'a', 'decision' => 'deny', 'deniedBy' => 'somethingNew'],
-            ['action' => 'b', 'decision' => 'allow'],
+            ['action' => 'b', 'decision' => 'allow', 'branchId' => 456, 'componentId' => 'keboola.component'],
         ]]]);
 
         $decisions = $this->client()->check($this->token(), [new AuthzCheck('a'), new AuthzCheck('b')], false);
 
         self::assertSame(
-            [['a', false, 'somethingNew'], ['b', true, null]],
-            array_map(static fn($d) => [$d->action, $d->allowed, $d->deniedBy], $decisions),
+            [['a', false, 'somethingNew', null, null], ['b', true, null, 456, 'keboola.component']],
+            array_map(
+                static fn($d) => [$d->action, $d->allowed, $d->deniedBy, $d->branchId, $d->componentId],
+                $decisions,
+            ),
         );
     }
 
@@ -277,6 +340,11 @@ class AuthzCheckTest extends TestCase
         yield 'results not a list' => [200, ['enforced' => true, 'results' => ['x' => $result]]];
         yield 'unknown decision' => [200, ['enforced' => true, 'results' => [['action' => 'a', 'decision' => 'yes']]]];
         yield 'no action' => [200, ['enforced' => true, 'results' => [['decision' => 'allow']]]];
+        yield 'a branch of another type' => [200, ['enforced' => true, 'results' => [$result + ['branchId' => []]]]];
+        yield 'a component of another type' => [
+            200,
+            ['enforced' => true, 'results' => [$result + ['componentId' => 1]]],
+        ];
         yield 'unknown action' => [400, ['code' => 'authz.unknownAction']];
         yield 'another 401' => [401, ['code' => 'something.else']];
         yield 'caller not allowed' => [403, ['code' => 'authz.callerNotAllowed']];
@@ -325,6 +393,37 @@ class AuthzCheckTest extends TestCase
             self::assertNull($e->getPrevious());
         }
         self::assertCount($attempts, self::$connection->getRequests());
+    }
+
+    public function testDecisionIsTriedAgainAfterATransportFailure(): void
+    {
+        self::$connection->setScenario(['authzDelayMs' => 600]);
+        $identity = new class implements RequestAuthenticatorInterface {
+            public int $calls = 0;
+
+            public function __invoke(RequestInterface $request): RequestInterface
+            {
+                ++$this->calls;
+
+                return $request;
+            }
+        };
+        $requests = new RequestStack();
+        $requests->push(new Request(server: ['REMOTE_ADDR' => '203.0.113.7']));
+        $url = self::$connection->url;
+        $client = new HttpAuthzCheckClient($url, $identity, $requests, 'test', 0.2, 0.2, new NullLogger());
+
+        try {
+            $client->check($this->token(), [new AuthzCheck('a')], false);
+            self::fail('There is no answer');
+        } catch (AuthzUnavailableException $e) {
+            self::assertNull($e->getPrevious());
+        }
+
+        // one call of the identity for each attempt
+        self::assertSame(2, $identity->calls);
+        // the fake serves one request at a time, so the next test would wait for these
+        usleep(1_200_000);
     }
 
     public function testComparisonDoesNotWaitForASlowConnection(): void
@@ -450,7 +549,7 @@ class AuthzCheckTest extends TestCase
         $this->kernel(true, services: $services);
     }
 
-    public function testReceivedAssertionIsAskedWithoutAnAddress(): void
+    public function testReceivedAssertionIsAskedWithoutAnAddressAndGetsNoAnswer(): void
     {
         self::$connection->setScenario(['detail' => $this->enforcedProject()]);
         $kernel = $this->kernel(true, assertionEnabled: true);
@@ -462,7 +561,12 @@ class AuthzCheckTest extends TestCase
             'X-Kubernetes-Authorization' => 'Bearer caller-jwt',
         ]);
 
-        $this->checker($kernel)->checkPermissions($token, $this->updateVariable());
+        try {
+            $this->checker($kernel)->checkPermissions($token, $this->updateVariable());
+            self::fail('The endpoint requires the address of the user');
+        } catch (AuthzUnavailableException $e) {
+            self::assertSame(503, $e->getCode());
+        }
 
         $checks = array_values(array_filter(
             self::$connection->getRequests(),
@@ -536,7 +640,11 @@ class AuthzCheckTest extends TestCase
             throw new HttpException(403, 'The identity of the pod has ended.');
         });
 
-        $this->client()->check($token, [new AuthzCheck('a')], true);
+        try {
+            $this->client()->check($token, [new AuthzCheck('a')], true);
+            self::fail('The endpoint does not take an assertion');
+        } catch (AuthzUnavailableException) {
+        }
 
         self::assertSame(0, $renewals);
         $checks = self::$connection->getRequests();
@@ -654,7 +762,7 @@ class AuthzCheckTest extends TestCase
     }
 
     private function kernel(
-        bool|string $authzCheckEnabled,
+        bool|int|string|null $authzCheckEnabled,
         bool $assertionEnabled = false,
         ?Closure $services = null,
     ): AssertionTestingKernel {

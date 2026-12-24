@@ -23,7 +23,7 @@ class AuthzTestingKernel extends AssertionTestingKernel
         private readonly string $serviceTokenPath,
         bool $assertionEnabled,
         string $cacheDir,
-        private readonly bool|string $authzCheckEnabled,
+        private readonly bool|int|string|null $authzCheckEnabled,
         private readonly ?Closure $ownServices = null,
     ) {
         parent::__construct($connectionUrl, $serviceTokenPath, $assertionEnabled, $cacheDir);

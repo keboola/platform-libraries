@@ -10,6 +10,7 @@ use Keboola\PermissionChecker\Authz\AppAction;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken;
 use Keboola\PermissionChecker\Check\EditorService\CanModifySessions;
+use Keboola\PermissionChecker\Check\EditorService\CanReadSessionCredentials;
 use Keboola\PermissionChecker\Check\JobQueue\CanRunJob;
 use Keboola\PermissionChecker\Check\JobQueue\HasQueueFeature;
 use Keboola\PermissionChecker\Check\Notification\CanModifySubscriptions;
@@ -73,6 +74,10 @@ class IdentityMatrixTest extends TestCase
             ['pd', 'pd', '-', 'pd', 'pd', 'pd', 'pd', 'pd', 'pd', 'pd', 'pd'],
             ['-', '-', '-', '-', 'd', 'd', '-', '-', '-', '-', '-'],
         ],
+        CanReadSessionCredentials::class => [
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+        ],
         CanModifySubscriptions::class => [
             ['apd', 'apd', '-', 'apd', 'apd', 'apd', 'apd', 'apd', '-', '-', 'apd'],
             ['-', '-', '-', '-', 'd', 'd', 'p', '-', '-', '-', '-'],
@@ -125,6 +130,7 @@ class IdentityMatrixTest extends TestCase
 
     /** Checks which take no branch type: their cells are `a` or `-`. */
     private const WITHOUT_BRANCH = [
+        CanReadSessionCredentials::class,
         CanViewSchedules::class,
         CanAccessApps::class,
         CanManageApp::class,
@@ -226,6 +232,7 @@ class IdentityMatrixTest extends TestCase
             CanManageAppRepoCredentials::class => new CanManageAppRepoCredentials(1, '123'),
             CanManageAppRepoCredentialsByConnection::class => new CanManageAppRepoCredentialsByConnection(1, '123'),
             CanViewSchedules::class => new CanViewSchedules(),
+            CanReadSessionCredentials::class => new CanReadSessionCredentials('123'),
             RefuseCustomRoleToken::class => new RefuseCustomRoleToken(),
             CanResolveConfigVariables::class => new CanResolveConfigVariables(),
             HasQueueFeature::class => new HasQueueFeature(),

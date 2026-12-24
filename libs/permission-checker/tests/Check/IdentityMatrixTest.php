@@ -11,6 +11,7 @@ use Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken;
 use Keboola\PermissionChecker\Check\EditorService\CanModifySessions;
 use Keboola\PermissionChecker\Check\JobQueue\CanRunJob;
 use Keboola\PermissionChecker\Check\Notification\CanModifySubscriptions;
+use Keboola\PermissionChecker\Check\Notification\CanViewSubscriptions;
 use Keboola\PermissionChecker\Check\OAuth\CanCreateAuthorization;
 use Keboola\PermissionChecker\Check\OAuth\CanModifyAuthorization;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanResolveConfigVariables;
@@ -89,6 +90,10 @@ class IdentityMatrixTest extends TestCase
             ['apd', '-', '-', 'apd', '-', '-', '-', '-', '-', '-', 'apd'],
             ['-', '-', '-', '-', '-', '-', 'ap', '-', '-', '-', '-'],
         ],
+        CanViewSubscriptions::class => [
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', 'a'],
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', 'a'],
+        ],
         CanViewSchedules::class => [
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
@@ -110,6 +115,7 @@ class IdentityMatrixTest extends TestCase
     /** Checks which take no branch type: their cells are `a` or `-`. */
     private const WITHOUT_BRANCH = [
         CanViewSchedules::class,
+        CanViewSubscriptions::class,
         CanManageApp::class,
         CanManageAppRepoCredentials::class,
         RefuseCustomRoleToken::class,
@@ -122,6 +128,7 @@ class IdentityMatrixTest extends TestCase
     private const REFUSING_FOR_NO_ROLE = [
         CanMigrateSchedules::class,
         CanModifySubscriptions::class,
+        CanViewSubscriptions::class,
         CanCreateAuthorization::class,
     ];
 
@@ -205,6 +212,7 @@ class IdentityMatrixTest extends TestCase
             CanManageApp::class => new CanManageApp(1, '123'),
             CanManageAppRepoCredentials::class => new CanManageAppRepoCredentials(1, '123'),
             CanViewSchedules::class => new CanViewSchedules(),
+            CanViewSubscriptions::class => new CanViewSubscriptions(),
             RefuseCustomRoleToken::class => new RefuseCustomRoleToken(),
             CanResolveConfigVariables::class => new CanResolveConfigVariables(),
             default => new $check($branchType),

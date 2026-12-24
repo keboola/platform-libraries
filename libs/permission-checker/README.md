@@ -54,6 +54,7 @@ The features of the project say who decides:
   | `Scheduler\CanModifySchedules` | `Authz\ScheduleOperation` | `scheduler:schedule:create`, `update`, `delete` |
   | `Scheduler\CanViewSchedules` | nothing more | `scheduler:schedule:list` |
   | `Scheduler\CanMigrateSchedules` | nothing more | `scheduler:schedule:migrate` |
+  | `Notification\CanViewSubscriptions` | nothing more | `notification:subscription:list` |
   | `Notification\CanModifySubscriptions` | `Authz\SubscriptionOperation` and branch | `notification:subscription:create`, `delete` |
 
 - `checkAllPermissions()` asks about several checks in one call and passes only when all of them do.

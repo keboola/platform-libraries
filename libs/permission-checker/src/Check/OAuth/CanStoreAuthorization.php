@@ -6,11 +6,13 @@ namespace Keboola\PermissionChecker\Check\OAuth;
 
 use Keboola\PermissionChecker\Authz\AuthzCheck;
 use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
+use Keboola\PermissionChecker\Exception\PermissionDeniedException;
+use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
 
 /**
- * Storing credentials whose data the caller brings. No role decides it where the rule decides, so only the answer
- * of Connection narrows who may.
+ * Storing credentials whose data the caller brings. Where the rule decides, every role but `readOnly` may, a token
+ * without a role included.
  */
 class CanStoreAuthorization implements ServiceActionCheckInterface
 {
@@ -30,5 +32,8 @@ class CanStoreAuthorization implements ServiceActionCheckInterface
 
     public function checkPermissions(StorageApiToken $token): void
     {
+        if ($token->getRole() === Role::READ_ONLY) {
+            throw PermissionDeniedException::roleDenied($token->getRole(), 'store authorization');
+        }
     }
 }

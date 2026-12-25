@@ -72,6 +72,7 @@ The features of the project say who decides:
 
 - `EditorService\CanReadSessionCredentials` has no rule: where the rules decide, it lets everybody through.
 - `SandboxesService\CanAccessApps` has no rule: where the rules decide, it lets everybody through.
+- `OAuth\CanStoreAuthorization`: where the rules decide, it refuses the `readOnly` role only.
 - `SandboxesService\CanManageAppRepoCredentialsByConnection` also needs the app to be of the project of the token
   (`SandboxesService\CanManageApp`), which is tested in every stage, before Connection is asked.
 - `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every

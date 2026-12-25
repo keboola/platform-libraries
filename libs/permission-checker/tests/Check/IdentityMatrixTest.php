@@ -109,8 +109,8 @@ class IdentityMatrixTest extends TestCase
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', '-', '-', 'a'],
         ],
         CanStoreAuthorization::class => [
-            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
-            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', '-', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', '-', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
         ],
         CanViewSchedules::class => [
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],

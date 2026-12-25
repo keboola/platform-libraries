@@ -548,7 +548,7 @@ class PermissionCheckerAuthzTest extends TestCase
     }
 
     /**
-     * The rule of the check lets every identity, so only the answer can refuse.
+     * Only the answer refuses here: the rule of the check is not run.
      *
      * @param list<string> $features
      * @dataProvider provideStagesDecidedByConnection

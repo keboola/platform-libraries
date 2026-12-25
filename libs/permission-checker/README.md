@@ -72,6 +72,8 @@ The features of the project say who decides:
 
 - `EditorService\CanReadSessionCredentials` has no rule: where the rules decide, it lets everybody through.
 - `SandboxesService\CanAccessApps` has no rule: where the rules decide, it lets everybody through.
+- `SandboxesService\CanManageAppRepoCredentialsByConnection` also needs the app to be of the project of the token
+  (`SandboxesService\CanManageApp`), which is tested in every stage, before Connection is asked.
 - `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every
   stage, before Connection is asked: a check names such tests through `Authz\ConditionalServiceActionCheckInterface`.
   A check which fails one of them is not asked about, in `authz-shadow` neither.

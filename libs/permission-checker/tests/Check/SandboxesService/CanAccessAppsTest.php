@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker\Tests\Check\SandboxesService;
 
+use Generator;
 use Keboola\PermissionChecker\Authz\AppAction;
 use Keboola\PermissionChecker\Authz\AuthzCheck;
 use Keboola\PermissionChecker\Check\SandboxesService\CanAccessApps;
@@ -30,7 +31,7 @@ class CanAccessAppsTest extends TestCase
         (new CanAccessApps(AppAction::DELETE))->checkPermissions(new StorageApiToken(role: $role, projectId: '1'));
     }
 
-    public static function provideRoles(): iterable
+    public static function provideRoles(): Generator
     {
         yield 'no role' => [null];
         yield 'readOnly' => ['readOnly'];

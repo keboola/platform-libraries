@@ -22,14 +22,12 @@ use Throwable;
 
 /**
  * Decides whether a token may do an action. Without a client every check is decided by its own rule. With a client,
- * the stage of the project says whether the rule or Connection decides, for the checks Connection can answer.
+ * the stage of the project says whether the rule or Connection decides, for the checks Connection can answer. Where
+ * the answer decides, such a check without its question is refused.
  */
 class PermissionChecker
 {
     private readonly LoggerInterface $logger;
-
-    /** @var list<class-string> check classes whose rule has been recorded as deciding */
-    private array $recordedRules = [];
 
     public function __construct(
         private readonly ?AuthzClientInterface $authzClient = null,
@@ -68,16 +66,14 @@ class PermissionChecker
 
         $questions = [];
         foreach ($checkers as $checker) {
-            $checks = $stage === AuthzStage::ENFORCED && $checker instanceof ServiceActionCheckInterface
-                ? $checker->getAuthzChecks()
-                : [];
-
-            if ($checks === []) {
-                if ($stage === AuthzStage::ENFORCED && $checker instanceof ServiceActionCheckInterface) {
-                    $this->recordDecidingRule($token, $checker);
-                }
+            if ($stage !== AuthzStage::ENFORCED || !$checker instanceof ServiceActionCheckInterface) {
                 $checker->checkPermissions($adaptedToken);
                 continue;
+            }
+
+            $checks = $checker->getAuthzChecks();
+            if ($checks === []) {
+                $this->refuseUnasked($token, $checker);
             }
 
             if ($checker instanceof ConditionalServiceActionCheckInterface) {
@@ -157,20 +153,19 @@ class PermissionChecker
     }
 
     /**
-     * The answer should decide, but the check was not given what the question needs. Once for each check class,
-     * so that the call which misses it can be found.
+     * The answer should decide, but the check was not given what the question needs, so there is none. Its rule is
+     * not a substitute. Every call is recorded, so that the caller which misses it can be found.
+     *
+     * @throws AuthzUnavailableException
      */
-    private function recordDecidingRule(BaseStorageApiToken $token, PermissionCheckInterface $checker): void
+    private function refuseUnasked(BaseStorageApiToken $token, PermissionCheckInterface $checker): never
     {
-        if (in_array($checker::class, $this->recordedRules, true)) {
-            return;
-        }
-        $this->recordedRules[] = $checker::class;
-
-        $this->record('Permission rule decides where Connection should', static fn() => [
+        $this->record('Permission check cannot be asked of Connection', static fn() => [
             'projectId' => $token->getProjectId(),
             'check' => $checker::class,
         ]);
+
+        throw new AuthzUnavailableException();
     }
 
     /**
@@ -217,7 +212,7 @@ class PermissionChecker
                 throw new AuthzUnavailableException();
             }
             foreach ($chunk as $i => $check) {
-                if (!isset($answers[$i]) || $answers[$i]->action !== $check->action) {
+                if (!isset($answers[$i]) || !$this->isAnswerTo($answers[$i], $check)) {
                     throw new AuthzUnavailableException();
                 }
                 $decisions[] = $answers[$i];
@@ -225,6 +220,33 @@ class PermissionChecker
         }
 
         return $decisions;
+    }
+
+    /**
+     * An answer need not name the branch and the component; what it does name has to be what was asked. The default
+     * branch may be named by its id, which the library does not know.
+     */
+    private function isAnswerTo(AuthzDecision $answer, AuthzCheck $check): bool
+    {
+        if ($answer->action !== $check->action) {
+            return false;
+        }
+        if ($answer->componentId !== null && $answer->componentId !== $check->componentId) {
+            return false;
+        }
+
+        $branchId = $answer->branchId;
+        if ($branchId === null) {
+            return true;
+        }
+        if (is_string($branchId) && ctype_digit($branchId)) {
+            $branchId = (int) $branchId;
+        }
+        if ($branchId === AuthzCheck::DEFAULT_BRANCH || $check->branchId === AuthzCheck::DEFAULT_BRANCH) {
+            return $check->branchId !== null && (is_int($branchId) || $branchId === AuthzCheck::DEFAULT_BRANCH);
+        }
+
+        return $branchId === $check->branchId;
     }
 
     /**

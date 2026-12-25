@@ -6,6 +6,7 @@ namespace Keboola\PermissionChecker\Tests\Check;
 
 use FilesystemIterator;
 use Generator;
+use Keboola\PermissionChecker\Authz\AppAction;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Check\CustomRole\RefuseCustomRoleToken;
 use Keboola\PermissionChecker\Check\EditorService\CanModifySessions;
@@ -19,8 +20,10 @@ use Keboola\PermissionChecker\Check\OAuth\CanModifyAuthorization;
 use Keboola\PermissionChecker\Check\OAuth\CanStoreAuthorization;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanResolveConfigVariables;
 use Keboola\PermissionChecker\Check\RunnerSyncApi\CanRunAction;
+use Keboola\PermissionChecker\Check\SandboxesService\CanAccessApps;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageApp;
 use Keboola\PermissionChecker\Check\SandboxesService\CanManageAppRepoCredentials;
+use Keboola\PermissionChecker\Check\SandboxesService\CanManageAppRepoCredentialsByConnection;
 use Keboola\PermissionChecker\Check\Scheduler\CanMigrateSchedules;
 use Keboola\PermissionChecker\Check\Scheduler\CanModifySchedules;
 use Keboola\PermissionChecker\Check\Scheduler\CanViewSchedules;
@@ -113,11 +116,19 @@ class IdentityMatrixTest extends TestCase
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
         ],
+        CanAccessApps::class => [
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+            ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
+        ],
         CanManageApp::class => [
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
             ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a', 'a'],
         ],
         CanManageAppRepoCredentials::class => [
+            ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
+            ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
+        ],
+        CanManageAppRepoCredentialsByConnection::class => [
             ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
             ['a', 'a', '-', 'a', 'a', 'a', 'a', '-', '-', '-', 'a'],
         ],
@@ -133,8 +144,10 @@ class IdentityMatrixTest extends TestCase
         CanViewSchedules::class,
         CanViewSubscriptions::class,
         CanStoreAuthorization::class,
+        CanAccessApps::class,
         CanManageApp::class,
         CanManageAppRepoCredentials::class,
+        CanManageAppRepoCredentialsByConnection::class,
         RefuseCustomRoleToken::class,
         HasQueueFeature::class,
     ];
@@ -227,8 +240,10 @@ class IdentityMatrixTest extends TestCase
             CanRunJob::class => new CanRunJob($branchType ?? BranchType::DEFAULT, self::COMPONENT),
             CanRunAction::class => new CanRunAction($branchType ?? BranchType::DEFAULT, self::COMPONENT),
             CanModifySessions::class => new CanModifySessions($branchType ?? BranchType::DEFAULT),
+            CanAccessApps::class => new CanAccessApps(AppAction::DELETE),
             CanManageApp::class => new CanManageApp(1, '123'),
             CanManageAppRepoCredentials::class => new CanManageAppRepoCredentials(1, '123'),
+            CanManageAppRepoCredentialsByConnection::class => new CanManageAppRepoCredentialsByConnection(1, '123'),
             CanViewSchedules::class => new CanViewSchedules(),
             CanStoreAuthorization::class => new CanStoreAuthorization(self::COMPONENT, 'default'),
             CanViewSubscriptions::class => new CanViewSubscriptions(),

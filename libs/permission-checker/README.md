@@ -67,8 +67,13 @@ The features of the project say who decides:
   | `RunnerSyncApi\CanRunAction` | branch | `sync-actions:action:run` |
   | `EditorService\CanModifySessions` | branch id | `editor:session:manage` |
   | `EditorService\CanReadSessionCredentials` | branch id | `editor:session:manage` |
+  | `SandboxesService\CanAccessApps` | one or more `Authz\AppAction` | the given `sandboxes:app:*` actions |
+  | `SandboxesService\CanManageAppRepoCredentialsByConnection` | app id and project | `sandboxes:app:credential:manage` |
 
 - `EditorService\CanReadSessionCredentials` has no rule: where the rules decide, it lets everybody through.
+- `SandboxesService\CanAccessApps` has no rule: where the rules decide, it lets everybody through.
+- `SandboxesService\CanManageAppRepoCredentialsByConnection` also needs the app to be of the project of the token
+  (`SandboxesService\CanManageApp`), which is tested in every stage, before Connection is asked.
 - `JobQueue\CanRunJob` also needs the project feature `queuev2` (`JobQueue\HasQueueFeature`). It is tested in every
   stage, before Connection is asked: a check names such tests through `Authz\ConditionalServiceActionCheckInterface`.
   A check which fails one of them is not asked about, in `authz-shadow` neither.
@@ -111,8 +116,8 @@ The other checks:
 - `RunnerSyncApi\CanResolveConfigVariables` decides by the components its custom roles grant.
 - `JobQueue\CanRunJob` and `RunnerSyncApi\CanRunAction` decide by the granted components too. With
   `protected-default-branch`, `CanRunAction` refuses it and `CanRunJob` also needs `canCreateJobs`.
-- `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp` and `EditorService\CanReadSessionCredentials`
-  read no role.
+- `Scheduler\CanViewSchedules`, `SandboxesService\CanManageApp`, `SandboxesService\CanAccessApps` and
+  `EditorService\CanReadSessionCredentials` read no role.
 - `CustomRole\RefuseCustomRoleToken` refuses it, see above.
 
 ## Development

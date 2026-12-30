@@ -15,13 +15,22 @@ The bundle expects having `%app_name%` parameter defined in your Symfony configu
 keboola_api:
   app_name: '%app_name%'           # application name to use in user agent
   default_service_dns_type: public # default service DNS type to use in ServiceClient, can be 'public' or 'private'
-  pass_on_bearer_enabled: '%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%' # REQUIRED, no default
+  pass_on_bearer_enabled: true     # default
 ```
 
 `pass_on_bearer_enabled` is the service-wide switch of the bearer pass-on auth way (see
-[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). The bundle has no default for it: a missing
-value fails the container build, and an env variable that is not set fails when the authenticator is first
-created. Set it explicitly in every service (`false` keeps every route on the token exchange).
+[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). A missing value means `true`: a route marked
+`passOnBearer: true` passes the bearer on, every other route exchanges the token. The default is `true` so that
+marked routes of a service updating from 6.5 keep passing the bearer on without a configuration change (the update
+needs `keboola/permission-checker` 3.9 or newer). Set `false` to make marked routes exchange the token too; the
+service then needs the `internal:auth-bridge:resolve-storage-token` ServiceAccount scope for them.
+
+The value can come from an env variable, e.g. `'%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%'`. The variable
+then has to be set, otherwise creating the authenticator fails. `~` means `true`.
+
+Upgrade note: with `keboola/permission-checker` locked below 3.9 or `keboola/php-api-client-base` below 1.4, a
+partial `composer update keboola/api-bundle` can stop at an older version, down to 6.6.0, where the setting is still
+required. Update with `-W`.
 
 The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 
@@ -285,14 +294,11 @@ There is no admin id, e-mail or name of a person to record as the author. `keboo
 | `SandboxesService\CanManageAppRepoCredentials`, `CustomRole\RefuseCustomRoleToken` | refused | refused |
 
 The token detail of an account without any component grant has no `componentAccess`.
-`keboola/permission-checker` up to 3.7.0 reads that as no restriction, so for such an account the component
-condition of the three checks above holds for every component. Their other conditions, those of
-`protected-default-branch` among them, still apply. A later version reads it as no component for a custom-role
-token.
+`keboola/permission-checker` reads that as no component for a custom-role token, so such an account fails the
+component condition of the three checks above.
 
-Without `protected-default-branch`, the answer of `CanModifySubscriptions`, `CanCreateAuthorization` and
-`CanMigrateSchedules` depends on the installed `keboola/permission-checker`: a version with the refusal reason
-`customRoleTokenWithoutRole` refuses an app account, one without it lets the account in.
+Without `protected-default-branch`, `CanModifySubscriptions`, `CanCreateAuthorization` and `CanMigrateSchedules`
+refuse an app account with the reason `customRoleTokenWithoutRole`.
 
 #### Bearer pass-on (opt-in second auth way)
 

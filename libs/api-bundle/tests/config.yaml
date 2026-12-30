@@ -1,6 +1,6 @@
 parameters:
     app_name: api-bundle-test
-    # Fixture default so the authenticator can be created with the variable unset.
+    # Fixture default so the kernel boots; the bundle itself has no default.
     env(API_BUNDLE_PASS_ON_BEARER_ENABLED): '0'
 
 keboola_api:

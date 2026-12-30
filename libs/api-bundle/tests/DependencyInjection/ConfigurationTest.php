@@ -21,13 +21,16 @@ class ConfigurationTest extends TestCase
     {
         return (new Processor())->processConfiguration(
             new Configuration(),
-            [$input],
+            [$input + ['pass_on_bearer_enabled' => false]],
         );
     }
 
-    public function testPassOnBearerEnabledDefaultsToTrue(): void
+    public function testPassOnBearerEnabledIsRequired(): void
     {
-        self::assertTrue($this->process([])['pass_on_bearer_enabled']);
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('"pass_on_bearer_enabled" under "keboola_api" must be configured');
+
+        (new Processor())->processConfiguration(new Configuration(), [[]]);
     }
 
     public function testStorageClientOptionsAbsentByDefault(): void

@@ -19,6 +19,7 @@ use Keboola\StorageApiBranch\Factory\ClientOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -37,30 +38,40 @@ class KeboolaApiExtensionTest extends TestCase
         $container = new ContainerBuilder();
         $container->setParameter('app_name', 'test-app');
         $extension = new KeboolaApiExtension();
-        $extension->load($configs, $container);
+        $extension->load(
+            array_map(fn(array $config) => $config + ['pass_on_bearer_enabled' => false], $configs),
+            $container,
+        );
 
         return $container;
     }
 
-    /**
-     * @param array<string, mixed> $config
-     */
-    #[DataProvider('providePassOnBearerConfigs')]
-    public function testPassOnBearerEnabledIsPassedToStorageAuthenticator(array $config, bool $expected): void
+    public function testMissingPassOnBearerEnabledFailsAtBoot(): void
     {
-        $container = $this->buildContainer([$config]);
+        $container = new ContainerBuilder();
+        $container->setParameter('app_name', 'test-app');
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('"pass_on_bearer_enabled" under "keboola_api" must be configured');
+
+        (new KeboolaApiExtension())->load([[]], $container);
+    }
+
+    #[DataProvider('providePassOnBearerValues')]
+    public function testPassOnBearerEnabledIsPassedToStorageAuthenticator(bool $value): void
+    {
+        $container = $this->buildContainer([['pass_on_bearer_enabled' => $value]]);
 
         self::assertSame(
-            $expected,
+            $value,
             $container->getDefinition(StorageApiTokenAuthenticator::class)->getArgument('$passOnBearerEnabled'),
         );
     }
 
-    public static function providePassOnBearerConfigs(): iterable
+    public static function providePassOnBearerValues(): iterable
     {
-        yield 'missing' => ['config' => [], 'expected' => true];
-        yield 'off' => ['config' => ['pass_on_bearer_enabled' => false], 'expected' => false];
-        yield 'on' => ['config' => ['pass_on_bearer_enabled' => true], 'expected' => true];
+        yield 'off' => ['value' => false];
+        yield 'on' => ['value' => true];
     }
 
     /**

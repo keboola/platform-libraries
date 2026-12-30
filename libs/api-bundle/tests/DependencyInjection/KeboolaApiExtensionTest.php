@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Tests\DependencyInjection;
 
 use Closure;
-use Generator;
 use Keboola\ApiBundle\DependencyInjection\KeboolaApiExtension;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
@@ -57,7 +56,7 @@ class KeboolaApiExtensionTest extends TestCase
         );
     }
 
-    public static function providePassOnBearerConfigs(): Generator
+    public static function providePassOnBearerConfigs(): iterable
     {
         yield 'missing' => ['config' => [], 'expected' => true];
         yield 'off' => ['config' => ['pass_on_bearer_enabled' => false], 'expected' => false];

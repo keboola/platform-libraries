@@ -21,8 +21,9 @@ keboola_api:
 `pass_on_bearer_enabled` is the service-wide switch of the bearer pass-on auth way (see
 [Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). A missing value means `true`: a route marked
 `passOnBearer: true` passes the bearer on, every other route exchanges the token. The default is `true` so that
-marked routes of a service updating from 6.5 keep passing the bearer on without a configuration change. Set
-`false` to make marked routes exchange the token too.
+marked routes of a service updating from 6.5 keep passing the bearer on without a configuration change (the update
+needs `keboola/permission-checker` 3.9 or newer). Set `false` to make marked routes exchange the token too; the
+service then needs the `internal:auth-bridge:resolve-storage-token` ServiceAccount scope for them.
 
 The value can come from an env variable, e.g. `'%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%'`. The variable
 then has to be set, otherwise creating the authenticator fails. `~` means `true`.

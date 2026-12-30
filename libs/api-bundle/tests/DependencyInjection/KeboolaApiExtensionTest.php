@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\Tests\DependencyInjection;
 
 use Closure;
-use Generator;
 use Keboola\ApiBundle\DependencyInjection\KeboolaApiExtension;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
@@ -17,9 +16,9 @@ use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\Factory\ClientOptions;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -38,30 +37,34 @@ class KeboolaApiExtensionTest extends TestCase
         $container = new ContainerBuilder();
         $container->setParameter('app_name', 'test-app');
         $extension = new KeboolaApiExtension();
-        $extension->load($configs, $container);
+        $extension->load(
+            array_map(fn(array $config) => $config + ['pass_on_bearer_enabled' => false], $configs),
+            $container,
+        );
 
         return $container;
     }
 
-    /**
-     * @param array<string, mixed> $config
-     */
-    #[DataProvider('providePassOnBearerConfigs')]
-    public function testPassOnBearerEnabledIsPassedToStorageAuthenticator(array $config, bool $expected): void
+    public function testMissingPassOnBearerEnabledFailsAtBoot(): void
     {
-        $container = $this->buildContainer([$config]);
+        $container = new ContainerBuilder();
+        $container->setParameter('app_name', 'test-app');
 
-        self::assertSame(
-            $expected,
-            $container->getDefinition(StorageApiTokenAuthenticator::class)->getArgument('$passOnBearerEnabled'),
-        );
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('"pass_on_bearer_enabled" under "keboola_api" must be configured');
+
+        (new KeboolaApiExtension())->load([[]], $container);
     }
 
-    public static function providePassOnBearerConfigs(): Generator
+    public function testPassOnBearerEnabledIsPassedToStorageAuthenticator(): void
     {
-        yield 'missing' => ['config' => [], 'expected' => true];
-        yield 'off' => ['config' => ['pass_on_bearer_enabled' => false], 'expected' => false];
-        yield 'on' => ['config' => ['pass_on_bearer_enabled' => true], 'expected' => true];
+        $container = new ContainerBuilder();
+        $container->setParameter('app_name', 'test-app');
+        (new KeboolaApiExtension())->load([['pass_on_bearer_enabled' => true]], $container);
+
+        self::assertTrue(
+            $container->getDefinition(StorageApiTokenAuthenticator::class)->getArgument('$passOnBearerEnabled'),
+        );
     }
 
     /**

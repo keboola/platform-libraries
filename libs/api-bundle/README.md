@@ -15,17 +15,13 @@ The bundle expects having `%app_name%` parameter defined in your Symfony configu
 keboola_api:
   app_name: '%app_name%'           # application name to use in user agent
   default_service_dns_type: public # default service DNS type to use in ServiceClient, can be 'public' or 'private'
-  pass_on_bearer_enabled: true     # default
+  pass_on_bearer_enabled: '%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%' # REQUIRED, no default
 ```
 
 `pass_on_bearer_enabled` is the service-wide switch of the bearer pass-on auth way (see
-[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). A missing value means `true`: a route marked
-`passOnBearer: true` passes the bearer on, every other route exchanges the token. The default is `true` so that
-marked routes of a service updating from 6.5 keep passing the bearer on without a configuration change. Set
-`false` to make marked routes exchange the token too.
-
-The value can come from an env variable, e.g. `'%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%'`. The variable
-then has to be set, otherwise creating the authenticator fails. `~` means `true`.
+[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). The bundle has no default for it: a missing
+value fails the container build, and an env variable that is not set fails when the authenticator is first
+created. Set it explicitly in every service (`false` keeps every route on the token exchange).
 
 The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 
@@ -39,6 +35,11 @@ keboola_api:
   assertion_exchange_deadline: 45     # seconds for one exchange over all its attempts
   assertion_renew_before_expiry: 60   # seconds; an assertion lives 5 minutes
 ```
+
+### Upgrading to 7.0
+`keboola_api.pass_on_bearer_enabled` is required again. A service which relied on the missing value of 6.8 has to
+set `true` to keep passing the bearer on from routes marked `passOnBearer: true`. With `false` those routes
+exchange the token like every other route.
 
 ## Features
 ### Preconfigured ServiceClient

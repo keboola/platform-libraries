@@ -8,6 +8,7 @@ use Keboola\ApiBundle\Attribute\ApplicationTokenAuth;
 use Keboola\ApiBundle\DependencyInjection\KeboolaApiExtension;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
 use Keboola\ApiBundle\Test\AuthenticatorTestTrait;
 use Keboola\ManageApi\Client as ManageApiClient;
@@ -68,6 +69,17 @@ class AuthenticatorTestTraitTest extends WebTestCase
             StorageClientRequestFactory::class,
             self::getContainer()->get(StorageClientRequestFactory::class),
         );
+    }
+
+    public function testSetupFakeAssertionExchange(): void
+    {
+        $exchanged = $this->setupFakeAssertionExchange(projectId: '456', role: 'readOnly');
+
+        $exchanger = self::getContainer()->get(AssertionExchangerInterface::class);
+        self::assertInstanceOf(AssertionExchangerInterface::class, $exchanger);
+        self::assertSame($exchanged, $exchanger->exchange(456, 'credential', 'purpose', null));
+        self::assertSame(456, $exchanged->projectId);
+        self::assertSame(['id' => '456', 'role' => 'readOnly'], $exchanged->tokenDetail['admin'] ?? null);
     }
 
     public function testSetupFakeManageApiToken(): void

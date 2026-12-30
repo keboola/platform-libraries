@@ -28,10 +28,9 @@ final readonly class ManageApiTokenAuthenticator implements RequestAuthenticator
         private string $token,
     ) {
         Assert::stringNotEmpty($token, 'Manage API token must not be empty');
-        // No %s in the message: webmozart formats the value into it, which would leak the token.
-        Assert::regex(
-            $token,
-            self::TOKEN_PATTERN,
+        // The assertion gets the match result only: its frame would keep a token argument in the trace.
+        Assert::true(
+            preg_match(self::TOKEN_PATTERN, $token) === 1,
             'Manage API token must be a non-empty string of visible ASCII characters',
         );
     }

@@ -21,7 +21,13 @@
     "repositories": {
         "libs": {
             "type": "path",
-            "url": "../../libs/*"
+            "url": "../../libs/*",
+            "options": {
+                "versions": {
+                    "keboola/php-api-client-base": "1.3.0",
+                    "keboola/vault-api-client": "2.1.0"
+                }
+            }
         }
     },
     "autoload": {
@@ -38,11 +44,11 @@
         "php": "^8.2",
         "ext-json": "*",
         "keboola/common-exceptions": "^1.1",
-        "keboola/php-api-client-base": "*@dev",
+        "keboola/php-api-client-base": "^1.3",
         "keboola/service-client": "*@dev",
         "keboola/storage-api-client": "^17.0|^18.0",
         "keboola/storage-api-php-client-branch-wrapper": "^7.0",
-        "keboola/vault-api-client": "*@dev",
+        "keboola/vault-api-client": "^2.1",
         "mustache/mustache": "^2.13",
         "psr/log": "^1.1|^2.0|^3.0",
         "symfony/config": "^5.2|^6.2|^7.0"

@@ -4,18 +4,39 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker\Check\OAuth;
 
+use Keboola\PermissionChecker\Authz\AuthzCheck;
+use Keboola\PermissionChecker\Authz\ServiceActionCheckInterface;
 use Keboola\PermissionChecker\BranchType;
 use Keboola\PermissionChecker\Exception\PermissionDeniedException;
 use Keboola\PermissionChecker\Feature;
-use Keboola\PermissionChecker\PermissionCheckInterface;
 use Keboola\PermissionChecker\Role;
 use Keboola\PermissionChecker\StorageApiToken;
+use LogicException;
 
-class CanModifyAuthorization implements PermissionCheckInterface
+class CanModifyAuthorization implements ServiceActionCheckInterface
 {
+    /**
+     * @param ?string $componentId with $branchId, lets Connection answer; give both or neither
+     * @param int|string|null $branchId the branch of the credentials, as {@see AuthzCheck} takes it; credentials
+     *     of no branch count as ones of the default branch
+     */
     public function __construct(
         private readonly ?BranchType $branchType,
+        private readonly ?string $componentId = null,
+        private readonly int|string|null $branchId = null,
     ) {
+        if (($componentId === null) !== ($branchId === null)) {
+            throw new LogicException('Give both the component and the branch of the credentials, or neither.');
+        }
+    }
+
+    public function getAuthzChecks(): array
+    {
+        if ($this->componentId === null) {
+            return [];
+        }
+
+        return [new AuthzCheck('oauth:credential:delete', $this->branchId, $this->componentId)];
     }
 
     public function checkPermissions(StorageApiToken $token): void

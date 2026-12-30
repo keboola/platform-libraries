@@ -67,6 +67,24 @@ class KeboolaServiceAccountAuthenticatorTest extends TestCase
         }
     }
 
+    public function testRefusedFileContentStaysOutOfTheException(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'sa-token-');
+        file_put_contents($path, "secret-head\nsecret-tail\n");
+        try {
+            /** @phpstan-ignore-next-line argument.type — tempnam returns string, not non-empty-string */
+            $authenticator = new KeboolaServiceAccountAuthenticator($path);
+            $authenticator(new Request('GET', 'https://example.test'));
+            self::fail('The token was accepted.');
+        } catch (RuntimeException | InvalidArgumentException $e) {
+            self::assertStringContainsString($path, $e->getMessage());
+            self::assertStringNotContainsString('secret-', $e->getMessage());
+            self::assertNull($e->getPrevious());
+        } finally {
+            @unlink($path);
+        }
+    }
+
     public function testReadsThroughSymlinkAndPicksUpTargetSwap(): void
     {
         $dir = sys_get_temp_dir() . '/sa-token-' . bin2hex(random_bytes(8));

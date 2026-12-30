@@ -16,6 +16,76 @@ class Configuration implements ConfigurationInterface
 
         $treeBuilder->getRootNode()
             ->children()
+                ->booleanNode('pass_on_bearer_enabled')
+                    ->isRequired()
+                    ->info(
+                        'Service-wide switch of the bearer pass-on auth way. Off: a route marked '
+                        . '#[StorageApiTokenAuth(passOnBearer: true)] exchanges a programmatic token for a '
+                        . 'legacy Storage token. On: it passes the bearer on. No default; read once at boot '
+                        . '(e.g. "%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%").',
+                    )
+                ->end()
+                ->booleanNode('assertion_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Exchange every credential from outside the platform for an assertion and work only '
+                        . 'with the assertion. Takes precedence over pass_on_bearer_enabled.',
+                    )
+                ->end()
+                ->booleanNode('assertion_pods_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Exchange the token of a data app pod for an assertion. Every other credential is handled '
+                        . 'as with the switch off. assertion_enabled includes it.',
+                    )
+                ->end()
+                ->booleanNode('assertion_refuse_pods')
+                    ->defaultFalse()
+                    ->info(
+                        'Refuse the token of every pod, whatever assertion_enabled says, for a service which apps '
+                        . 'must not use. Cannot be on together with assertion_pods_enabled.',
+                    )
+                ->end()
+                ->scalarNode('assertion_purpose')
+                    ->defaultNull()
+                    ->info('Which entry service this is (AssertionPurpose). Required while an assertion switch is on.')
+                ->end()
+                ->integerNode('assertion_renew_before_expiry')
+                    ->min(0)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY)
+                    ->info('Seconds before expiry at which a long request gets a new assertion.')
+                ->end()
+                ->integerNode('assertion_exchange_timeout')
+                    ->min(1)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_EXCHANGE_TIMEOUT)
+                    ->info('Seconds one assertion exchange attempt may take.')
+                ->end()
+                ->integerNode('assertion_exchange_deadline')
+                    ->min(1)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_ASSERTION_EXCHANGE_DEADLINE)
+                    ->info('Seconds one assertion exchange may take over all its attempts.')
+                ->end()
+                // Not a boolean node: the value of an environment variable has to arrive as it is written.
+                ->scalarNode('authz_check_enabled')
+                    ->defaultFalse()
+                    ->info(
+                        'Let the PermissionChecker ask Connection in projects past the legacy stage. Off: the rule '
+                        . 'of each check decides. The service needs the right to ask in Connection.',
+                    )
+                ->end()
+                ->floatNode('authz_check_timeout')
+                    ->min(0.1)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_AUTHZ_CHECK_TIMEOUT)
+                    ->info('Seconds one attempt may take when the answer decides.')
+                ->end()
+                ->floatNode('authz_check_compare_timeout')
+                    ->min(0.05)
+                    ->defaultValue(KeboolaApiExtension::DEFAULT_AUTHZ_CHECK_COMPARE_TIMEOUT)
+                    ->info(
+                        'Seconds the call may take when the answer is only compared with the rule. The request '
+                        . 'of the client waits for it.',
+                    )
+                ->end()
                 ->scalarNode('app_name')
                     ->cannotBeEmpty()
                     ->defaultValue('%app_name%')
@@ -102,6 +172,21 @@ class Configuration implements ConfigurationInterface
                         )
                     ->end()
                 ->end()
+            ->end()
+            ->validate()
+                // An env placeholder is checked when the authenticator is created.
+                ->ifTrue(fn(array $v) => $v['assertion_enabled'] === true && $v['assertion_purpose'] === null)
+                ->thenInvalid('assertion_purpose is required when assertion_enabled is true.')
+            ->end()
+            ->validate()
+                ->ifTrue(fn(array $v) => $v['assertion_pods_enabled'] === true && $v['assertion_purpose'] === null)
+                ->thenInvalid('assertion_purpose is required when assertion_pods_enabled is true.')
+            ->end()
+            ->validate()
+                ->ifTrue(
+                    fn(array $v) => $v['assertion_pods_enabled'] === true && $v['assertion_refuse_pods'] === true,
+                )
+                ->thenInvalid('assertion_pods_enabled and assertion_refuse_pods cannot both be true.')
             ->end()
         ;
 

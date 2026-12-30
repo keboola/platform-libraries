@@ -20,6 +20,7 @@ use Keboola\QueryApi\Response\JobStatusResponse;
 use Keboola\QueryApi\Response\SubmitQueryJobResponse;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 use Webmozart\Assert\Assert;
 
 class Client
@@ -39,6 +40,7 @@ class Client
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         string|RequestAuthenticatorInterface $storageToken,
         ?string $runId = null,
         ?LoggerInterface $logger = null,
@@ -50,8 +52,9 @@ class Client
     ) {
         Assert::stringNotEmpty($baseUrl, 'Base URL must be a non-empty string');
 
+        // A copy: the run id pushed on the caller's stack would reach every client built on it.
         $handlerStack = $requestHandler instanceof HandlerStack
-            ? $requestHandler
+            ? clone $requestHandler
             : HandlerStack::create($requestHandler);
         if ($runId !== null) {
             $handlerStack->push(Middleware::mapRequest(

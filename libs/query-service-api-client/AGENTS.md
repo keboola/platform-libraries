@@ -54,7 +54,7 @@ Two details that aren't obvious from the README:
 - **`runId` is implemented as a Guzzle middleware**, not a per-request header: the constructor pushes a
   `Middleware::mapRequest` onto the handler stack that stamps `X-KBC-RunId` on everything. That is also why
   `$requestHandler` accepts either a `Closure` or a full `HandlerStack` — a test handler passed as a closure
-  is wrapped, a `HandlerStack` is used as-is so the middleware can be appended.
+  is wrapped, a `HandlerStack` is copied so the middleware is not appended to the caller's stack.
 - **Polling constants live on `Client`**: `DEFAULT_MAX_WAIT_SECONDS = 30`, `DEFAULT_MAX_POLL_WAIT_MS = 1000`.
   `waitForJobCompletion()` is bounded by these, so a long-running query needs an explicit override rather
   than relying on the client to wait indefinitely.

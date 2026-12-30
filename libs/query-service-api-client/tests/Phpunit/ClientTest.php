@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Keboola\QueryApi\Tests\Phpunit;
 
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Keboola\ApiClientBase\Auth\RequestAuthenticatorInterface;
 use Keboola\ApiClientBase\Json;
@@ -200,6 +202,25 @@ class ClientTest extends TestCase
         $client->getJobStatus('job-1');
 
         self::assertSame('run-456', $history[0]['request']->getHeaderLine('X-KBC-RunId'));
+    }
+
+    public function testClientsSharingOneHandlerStackSendOnlyTheirOwnRunId(): void
+    {
+        $response = static fn(): Response
+            => new Response(200, ['Content-Type' => 'application/json'], self::statusBody());
+        $mock = new MockHandler([$response(), $response(), $response()]);
+        $stack = HandlerStack::create($mock);
+        $first = new Client(self::BASE_URL, self::TOKEN, runId: 'run-1', requestHandler: $stack);
+        $second = new Client(self::BASE_URL, self::TOKEN, requestHandler: $stack);
+        $third = new Client(self::BASE_URL, self::TOKEN, runId: 'run-3', requestHandler: $stack);
+
+        $sent = [];
+        foreach ([$first, $second, $third] as $client) {
+            $client->getJobStatus('job-1');
+            $sent[] = $mock->getLastRequest()?->getHeaderLine('X-KBC-RunId');
+        }
+
+        self::assertSame(['run-1', '', 'run-3'], $sent);
     }
 
     public function testRunIdHeaderAbsentByDefault(): void

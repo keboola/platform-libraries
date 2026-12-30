@@ -44,6 +44,8 @@ composer require keboola/php-api-client-base
 - `ApiClientOptions` — retries, timeouts, logger (no auth, no error resolver — the
   authenticator is a first-class `ApiClient` constructor argument; the error
   resolver and the retry rules are also `ApiClient` constructor arguments).
+  A `HandlerStack` passed as `requestHandler` is copied when the client is built:
+  push your middleware before that.
 - `Auth\RequestAuthenticatorInterface` + ready authenticators for the Keboola
   auth schemes: `StorageApiTokenAuthenticator` (`X-StorageApi-Token`),
   `ManageApiTokenAuthenticator` (`X-KBC-ManageApiToken`),

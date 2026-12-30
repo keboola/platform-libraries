@@ -22,6 +22,9 @@ final readonly class KeboolaServiceAccountAuthenticator implements RequestAuthen
     public const DEFAULT_RETRY_BASE_DELAY_US = 40_000;
     private const MAX_RETRY_DELAY_US = 1_000_000;
 
+    /** Visible ASCII only: psr7 `withHeader()` puts a refused value into its exception message. */
+    private const TOKEN_PATTERN = '/^[\x21-\x7E]+$/D';
+
     /**
      * @param non-empty-string $tokenPath
      * @param positive-int $maxReadAttempts Total reads (1 initial + N-1 retries) before giving up.
@@ -66,6 +69,12 @@ final readonly class KeboolaServiceAccountAuthenticator implements RequestAuthen
 
             $token = $raw === false ? '' : trim($raw);
             if ($token !== '') {
+                if (preg_match(self::TOKEN_PATTERN, $token) !== 1) {
+                    throw new RuntimeException(sprintf(
+                        'Service account token file "%s" holds characters outside visible ASCII',
+                        $this->tokenPath,
+                    ));
+                }
                 return $token;
             }
 

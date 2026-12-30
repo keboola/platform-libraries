@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Keboola\PermissionChecker;
 
+use Keboola\PermissionChecker\Authz\AuthzStage;
 use Keboola\StorageApiBranch\StorageApiToken as BaseStorageApiToken;
 
 class StorageApiToken
@@ -37,6 +38,11 @@ class StorageApiToken
         return in_array($feature->value, $this->features, true);
     }
 
+    public function getAuthzStage(): AuthzStage
+    {
+        return AuthzStage::fromProjectFeatures($this->features);
+    }
+
     public function getRole(): Role
     {
         return $this->role ? Role::from($this->role) : Role::NONE;
@@ -57,7 +63,13 @@ class StorageApiToken
 
     public function hasAllowedComponent(string $componentId): bool
     {
-        return $this->allowedComponents === null || in_array($componentId, $this->allowedComponents, true);
+        // Connection leaves `componentAccess` out of a token detail without component grants. For a
+        // custom-role token that means no component; for other tokens it means no restriction.
+        if ($this->allowedComponents === null) {
+            return !$this->isCustomRoleToken;
+        }
+
+        return in_array($componentId, $this->allowedComponents, true);
     }
 
     /**
@@ -96,5 +108,13 @@ class StorageApiToken
     public function isCustomRoleToken(): bool
     {
         return $this->isCustomRoleToken;
+    }
+
+    /**
+     * An identity whose rights come from custom roles only, a person or a data app: no role says what it may do.
+     */
+    public function isCustomRoleTokenWithoutRole(): bool
+    {
+        return $this->isCustomRoleToken && $this->getRole() === Role::NONE;
     }
 }

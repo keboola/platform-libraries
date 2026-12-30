@@ -61,8 +61,10 @@ class ApiClient
         $this->exceptionClass = $exceptionClass;
         $logger = $options->logger ?? new NullLogger();
 
+        // A copy: middleware pushed on the caller's stack would run for every client built on it,
+        // mixing their credentials.
         $stack = $options->requestHandler instanceof HandlerStack
-            ? $options->requestHandler
+            ? clone $options->requestHandler
             : HandlerStack::create($options->requestHandler);
 
         // Push order matters: Guzzle resolves the stack so the FIRST-pushed

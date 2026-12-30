@@ -20,6 +20,12 @@ class StorageApiTokenAuth implements AuthAttributeInterface
          * false keeps the exchange path, so existing routes are unchanged until they opt in.
          */
         public readonly bool $passOnBearer = false,
+        /**
+         * The token of a pod is never used directly, except with true: the route then takes the token of the
+         * platform containers of a job (`principalKind` of the verify answer is `jobPlatformPod`). The pod of a
+         * data app is exchanged for an assertion on every route while an assertion switch is on.
+         */
+        public readonly bool $acceptJobPlatformPod = false,
     ) {
     }
 }

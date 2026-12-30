@@ -64,6 +64,27 @@ locator entry in `Resources/config/api_bundle.php`.
 `StorageApiToken::getTokenType()` (`AuthType::STORAGE_TOKEN` / `AuthType::BEARER`) records the transport the
 request actually used, so a bearer-carried value is never re-sent as an `X-StorageApi-Token`.
 
+## Assertions
+
+While `keboola_api.assertion_enabled` is on, `StorageApiTokenAuthenticator` hands every credential to
+`Security\StorageApiToken\Assertion\AssertionTokenFactory`, and `AttributeAuthenticator` drops non-Storage
+attributes for a request that carries one. `keboola_api.assertion_pods_enabled` does so for the token of a
+pod and for a received assertion only. Keep these invariants:
+
+- The token of a pod (`PodIdentity`) is exchanged or refused and is never a fallback. The one exception is the
+  platform pod of a job on a route which takes it: that token is verified and stays the token value. Any other
+  pod token is never a Storage credential or a token value, and no exception or log carries it. Non-Storage
+  attributes are dropped for it whatever the switches say.
+- `keboola_api.assertion_refuse_pods` wins over all of that: no pod token causes a call.
+- The header layout of an outgoing call lives in `AssertionTransport` only.
+- One exchange per `Request` object; nothing is cached across requests.
+- A failure never falls back to the service's own identity or to passing the credential on.
+- No `Throwable` is stored under a `Request` (PHP 8.2 never collects such an entry once trace arguments are
+  recorded), and no HTTP client exception is chained to one that leaves the bundle: its request holds the
+  credential.
+- `ClientOptions` of the branch wrapper has no middleware option; `AssertionStorageClientOptions` adds the
+  middleware through `getClientConstructOptions()` and sends credentials to the Storage origin only.
+
 ## Storage client options merging
 
 `keboola_api.storage_client_options` values are **merged onto** the bundle-built base via

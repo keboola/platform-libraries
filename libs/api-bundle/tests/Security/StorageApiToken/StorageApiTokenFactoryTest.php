@@ -422,8 +422,34 @@ class StorageApiTokenFactoryTest extends TestCase
         yield 'unauthorized -> 401' => ['statusCode' => 401, 'expectedCode' => 401];
         yield 'forbidden -> 403' => ['statusCode' => 403, 'expectedCode' => 403];
         yield 'server error -> 502' => ['statusCode' => 500, 'expectedCode' => 502];
+        // Maintenance is a MaintenanceException of the client; any other 503 is a failure like the rest.
+        yield '503 which is not maintenance -> 502' => ['statusCode' => 503, 'expectedCode' => 502];
         yield 'connect error without response (code 0) -> 502' => ['statusCode' => 0, 'expectedCode' => 502];
         yield 'unexpected client error -> 502' => ['statusCode' => 418, 'expectedCode' => 502];
+    }
+
+    public function testExchangeDoesNotNameTheMissingProjectOfAnAssertion(): void
+    {
+        $resolverClient = $this->createMock(ManageApiClient::class);
+        $resolverClient->expects(self::once())
+            ->method('resolveStorageToken')
+            ->willThrowException(new ManageApiClientException(
+                'refused',
+                400,
+                null,
+                'manage.assertion.projectRequired',
+            ));
+        $factory = $this->createFactory(resolverClient: $resolverClient);
+
+        $exception = $this->captureAuthException(
+            fn() => $factory->exchangeFromProgrammaticToken(
+                $this->createProgrammaticTokenRequest(),
+                self::SUBJECT_TOKEN,
+            ),
+        );
+
+        self::assertSame(400, $exception->getCode());
+        self::assertSame('Invalid token exchange request.', $exception->getMessageKey());
     }
 
     public function testExchangeCarriesCustomRoleMarkFromResolverDetail(): void

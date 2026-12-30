@@ -19,6 +19,9 @@ use Keboola\GitServiceApiClient\GitServiceApiClient;
 // automatically.
 $client = new GitServiceApiClient('https://git-service.example.com');
 
+// A ServiceAccount token mounted at another path, e.g. one with its own audience.
+$client = new GitServiceApiClient('https://git-service.example.com', serviceAccountTokenPath: $tokenPath);
+
 // Manage API token (legacy) — sent in X-KBC-ManageApiToken.
 $client = new GitServiceApiClient('https://git-service.example.com', $manageApiToken);
 ```
@@ -35,6 +38,7 @@ new GitServiceApiClient(
     int $requestTimeout = 120,
     string $userAgent = 'Keboola Git Service PHP Client',
     null|Closure|GuzzleHttp\HandlerStack $requestHandler = null, // inject a mock handler in tests
+    string $serviceAccountTokenPath = KeboolaServiceAccountAuthenticator::DEFAULT_TOKEN_PATH, // unused with $manageToken
 );
 ```
 

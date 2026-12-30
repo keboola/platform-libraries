@@ -17,6 +17,7 @@ use Keboola\AppsApiClient\Model\App;
 use Keboola\AppsApiClient\Model\Deployment;
 use Keboola\AppsApiClient\Model\Run;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 
 class AppsApiClient
 {
@@ -33,6 +34,7 @@ class AppsApiClient
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         string|RequestAuthenticatorInterface $storageToken,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = ApiClientOptions::DEFAULT_BACKOFF_MAX_TRIES,

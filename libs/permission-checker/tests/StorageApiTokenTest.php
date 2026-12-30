@@ -61,6 +61,21 @@ class StorageApiTokenTest extends TestCase
         );
         self::assertTrue($token->hasAllowedComponent('component-1'));
 
+        // no list in the detail of a custom-role token: its roles grant no component
+        $token = new StorageApiToken(
+            allowedComponents: null,
+            isCustomRoleToken: true,
+        );
+        self::assertFalse($token->hasAllowedComponent('component-1'));
+
+        // a custom-role token with grants
+        $token = new StorageApiToken(
+            allowedComponents: ['component-1'],
+            isCustomRoleToken: true,
+        );
+        self::assertTrue($token->hasAllowedComponent('component-1'));
+        self::assertFalse($token->hasAllowedComponent('component-2'));
+
         // empty allowed components list
         $token = new StorageApiToken(
             allowedComponents: [],

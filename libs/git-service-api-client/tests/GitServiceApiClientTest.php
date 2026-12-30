@@ -26,6 +26,31 @@ class GitServiceApiClientTest extends TestCase
         );
     }
 
+    public function testServiceAccountTokenIsReadFromTheGivenPath(): void
+    {
+        $tokenPath = tempnam(sys_get_temp_dir(), 'sa-token');
+        self::assertNotFalse($tokenPath);
+        self::assertNotSame('', $tokenPath);
+        file_put_contents($tokenPath, "token-from-path\n");
+        $mock = new MockHandler([new Response(204)]);
+
+        try {
+            $client = new GitServiceApiClient(
+                'https://example.test',
+                requestHandler: HandlerStack::create($mock),
+                serviceAccountTokenPath: $tokenPath,
+            );
+            $client->deleteRepository('app-1');
+        } finally {
+            unlink($tokenPath);
+        }
+
+        $request = $mock->getLastRequest();
+        self::assertNotNull($request);
+        self::assertSame('Bearer token-from-path', $request->getHeaderLine('X-Kubernetes-Authorization'));
+        self::assertFalse($request->hasHeader('X-KBC-ManageApiToken'));
+    }
+
     public function testCreateRepository(): void
     {
         $mock = new MockHandler([new Response(201, [], (string) json_encode([

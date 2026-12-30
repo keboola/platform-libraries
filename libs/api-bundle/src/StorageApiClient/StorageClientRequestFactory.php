@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Keboola\ApiBundle\StorageApiClient;
 
 use Closure;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionCredential;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionStorageClientOptions;
 use Keboola\StorageApiBranch\ClientWrapper;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\Factory\ClientOptions;
@@ -53,6 +55,29 @@ class StorageClientRequestFactory
 
         $options->setToken($token);
         $options->setAuthType($authType);
+        $options->setRunId($this->resolveRunId($request, $options));
+
+        return new ClientWrapper($options);
+    }
+
+    /**
+     * A wrapper whose clients send the current assertion, the project and the sender's identity with
+     * every request to the Storage API.
+     */
+    public function createAssertionClientWrapper(
+        AssertionCredential $credential,
+        Request $request,
+        ?ClientOptions $overrides = null,
+    ): ClientWrapper {
+        $options = new AssertionStorageClientOptions($credential);
+        $options->addValuesFrom($this->baseClientOptions);
+        if ($overrides !== null) {
+            $options->addValuesFrom($overrides);
+        }
+
+        $options->setToken($credential->held());
+        $options->setAuthType(AuthType::BEARER);
+        $options->setProjectId($credential->projectId);
         $options->setRunId($this->resolveRunId($request, $options));
 
         return new ClientWrapper($options);

@@ -4,15 +4,23 @@ declare(strict_types=1);
 
 namespace Keboola\ApiBundle\DependencyInjection;
 
+use Closure;
 use Keboola\ApiBundle\Attribute\ApplicationTokenAuth;
 use Keboola\ApiBundle\Attribute\StorageApiTokenAuth;
 use Keboola\ApiBundle\Security\ApplicationToken\ApplicationTokenAuthenticator;
 use Keboola\ApiBundle\Security\ApplicationToken\ManageApiClientFactory;
+use Keboola\ApiBundle\Security\Authz\AuthzClientFactory;
+use Keboola\ApiBundle\Security\Authz\HttpAuthzCheckClient;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionExchangerInterface;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\AssertionTokenFactory;
+use Keboola\ApiBundle\Security\StorageApiToken\Assertion\HttpAssertionExchanger;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenAuthenticator;
 use Keboola\ApiBundle\Security\StorageApiToken\StorageApiTokenFactory;
 use Keboola\ApiBundle\StorageApiClient\StorageClientApiFactoryResolver;
 use Keboola\ApiBundle\StorageApiClient\StorageClientRequestFactory;
+use Keboola\ApiClientBase\Auth\KeboolaServiceAccountAuthenticator;
 use Keboola\ManageApi\Client as ManageApiClient;
+use Keboola\PermissionChecker\Authz\AuthzClientInterface;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\ServiceClient\ServiceDnsType;
 use Keboola\StorageApiBranch\ClientWrapper;
@@ -28,7 +36,18 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 /**
  * @phpstan-type ProcessedConfig array{
  *     app_name: mixed,
+ *     pass_on_bearer_enabled: bool,
  *     default_service_dns_type: string,
+ *     assertion_enabled: bool,
+ *     assertion_pods_enabled: bool,
+ *     assertion_refuse_pods: bool,
+ *     assertion_purpose: ?string,
+ *     assertion_renew_before_expiry: int,
+ *     assertion_exchange_timeout: int,
+ *     assertion_exchange_deadline: int,
+ *     authz_check_enabled: bool|int|string|null,
+ *     authz_check_timeout: float|string,
+ *     authz_check_compare_timeout: float|string,
  *     storage_client_options?: array<string, mixed>,
  *     auth: array{client_options: array{backoff_max_tries: int}},
  * }
@@ -41,6 +60,9 @@ class KeboolaApiExtension extends Extension
      */
     public const STORAGE_TOKEN_RESOLVER_CLIENT_ID = 'keboola.api_bundle.storage_token_resolver_client';
 
+    /** The client a PermissionChecker asks Connection with, or null while the switch is off. */
+    public const AUTHZ_CLIENT_ID = 'keboola.api_bundle.authz_client';
+
     /**
      * Retry cap for the authentication clients only, deliberately low so authentication fails fast.
      *
@@ -50,6 +72,28 @@ class KeboolaApiExtension extends Extension
      * risks wedging the whole pool.
      */
     public const DEFAULT_AUTH_BACKOFF_MAX_TRIES = 3;
+
+    /** An assertion lives 5 minutes and is renewed after 4. */
+    public const DEFAULT_ASSERTION_RENEW_BEFORE_EXPIRY = 60;
+
+    /** Seconds one exchange attempt may take; it is a small call that holds the incoming request. */
+    public const DEFAULT_ASSERTION_EXCHANGE_TIMEOUT = 30;
+    /** Below the request timeout of a usual ingress, which is 60 seconds. */
+    public const DEFAULT_ASSERTION_EXCHANGE_DEADLINE = 45;
+
+    /** Seconds one attempt may take to decide a request. */
+    public const DEFAULT_AUTHZ_CHECK_TIMEOUT = 5.0;
+    /**
+     * Seconds a call made only for comparison may hold a request: several times what a healthy internal call
+     * takes, and short enough not to be felt when Connection is slow.
+     */
+    public const DEFAULT_AUTHZ_CHECK_COMPARE_TIMEOUT = 0.5;
+
+    /** Service id of the identity this service proves itself with to Connection. */
+    public const SERVICE_IDENTITY_ID = 'keboola.api_bundle.auth.service_identity';
+
+    /** Service id of the `Closure(): int` that dates assertions. */
+    public const CLOCK_ID = 'keboola.api_bundle.auth.clock';
 
     public const AUTH_STORAGE_CLIENT_OPTIONS_ID = 'keboola.api_bundle.auth.storage_client_options';
     public const AUTH_MANAGE_CLIENT_FACTORY_ID = 'keboola.api_bundle.auth.manage_client_factory';
@@ -100,6 +144,10 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$serviceClient', new Reference(ServiceClient::class))
             ->setArgument('$backoffMaxTries', $authBackoffMaxTries)
         ;
+
+        $container->getDefinition('keboola.api_bundle.security.attribute_authenticator')
+            ->setArgument(2, $config['assertion_enabled'])
+            ->setArgument(3, $config['assertion_pods_enabled']);
 
         $authenticators = [];
         $this->setupStorageApiAuthenticator(
@@ -187,8 +235,16 @@ class KeboolaApiExtension extends Extension
             new Reference(self::AUTH_STORAGE_CLIENT_OPTIONS_ID),
         );
 
+        $this->setupAssertions($container, $config, $connectionUrl, $authBackoffMaxTries);
+        $this->setupAuthzCheck($container, $config, $connectionUrl);
+
         $container->register(StorageApiTokenAuthenticator::class)
             ->setArgument('$tokenFactory', new Reference(StorageApiTokenFactory::class))
+            ->setArgument('$passOnBearerEnabled', $config['pass_on_bearer_enabled'])
+            ->setArgument('$assertionTokenFactory', new Reference(AssertionTokenFactory::class))
+            ->setArgument('$assertionEnabled', $config['assertion_enabled'])
+            ->setArgument('$assertionPodsEnabled', $config['assertion_pods_enabled'])
+            ->setArgument('$assertionRefusePods', $config['assertion_refuse_pods'])
         ;
         $authenticators[StorageApiTokenAuth::class] = new Reference(StorageApiTokenAuthenticator::class);
 
@@ -200,6 +256,91 @@ class KeboolaApiExtension extends Extension
             ->setArgument('$tokenStorage', new Reference(TokenStorageInterface::class))
             ->addTag('controller.argument_value_resolver')
         ;
+    }
+
+    /**
+     * @param ProcessedConfig $config
+     */
+    private function setupAssertions(
+        ContainerBuilder $container,
+        array $config,
+        Definition $connectionUrl,
+        int $authBackoffMaxTries,
+    ): void {
+        $container->register(self::SERVICE_IDENTITY_ID, KeboolaServiceAccountAuthenticator::class)
+            ->setArguments([self::SERVICE_ACCOUNT_TOKEN_PATH]);
+
+        // Public so that AuthenticatorTestTrait can replace it.
+        $container->register(AssertionExchangerInterface::class, HttpAssertionExchanger::class)
+            ->setPublic(true)
+            ->setArgument('$connectionUrl', $connectionUrl)
+            ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
+            ->setArgument('$userAgent', $config['app_name'])
+            ->setArgument('$backoffMaxTries', $authBackoffMaxTries)
+            ->setArgument('$timeout', $config['assertion_exchange_timeout'])
+            ->setArgument('$deadline', $config['assertion_exchange_deadline'])
+            ->setArgument('$logger', new Reference('logger'));
+
+        $container->register(self::CLOCK_ID, Closure::class)
+            ->setFactory([Closure::class, 'fromCallable'])
+            ->setArguments(['time']);
+
+        $container->register(AssertionTokenFactory::class)
+            ->setArgument('$exchanger', new Reference(AssertionExchangerInterface::class))
+            ->setArgument('$tokenFactory', new Reference(StorageApiTokenFactory::class))
+            ->setArgument('$manageApiClientFactory', new Reference(self::AUTH_MANAGE_CLIENT_FACTORY_ID))
+            ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
+            ->setArgument('$logger', new Reference('logger'))
+            ->setArgument('$purpose', $config['assertion_purpose'])
+            ->setArgument('$renewBeforeExpiry', $config['assertion_renew_before_expiry'])
+            ->setArgument('$clock', new Reference(self::CLOCK_ID));
+    }
+
+    /**
+     * Gives the PermissionChecker a client of Connection. With the switch from an environment variable the
+     * decision is made when the checker is built.
+     *
+     * @param ProcessedConfig $config
+     */
+    private function setupAuthzCheck(ContainerBuilder $container, array $config, Definition $connectionUrl): void
+    {
+        $enabled = $config['authz_check_enabled'];
+        if (is_string($enabled)) {
+            $enabled = $this->readSwitch($container, $enabled);
+        }
+        // A string is an environment variable, read when the checker is built. Anything else is known now.
+        if (!is_string($enabled) && !AuthzClientFactory::isEnabled($enabled)) {
+            return;
+        }
+
+        $container->register(HttpAuthzCheckClient::class)
+            ->setArgument('$connectionUrl', $connectionUrl)
+            ->setArgument('$serviceIdentity', new Reference(self::SERVICE_IDENTITY_ID))
+            ->setArgument('$requestStack', new Reference('request_stack'))
+            ->setArgument('$userAgent', $config['app_name'])
+            ->setArgument('$timeout', $config['authz_check_timeout'])
+            ->setArgument('$compareTimeout', $config['authz_check_compare_timeout'])
+            ->setArgument('$logger', new Reference('logger'));
+
+        // AuthzCheckPass gives this to every PermissionChecker of the container.
+        $container->register(self::AUTHZ_CLIENT_ID, AuthzClientInterface::class)
+            ->setFactory([AuthzClientFactory::class, 'create'])
+            ->setArguments([$enabled, new Reference(HttpAuthzCheckClient::class)]);
+    }
+
+    /**
+     * The `bool` processor of Symfony reads a typo as false, so it is taken out of the variable and
+     * {@see AuthzClientFactory} reads the value. A value written into the configuration is read now.
+     */
+    private function readSwitch(ContainerBuilder $container, string $value): bool|string
+    {
+        $expression = $container->resolveEnvPlaceholders($value);
+        assert(is_string($expression));
+        if (preg_match('/^%env\((?:bool:)?(.+)\)%$/', $expression, $matches) === 1) {
+            return sprintf('%%env(%s)%%', $matches[1]);
+        }
+
+        return AuthzClientFactory::isEnabled($value);
     }
 
     /**

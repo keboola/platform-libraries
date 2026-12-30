@@ -21,6 +21,7 @@ use Keboola\GitServiceApiClient\Model\GitRef;
 use Keboola\GitServiceApiClient\Model\GitRefListWrapper;
 use Keboola\GitServiceApiClient\Model\Repository;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 
 class GitServiceApiClient
 {
@@ -33,13 +34,15 @@ class GitServiceApiClient
      * @param non-empty-string $baseUrl
      * @param non-empty-string|null $manageToken
      * @param int<0, max> $backoffMaxTries
+     * @param non-empty-string $serviceAccountTokenPath
      *
      * When $manageToken is provided, authenticates with X-KBC-ManageApiToken.
      * When null (default), authenticates via the projected Kubernetes ServiceAccount
-     * token at the default path — see {@see KeboolaServiceAccountAuthenticator}.
+     * token at $serviceAccountTokenPath — see {@see KeboolaServiceAccountAuthenticator}.
      */
     public function __construct(
         string $baseUrl,
+        #[SensitiveParameter]
         ?string $manageToken = null,
         ?LoggerInterface $logger = null,
         int $backoffMaxTries = ApiClientOptions::DEFAULT_BACKOFF_MAX_TRIES,
@@ -47,10 +50,11 @@ class GitServiceApiClient
         int $requestTimeout = ApiClientOptions::DEFAULT_REQUEST_TIMEOUT,
         string $userAgent = self::FALLBACK_USER_AGENT,
         null|Closure|HandlerStack $requestHandler = null,
+        string $serviceAccountTokenPath = KeboolaServiceAccountAuthenticator::DEFAULT_TOKEN_PATH,
     ) {
         $authenticator = $manageToken !== null
             ? new ManageApiTokenAuthenticator($manageToken)
-            : new KeboolaServiceAccountAuthenticator();
+            : new KeboolaServiceAccountAuthenticator($serviceAccountTokenPath);
 
         $this->apiClient = new ApiClient(
             $baseUrl,

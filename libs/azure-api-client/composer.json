@@ -34,7 +34,7 @@
         }
     },
     "require-dev": {
-        "infection/infection": "^0.26.18",
+        "infection/infection": "^0.29",
         "keboola/coding-standard": "^15.0",
         "phpstan/phpstan": "^1.9",
         "phpstan/phpstan-phpunit": "^1.3",

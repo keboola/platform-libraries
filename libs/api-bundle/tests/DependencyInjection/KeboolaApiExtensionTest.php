@@ -16,6 +16,7 @@ use Keboola\ManageApi\Client as ManageApiClient;
 use Keboola\ServiceClient\ServiceClient;
 use Keboola\StorageApiBranch\Factory\AuthType;
 use Keboola\StorageApiBranch\Factory\ClientOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -56,15 +57,21 @@ class KeboolaApiExtensionTest extends TestCase
         (new KeboolaApiExtension())->load([[]], $container);
     }
 
-    public function testPassOnBearerEnabledIsPassedToStorageAuthenticator(): void
+    #[DataProvider('providePassOnBearerValues')]
+    public function testPassOnBearerEnabledIsPassedToStorageAuthenticator(bool $value): void
     {
-        $container = new ContainerBuilder();
-        $container->setParameter('app_name', 'test-app');
-        (new KeboolaApiExtension())->load([['pass_on_bearer_enabled' => true]], $container);
+        $container = $this->buildContainer([['pass_on_bearer_enabled' => $value]]);
 
-        self::assertTrue(
+        self::assertSame(
+            $value,
             $container->getDefinition(StorageApiTokenAuthenticator::class)->getArgument('$passOnBearerEnabled'),
         );
+    }
+
+    public static function providePassOnBearerValues(): iterable
+    {
+        yield 'off' => ['value' => false];
+        yield 'on' => ['value' => true];
     }
 
     /**

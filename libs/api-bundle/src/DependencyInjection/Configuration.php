@@ -17,11 +17,11 @@ class Configuration implements ConfigurationInterface
         $treeBuilder->getRootNode()
             ->children()
                 ->booleanNode('pass_on_bearer_enabled')
-                    ->isRequired()
+                    ->defaultFalse()
                     ->info(
                         'Service-wide switch of the bearer pass-on auth way. Off: a route marked '
                         . '#[StorageApiTokenAuth(passOnBearer: true)] exchanges a programmatic token for a '
-                        . 'legacy Storage token. On: it passes the bearer on. No default; read once at boot '
+                        . 'legacy Storage token. On: it passes the bearer on. Read once at boot '
                         . '(e.g. "%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%").',
                     )
                 ->end()

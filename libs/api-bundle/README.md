@@ -15,13 +15,17 @@ The bundle expects having `%app_name%` parameter defined in your Symfony configu
 keboola_api:
   app_name: '%app_name%'           # application name to use in user agent
   default_service_dns_type: public # default service DNS type to use in ServiceClient, can be 'public' or 'private'
-  pass_on_bearer_enabled: '%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%' # REQUIRED, no default
+  pass_on_bearer_enabled: '%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%' # default false
 ```
 
 `pass_on_bearer_enabled` is the service-wide switch of the bearer pass-on auth way (see
-[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). The bundle has no default for it: a missing
-value fails the container build, and an env variable that is not set fails when the authenticator is first
-created. Set it explicitly in every service (`false` keeps every route on the token exchange).
+[Bearer pass-on](#bearer-pass-on-opt-in-second-auth-way)). A missing value means `false`: every route stays on
+the token exchange, also a route marked `passOnBearer: true`. A service with such routes has to set the switch
+to `true`. A value taken from an env variable needs the variable to be set, otherwise creating the authenticator
+fails.
+
+Upgrading from 6.5 or older: a route marked `passOnBearer: true` passed the bearer on without any switch there.
+Set `pass_on_bearer_enabled: true` to keep that.
 
 The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 

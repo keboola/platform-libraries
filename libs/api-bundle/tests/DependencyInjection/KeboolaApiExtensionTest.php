@@ -59,7 +59,7 @@ class KeboolaApiExtensionTest extends TestCase
 
     public static function providePassOnBearerConfigs(): Generator
     {
-        yield 'missing' => ['config' => [], 'expected' => false];
+        yield 'missing' => ['config' => [], 'expected' => true];
         yield 'off' => ['config' => ['pass_on_bearer_enabled' => false], 'expected' => false];
         yield 'on' => ['config' => ['pass_on_bearer_enabled' => true], 'expected' => true];
     }

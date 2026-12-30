@@ -17,7 +17,7 @@ class Configuration implements ConfigurationInterface
         $treeBuilder->getRootNode()
             ->children()
                 ->booleanNode('pass_on_bearer_enabled')
-                    ->defaultFalse()
+                    ->defaultTrue()
                     ->info(
                         'Service-wide switch of the bearer pass-on auth way. Off: a route marked '
                         . '#[StorageApiTokenAuth(passOnBearer: true)] exchanges a programmatic token for a '

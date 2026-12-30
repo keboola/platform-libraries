@@ -25,10 +25,24 @@ use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInt
 
 class ConfigurationWithoutPassOnBearerTest extends TestCase
 {
-    public function testMarkedRouteExchangesTheTokenWithoutPassOnBearerEnabled(): void
+    public function testMarkedRoutePassesTheBearerOnWithoutPassOnBearerEnabled(): void
     {
-        $cacheDir = sys_get_temp_dir() . '/api-bundle-no-pass-on-' . bin2hex(random_bytes(6));
-        $kernel = $this->createKernelWithoutPassOnBearerEnabled($cacheDir);
+        $request = new Request();
+        $token = $this->createStub(StorageApiToken::class);
+        $tokenFactory = $this->createMock(StorageApiTokenFactory::class);
+        $tokenFactory->expects(self::once())
+            ->method('verifyPassOnBearer')
+            ->with($request, 'kbc_at_token', false)
+            ->willReturn($token);
+        $tokenFactory->expects(self::never())->method('exchangeFromProgrammaticToken');
+
+        $attribute = new StorageApiTokenAuth(passOnBearer: true);
+
+        self::assertSame($token, $this->authenticate($tokenFactory, $attribute, $request));
+    }
+
+    public function testUnmarkedRouteExchangesTheTokenWithoutPassOnBearerEnabled(): void
+    {
         $request = new Request();
         $token = $this->createStub(StorageApiToken::class);
         $tokenFactory = $this->createMock(StorageApiTokenFactory::class);
@@ -37,6 +51,17 @@ class ConfigurationWithoutPassOnBearerTest extends TestCase
             ->with($request, 'kbc_at_token')
             ->willReturn($token);
         $tokenFactory->expects(self::never())->method('verifyPassOnBearer');
+
+        self::assertSame($token, $this->authenticate($tokenFactory, new StorageApiTokenAuth(), $request));
+    }
+
+    private function authenticate(
+        StorageApiTokenFactory $tokenFactory,
+        StorageApiTokenAuth $attribute,
+        Request $request,
+    ): StorageApiToken {
+        $cacheDir = sys_get_temp_dir() . '/api-bundle-no-pass-on-' . bin2hex(random_bytes(6));
+        $kernel = $this->createKernelWithoutPassOnBearerEnabled($cacheDir);
 
         try {
             $kernel->boot();
@@ -48,11 +73,11 @@ class ConfigurationWithoutPassOnBearerTest extends TestCase
             $authenticator = $holder[0];
             self::assertInstanceOf(StorageApiTokenAuthenticator::class, $authenticator);
 
-            self::assertSame($token, $authenticator->authenticateToken(
-                new StorageApiTokenAuth(passOnBearer: true),
+            return $authenticator->authenticateToken(
+                $attribute,
                 new RequestToken('kbc_at_token', RequestTokenType::Programmatic),
                 $request,
-            ));
+            );
         } finally {
             $kernel->shutdown();
             (new Filesystem())->remove($cacheDir);

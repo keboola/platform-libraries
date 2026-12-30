@@ -25,9 +25,9 @@ class ConfigurationTest extends TestCase
         );
     }
 
-    public function testPassOnBearerEnabledDefaultsToFalse(): void
+    public function testPassOnBearerEnabledDefaultsToTrue(): void
     {
-        self::assertFalse($this->process([])['pass_on_bearer_enabled']);
+        self::assertTrue($this->process([])['pass_on_bearer_enabled']);
     }
 
     public function testStorageClientOptionsAbsentByDefault(): void

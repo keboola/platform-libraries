@@ -28,6 +28,9 @@ service then needs the `internal:auth-bridge:resolve-storage-token` ServiceAccou
 The value can come from an env variable, e.g. `'%env(bool:KEBOOLA_API_PASS_ON_BEARER_ENABLED)%'`. The variable
 then has to be set, otherwise creating the authenticator fails. `~` means `true`.
 
+Upgrade note: with `keboola/permission-checker` locked below 3.9, a partial `composer update keboola/api-bundle` can
+stop at 6.6.0, where the setting is still required. Update with `-W` or set `pass_on_bearer_enabled`.
+
 The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 
 ```yaml

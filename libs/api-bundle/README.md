@@ -23,6 +23,9 @@ keboola_api:
 value fails the container build, and an env variable that is not set fails when the authenticator is first
 created. Set it explicitly in every service (`false` keeps every route on the token exchange). `~` means `true`.
 
+Upgrade note: with `keboola/permission-checker` locked below 3.9, a partial `composer update keboola/api-bundle` can
+stop at 6.6.0, where the setting is still required. Update with `-W` or set `pass_on_bearer_enabled`.
+
 The [assertion switch](#assertions-exchange-the-credential-once) has more keys:
 
 ```yaml
